@@ -1,0 +1,534 @@
+/// Internal routines shared by the scalar, experimental and native layers.
+namespace lapack.qr
+
+pub fn count(m: u64,n: u64) -> u64 { if m<n { m } else { n } }
+
+pub fn space(need: u64,have: u64) fails { lapack.Error } {
+    if need>have { fail lapack.Error.BufferTooSmall { expected: need, actual: have } }
+}
+
+// With the LP64 span limit, 2^20 leaves headroom for column norms
+// and intermediate reflector differences even for very tall matrices.
+pub fn sinput(m: u64,n: u64,a: [f32],ld: u64,ntau: u64) -> bool fails { lapack.Error } {
+    if m==0 || n==0 { return false }
+    lapack.kernels.span(m,n,ld,a.len())?
+    space(count(m,n),ntau)?
+    let limit = std.f32.MAX/1048576.0f32
+    let large = false
+    for i in 0..m {
+        for j in 0..n {
+            let v = a[i*ld+j]
+            if !v.is_finite() { fail lapack.Error.NonFinite { row: i, col: j } }
+            if v.abs()>limit { large = true }
+        }
+    }
+    large
+}
+
+// Uniform power-of-two scaling preserves pivot comparisons. Refuse any
+// input that would lose bits before the factorization starts.
+pub fn sreduce_scale(m: u64,n: u64,mut a: [f32],ld: u64) fails { lapack.Error } {
+    for i in 0..m {
+        for j in 0..n {
+            let v = a[i*ld+j]
+            if (v/1048576.0f32)*1048576.0f32!=v { fail lapack.Error.ArithmeticFailure }
+        }
+    }
+    for i in 0..m { for j in 0..n { a[i*ld+j] /= 1048576.0f32 } }
+}
+
+// For a factorization only R has the scale of the input. For ORMQR
+// rescale the whole output. Reject a truly unrepresentable result.
+pub fn srestore_scale(m: u64,n: u64,mut a: [f32],ld: u64,upper: bool) fails { lapack.Error } {
+    for i in 0..m {
+        let start = if upper { count(i,n) } else { 0u64 }
+        for j in start..n {
+            let at = i*ld+j
+            a[at] *= 1048576.0f32
+            if !a[at].is_finite() { fail lapack.Error.ArithmeticFailure }
+        }
+    }
+}
+
+/// Only strict lower tails of active reflectors carry data. R is independent.
+pub fn svectors(order: u64,k: u64,a: [f32],ld: u64,tau: [f32]) fails { lapack.Error } {
+    if k==0 { return }
+    lapack.kernels.span(order,k,ld,a.len())?
+    space(k,tau.len())?
+    for j in 0..k {
+        if !tau[j].is_finite() { fail lapack.Error.NonFiniteTau { index: j } }
+        if tau[j]!=0.0f32 {
+            for i in (j+1)..order {
+                if !a[i*ld+j].is_finite() { fail lapack.Error.NonFinite { row: i, col: j } }
+            }
+        }
+    }
+}
+
+pub fn scheck_form(m: u64,n: u64,k: u64,a: [f32],ld: u64,tau: [f32]) fails { lapack.Error } {
+    if n>m || k>n { fail lapack.Error.InvalidQrShape { m, n, k } }
+    lapack.kernels.span(m,n,ld,a.len())?
+    svectors(m,k,a,ld,tau)?
+}
+
+pub fn scheck_apply(side: lapack.Side,m: u64,n: u64,k: u64,a: [f32],ld: u64,tau: [f32],
+    c: [f32],ldc: u64) -> bool fails { lapack.Error } {
+    let order = if side==.Left { m } else { n }
+    if k>order { fail lapack.Error.InvalidQrShape { m, n, k } }
+    if m==0 || n==0 || k==0 { return false }
+    svectors(order,k,a,ld,tau)?
+    sinput(m,n,c,ldc,count(m,n))?
+}
+
+pub fn sfinite(m: u64,n: u64,a: [f32],ld: u64) fails { lapack.Error } {
+    for i in 0..m {
+        for j in 0..n { if !a[i*ld+j].is_finite() { fail lapack.Error.ArithmeticFailure } }
+    }
+}
+
+// Squaring x/scale keeps a mix of very small and very large entries safe.
+// The normalized pair is also used to avoid forming alpha-beta at full scale.
+priv fn snorm_parts(m: u64,first: u64,j: u64,a: [f32],ld: u64) -> (f64,f64) {
+    let scale = 0.0f64
+    let sum = 1.0f64
+    for i in first..m {
+        let v = a[i*ld+j].to_f64().abs()
+        if v>scale {
+            let r = scale/v
+            sum = 1.0+sum*r*r
+            scale = v
+        } else if v>0.0 {
+            let r = v/scale
+            sum += r*r
+        }
+    }
+    (scale,sum)
+}
+
+priv fn sreflect(m: u64,j: u64,mut a: [f32],ld: u64) -> f32 fails { lapack.Error } {
+    let at = j*(ld+1)
+    let alpha = a[at].to_f64()
+    let (tail,ss) = snorm_parts(m,j+1,j,a,ld)
+    if tail==0.0 { return 0.0f32 }
+    let scale = if alpha.abs()>tail { alpha.abs() } else { tail }
+    let x = alpha/scale
+    let y = tail/scale
+    let mag = (x*x+ss*y*y).sqrt()
+    let beta = if alpha<0.0 { mag } else { -mag }
+    let diag = (scale*beta).to_f32()
+    if !diag.is_finite() { fail lapack.Error.ArithmeticFailure }
+    for i in (j+1)..m {
+        let pos = i*ld+j
+        a[pos] = ((a[pos].to_f64()/scale)/(x-beta)).to_f32()
+    }
+    a[at] = diag
+    (1.0-x/beta).to_f32()
+}
+
+// Left update on the columns j+1..stop in the same buffer, using the
+// implicit leading one. The two row passes keep the inner loop contiguous.
+priv fn supdate(m: u64,j: u64,stop: u64,mut a: [f32],ld: u64,tau: f32,mut w: [f64])
+    fails { lapack.Error } {
+    if tau==0.0f32 || j+1>=stop { return }
+    for col in (j+1)..stop { w[col] = a[j*ld+col].to_f64() }
+    for i in (j+1)..m {
+        let v = a[i*ld+j].to_f64()
+        for col in (j+1)..stop { w[col] += v*a[i*ld+col].to_f64() }
+    }
+    for col in (j+1)..stop { w[col] *= tau.to_f64() }
+    for i in j..m {
+        let v = if i==j { 1.0f64 } else { a[i*ld+j].to_f64() }
+        for col in (j+1)..stop {
+            let at = i*ld+col
+            let value = (a[at].to_f64()-v*w[col]).to_f32()
+            if !value.is_finite() { fail lapack.Error.ArithmeticFailure }
+            a[at] = value
+        }
+    }
+}
+
+pub fn spanel(m: u64,start: u64,end: u64,stop: u64,mut a: [f32],ld: u64,
+    mut tau: [f32],mut w: [f64]) fails { lapack.Error } {
+    for j in start..end {
+        let t = sreflect(m,j,mut a,ld)?
+        tau[j] = t
+        supdate(m,j,stop,mut a,ld,t,mut w)?
+    }
+}
+
+pub fn sfactor(m: u64,n: u64,mut a: [f32],ld: u64,mut tau: [f32]) fails { lapack.Error } {
+    if m==0 || n==0 { return }
+    let large = sinput(m,n,a,ld,tau.len())?
+    if large { sreduce_scale(m,n,mut a,ld)? }
+    let scratch = Vec.filled<f64>(n,0.0)
+    spanel(m,0,count(m,n),n,mut a,ld,mut tau,mut scratch)?
+    if large { srestore_scale(m,n,mut a,ld,true)? }
+}
+
+priv fn sswap(m: u64,mut a: [f32],ld: u64,mut piv: [i32],x: u64,y: u64) {
+    if x==y { return }
+    let tmp = piv[x]
+    piv[x] = piv[y]
+    piv[y] = tmp
+    for i in 0..m {
+        let v = a[i*ld+x]
+        a[i*ld+x] = a[i*ld+y]
+        a[i*ld+y] = v
+    }
+}
+
+pub fn spivoted(m: u64,n: u64,mut a: [f32],ld: u64,mut piv: [i32],
+    mut tau: [f32]) fails { lapack.Error } {
+    if m==0 || n==0 { return }
+    let large = sinput(m,n,a,ld,tau.len())?
+    space(n,piv.len())?
+    if large { sreduce_scale(m,n,mut a,ld)? }
+    let fixed = 0u64
+    for j in 0..n {
+        let pin = piv[j]!=0
+        piv[j] = j.to_i32()
+        if pin {
+            sswap(m,mut a,ld,mut piv,j,fixed)
+            fixed += 1
+        }
+    }
+    let w = Vec.filled<f64>(n,0.0)
+    for j in 0..count(m,n) {
+        if j>=fixed {
+            let best = j
+            let largest = 0.0f64
+            // Recompute norms after each step. This avoids drift from downdates.
+            for col in j..n {
+                let (scale,ss) = snorm_parts(m,j,col,a,ld)
+                let size = scale*ss.sqrt()
+                if size>largest {
+                    best = col
+                    largest = size
+                }
+            }
+            sswap(m,mut a,ld,mut piv,j,best)
+        }
+        spanel(m,j,j+1,n,mut a,ld,mut tau,mut w)?
+    }
+    if large { srestore_scale(m,n,mut a,ld,true)? }
+}
+
+pub fn sform(m: u64,n: u64,k: u64,mut a: [f32],ld: u64,tau: [f32]) fails { lapack.Error } {
+    scheck_form(m,n,k,a,ld,tau)?
+    if n==0 { return }
+    for i in 0..m {
+        for j in k..n { a[i*ld+j] = if i==j { 1.0f32 } else { 0.0f32 } }
+    }
+    let w = Vec.filled<f64>(n,0.0)
+    for step in 0..k {
+        let j = k-1-step
+        let t = tau[j]
+        supdate(m,j,n,mut a,ld,t,mut w)?
+        for i in 0..j { a[i*ld+j] = 0.0f32 }
+        a[j*(ld+1)] = 1.0f32-t
+        for i in (j+1)..m {
+            let at = i*ld+j
+            a[at] = if t==0.0f32 { 0.0f32 } else { -t*a[at] }
+        }
+    }
+    sfinite(m,n,a,ld)?
+}
+
+pub fn sapply(side: lapack.Side,op: lapack.Transpose,m: u64,n: u64,k: u64,
+    a: [f32],ld: u64,tau: [f32],mut c: [f32],ldc: u64) fails { lapack.Error } {
+    let large = scheck_apply(side,m,n,k,a,ld,tau,c,ldc)?
+    if m==0 || n==0 || k==0 { return }
+    if large { sreduce_scale(m,n,mut c,ldc)? }
+    let left = side==.Left
+    let forward = left==(op==.Trans)
+    let order = if left { m } else { n }
+    let cols = if left { n } else { m }
+    let rs = if left { ldc } else { 1u64 }
+    let cs = if left { 1u64 } else { ldc }
+    let w = Vec.filled<f64>(cols,0.0)
+    for step in 0..k {
+        let j = if forward { step } else { k-1-step }
+        let t = tau[j].to_f64()
+        if t!=0.0 {
+            for col in 0..cols { w[col] = c[j*rs+col*cs].to_f64() }
+            for i in (j+1)..order {
+                let v = a[i*ld+j].to_f64()
+                for col in 0..cols { w[col] += v*c[i*rs+col*cs].to_f64() }
+            }
+            for col in 0..cols { w[col] *= t }
+            for i in j..order {
+                let v = if i==j { 1.0f64 } else { a[i*ld+j].to_f64() }
+                for col in 0..cols {
+                    let at = i*rs+col*cs
+                    let value = (c[at].to_f64()-v*w[col]).to_f32()
+                    if !value.is_finite() { fail lapack.Error.ArithmeticFailure }
+                    c[at] = value
+                }
+            }
+        }
+    }
+    if large { srestore_scale(m,n,mut c,ldc,false)? }
+}
+
+// With the LP64 span limit, 2^20 leaves headroom for column norms
+// and intermediate reflector differences even for very tall matrices.
+pub fn dinput(m: u64,n: u64,a: [f64],ld: u64,ntau: u64) -> bool fails { lapack.Error } {
+    if m==0 || n==0 { return false }
+    lapack.kernels.span(m,n,ld,a.len())?
+    space(count(m,n),ntau)?
+    let limit = std.f64.MAX/1048576.0f64
+    let large = false
+    for i in 0..m {
+        for j in 0..n {
+            let v = a[i*ld+j]
+            if !v.is_finite() { fail lapack.Error.NonFinite { row: i, col: j } }
+            if v.abs()>limit { large = true }
+        }
+    }
+    large
+}
+
+// Uniform power-of-two scaling preserves pivot comparisons. Refuse any
+// input that would lose bits before the factorization starts.
+pub fn dreduce_scale(m: u64,n: u64,mut a: [f64],ld: u64) fails { lapack.Error } {
+    for i in 0..m {
+        for j in 0..n {
+            let v = a[i*ld+j]
+            if (v/1048576.0f64)*1048576.0f64!=v { fail lapack.Error.ArithmeticFailure }
+        }
+    }
+    for i in 0..m { for j in 0..n { a[i*ld+j] /= 1048576.0f64 } }
+}
+
+// For a factorization only R has the scale of the input. For ORMQR
+// rescale the whole output. Reject a truly unrepresentable result.
+pub fn drestore_scale(m: u64,n: u64,mut a: [f64],ld: u64,upper: bool) fails { lapack.Error } {
+    for i in 0..m {
+        let start = if upper { count(i,n) } else { 0u64 }
+        for j in start..n {
+            let at = i*ld+j
+            a[at] *= 1048576.0f64
+            if !a[at].is_finite() { fail lapack.Error.ArithmeticFailure }
+        }
+    }
+}
+
+/// Only strict lower tails of active reflectors carry data. R is independent.
+pub fn dvectors(order: u64,k: u64,a: [f64],ld: u64,tau: [f64]) fails { lapack.Error } {
+    if k==0 { return }
+    lapack.kernels.span(order,k,ld,a.len())?
+    space(k,tau.len())?
+    for j in 0..k {
+        if !tau[j].is_finite() { fail lapack.Error.NonFiniteTau { index: j } }
+        if tau[j]!=0.0 {
+            for i in (j+1)..order {
+                if !a[i*ld+j].is_finite() { fail lapack.Error.NonFinite { row: i, col: j } }
+            }
+        }
+    }
+}
+
+pub fn dcheck_form(m: u64,n: u64,k: u64,a: [f64],ld: u64,tau: [f64]) fails { lapack.Error } {
+    if n>m || k>n { fail lapack.Error.InvalidQrShape { m, n, k } }
+    lapack.kernels.span(m,n,ld,a.len())?
+    dvectors(m,k,a,ld,tau)?
+}
+
+pub fn dcheck_apply(side: lapack.Side,m: u64,n: u64,k: u64,a: [f64],ld: u64,tau: [f64],
+    c: [f64],ldc: u64) -> bool fails { lapack.Error } {
+    let order = if side==.Left { m } else { n }
+    if k>order { fail lapack.Error.InvalidQrShape { m, n, k } }
+    if m==0 || n==0 || k==0 { return false }
+    dvectors(order,k,a,ld,tau)?
+    dinput(m,n,c,ldc,count(m,n))?
+}
+
+pub fn dfinite(m: u64,n: u64,a: [f64],ld: u64) fails { lapack.Error } {
+    for i in 0..m {
+        for j in 0..n { if !a[i*ld+j].is_finite() { fail lapack.Error.ArithmeticFailure } }
+    }
+}
+
+// Squaring x/scale keeps a mix of very small and very large entries safe.
+// The normalized pair is also used to avoid forming alpha-beta at full scale.
+priv fn dnorm_parts(m: u64,first: u64,j: u64,a: [f64],ld: u64) -> (f64,f64) {
+    let scale = 0.0f64
+    let sum = 1.0f64
+    for i in first..m {
+        let v = a[i*ld+j].abs()
+        if v>scale {
+            let r = scale/v
+            sum = 1.0+sum*r*r
+            scale = v
+        } else if v>0.0 {
+            let r = v/scale
+            sum += r*r
+        }
+    }
+    (scale,sum)
+}
+
+priv fn dreflect(m: u64,j: u64,mut a: [f64],ld: u64) -> f64 fails { lapack.Error } {
+    let at = j*(ld+1)
+    let alpha = a[at]
+    let (tail,ss) = dnorm_parts(m,j+1,j,a,ld)
+    if tail==0.0 { return 0.0 }
+    let scale = if alpha.abs()>tail { alpha.abs() } else { tail }
+    let x = alpha/scale
+    let y = tail/scale
+    let mag = (x*x+ss*y*y).sqrt()
+    let beta = if alpha<0.0 { mag } else { -mag }
+    let diag = (scale*beta)
+    if !diag.is_finite() { fail lapack.Error.ArithmeticFailure }
+    for i in (j+1)..m {
+        let pos = i*ld+j
+        a[pos] = ((a[pos]/scale)/(x-beta))
+    }
+    a[at] = diag
+    (1.0-x/beta)
+}
+
+// Left update on the columns j+1..stop in the same buffer, using the
+// implicit leading one. The two row passes keep the inner loop contiguous.
+priv fn dupdate(m: u64,j: u64,stop: u64,mut a: [f64],ld: u64,tau: f64,mut w: [f64])
+    fails { lapack.Error } {
+    if tau==0.0 || j+1>=stop { return }
+    for col in (j+1)..stop { w[col] = a[j*ld+col] }
+    for i in (j+1)..m {
+        let v = a[i*ld+j]
+        for col in (j+1)..stop { w[col] += v*a[i*ld+col] }
+    }
+    for col in (j+1)..stop { w[col] *= tau }
+    for i in j..m {
+        let v = if i==j { 1.0f64 } else { a[i*ld+j] }
+        for col in (j+1)..stop {
+            let at = i*ld+col
+            let value = (a[at]-v*w[col])
+            if !value.is_finite() { fail lapack.Error.ArithmeticFailure }
+            a[at] = value
+        }
+    }
+}
+
+pub fn dpanel(m: u64,start: u64,end: u64,stop: u64,mut a: [f64],ld: u64,
+    mut tau: [f64],mut w: [f64]) fails { lapack.Error } {
+    for j in start..end {
+        let t = dreflect(m,j,mut a,ld)?
+        tau[j] = t
+        dupdate(m,j,stop,mut a,ld,t,mut w)?
+    }
+}
+
+pub fn dfactor(m: u64,n: u64,mut a: [f64],ld: u64,mut tau: [f64]) fails { lapack.Error } {
+    if m==0 || n==0 { return }
+    let large = dinput(m,n,a,ld,tau.len())?
+    if large { dreduce_scale(m,n,mut a,ld)? }
+    let scratch = Vec.filled<f64>(n,0.0)
+    dpanel(m,0,count(m,n),n,mut a,ld,mut tau,mut scratch)?
+    if large { drestore_scale(m,n,mut a,ld,true)? }
+}
+
+priv fn dswap(m: u64,mut a: [f64],ld: u64,mut piv: [i32],x: u64,y: u64) {
+    if x==y { return }
+    let tmp = piv[x]
+    piv[x] = piv[y]
+    piv[y] = tmp
+    for i in 0..m {
+        let v = a[i*ld+x]
+        a[i*ld+x] = a[i*ld+y]
+        a[i*ld+y] = v
+    }
+}
+
+pub fn dpivoted(m: u64,n: u64,mut a: [f64],ld: u64,mut piv: [i32],
+    mut tau: [f64]) fails { lapack.Error } {
+    if m==0 || n==0 { return }
+    let large = dinput(m,n,a,ld,tau.len())?
+    space(n,piv.len())?
+    if large { dreduce_scale(m,n,mut a,ld)? }
+    let fixed = 0u64
+    for j in 0..n {
+        let pin = piv[j]!=0
+        piv[j] = j.to_i32()
+        if pin {
+            dswap(m,mut a,ld,mut piv,j,fixed)
+            fixed += 1
+        }
+    }
+    let w = Vec.filled<f64>(n,0.0)
+    for j in 0..count(m,n) {
+        if j>=fixed {
+            let best = j
+            let largest = 0.0f64
+            // Recompute norms after each step. This avoids drift from downdates.
+            for col in j..n {
+                let (scale,ss) = dnorm_parts(m,j,col,a,ld)
+                let size = scale*ss.sqrt()
+                if size>largest {
+                    best = col
+                    largest = size
+                }
+            }
+            dswap(m,mut a,ld,mut piv,j,best)
+        }
+        dpanel(m,j,j+1,n,mut a,ld,mut tau,mut w)?
+    }
+    if large { drestore_scale(m,n,mut a,ld,true)? }
+}
+
+pub fn dform(m: u64,n: u64,k: u64,mut a: [f64],ld: u64,tau: [f64]) fails { lapack.Error } {
+    dcheck_form(m,n,k,a,ld,tau)?
+    if n==0 { return }
+    for i in 0..m {
+        for j in k..n { a[i*ld+j] = if i==j { 1.0 } else { 0.0 } }
+    }
+    let w = Vec.filled<f64>(n,0.0)
+    for step in 0..k {
+        let j = k-1-step
+        let t = tau[j]
+        dupdate(m,j,n,mut a,ld,t,mut w)?
+        for i in 0..j { a[i*ld+j] = 0.0 }
+        a[j*(ld+1)] = 1.0-t
+        for i in (j+1)..m {
+            let at = i*ld+j
+            a[at] = if t==0.0 { 0.0 } else { -t*a[at] }
+        }
+    }
+    dfinite(m,n,a,ld)?
+}
+
+pub fn dapply(side: lapack.Side,op: lapack.Transpose,m: u64,n: u64,k: u64,
+    a: [f64],ld: u64,tau: [f64],mut c: [f64],ldc: u64) fails { lapack.Error } {
+    let large = dcheck_apply(side,m,n,k,a,ld,tau,c,ldc)?
+    if m==0 || n==0 || k==0 { return }
+    if large { dreduce_scale(m,n,mut c,ldc)? }
+    let left = side==.Left
+    let forward = left==(op==.Trans)
+    let order = if left { m } else { n }
+    let cols = if left { n } else { m }
+    let rs = if left { ldc } else { 1u64 }
+    let cs = if left { 1u64 } else { ldc }
+    let w = Vec.filled<f64>(cols,0.0)
+    for step in 0..k {
+        let j = if forward { step } else { k-1-step }
+        let t = tau[j]
+        if t!=0.0 {
+            for col in 0..cols { w[col] = c[j*rs+col*cs] }
+            for i in (j+1)..order {
+                let v = a[i*ld+j]
+                for col in 0..cols { w[col] += v*c[i*rs+col*cs] }
+            }
+            for col in 0..cols { w[col] *= t }
+            for i in j..order {
+                let v = if i==j { 1.0f64 } else { a[i*ld+j] }
+                for col in 0..cols {
+                    let at = i*rs+col*cs
+                    let value = (c[at]-v*w[col])
+                    if !value.is_finite() { fail lapack.Error.ArithmeticFailure }
+                    c[at] = value
+                }
+            }
+        }
+    }
+    if large { drestore_scale(m,n,mut c,ldc,false)? }
+}

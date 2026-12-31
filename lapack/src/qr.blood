@@ -1,0 +1,59 @@
+/// Real Householder QR with row-major strides and caller-owned factors.
+namespace lapack
+
+@derive(std.Eq, Copy)
+pub enum Side { Left, Right }
+
+/// GEQRF overwrites A with R and the reflector tails and fills min(m,n) tau values.
+/// GEQP3 also moves nonzero jpvt markers to the front in input order, then
+/// pivots the free columns. Output jpvt[j] is the zero-based original column.
+/// ORGQR forms the first n columns of Q in place, using k reflectors.
+/// ORMQR multiplies C by Q or Q^T from either side without materializing Q.
+pub service Qr {
+    fn sgeqrf(m: u64, n: u64, mut a: [f32], lda: u64, mut tau: [f32]) fails { Error }
+    fn sgeqp3(m: u64, n: u64, mut a: [f32], lda: u64, mut jpvt: [i32], mut tau: [f32]) fails { Error }
+    fn sorgqr(m: u64, n: u64, k: u64, mut a: [f32], lda: u64, tau: [f32]) fails { Error }
+    fn sormqr(side: Side, op: Transpose, m: u64, n: u64, k: u64,
+        a: [f32], lda: u64, tau: [f32], mut c: [f32], ldc: u64) fails { Error }
+    fn dgeqrf(m: u64, n: u64, mut a: [f64], lda: u64, mut tau: [f64]) fails { Error }
+    fn dgeqp3(m: u64, n: u64, mut a: [f64], lda: u64, mut jpvt: [i32], mut tau: [f64]) fails { Error }
+    fn dorgqr(m: u64, n: u64, k: u64, mut a: [f64], lda: u64, tau: [f64]) fails { Error }
+    fn dormqr(side: Side, op: Transpose, m: u64, n: u64, k: u64,
+        a: [f64], lda: u64, tau: [f64], mut c: [f64], ldc: u64) fails { Error }
+}
+
+pub layer QrRef: Qr {
+    fn sgeqrf(m: u64, n: u64, mut a: [f32], lda: u64, mut tau: [f32]) fails { Error } {
+        qr.sfactor(m,n,mut a,lda,mut tau)?
+    }
+
+    fn sgeqp3(m: u64, n: u64, mut a: [f32], lda: u64, mut jpvt: [i32], mut tau: [f32]) fails { Error } {
+        qr.spivoted(m,n,mut a,lda,mut jpvt,mut tau)?
+    }
+
+    fn sorgqr(m: u64, n: u64, k: u64, mut a: [f32], lda: u64, tau: [f32]) fails { Error } {
+        qr.sform(m,n,k,mut a,lda,tau)?
+    }
+
+    fn sormqr(side: Side, op: Transpose, m: u64, n: u64, k: u64,
+        a: [f32], lda: u64, tau: [f32], mut c: [f32], ldc: u64) fails { Error } {
+        qr.sapply(side,op,m,n,k,a,lda,tau,mut c,ldc)?
+    }
+
+    fn dgeqrf(m: u64, n: u64, mut a: [f64], lda: u64, mut tau: [f64]) fails { Error } {
+        qr.dfactor(m,n,mut a,lda,mut tau)?
+    }
+
+    fn dgeqp3(m: u64, n: u64, mut a: [f64], lda: u64, mut jpvt: [i32], mut tau: [f64]) fails { Error } {
+        qr.dpivoted(m,n,mut a,lda,mut jpvt,mut tau)?
+    }
+
+    fn dorgqr(m: u64, n: u64, k: u64, mut a: [f64], lda: u64, tau: [f64]) fails { Error } {
+        qr.dform(m,n,k,mut a,lda,tau)?
+    }
+
+    fn dormqr(side: Side, op: Transpose, m: u64, n: u64, k: u64,
+        a: [f64], lda: u64, tau: [f64], mut c: [f64], ldc: u64) fails { Error } {
+        qr.dapply(side,op,m,n,k,a,lda,tau,mut c,ldc)?
+    }
+}

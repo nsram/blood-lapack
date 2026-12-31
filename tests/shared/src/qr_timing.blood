@@ -1,0 +1,64 @@
+namespace contract
+
+@derive(std.Eq, Copy)
+pub enum QrRoutine { Geqrf, Geqp3 }
+
+/// Square GEQRF or GEQP3. Input copies, marker initialization, and final
+/// reconstruction checks sit outside the timer. Public validation is timed.
+pub fn measure_qr(n: u64,single: bool,routine: QrRoutine) -> Timing
+    needs { lapack.Qr } fails { Failure, lapack.Error } {
+    if n==0 || n>1024 { fail .BadFactor }
+    let pivoted = routine==.Geqp3
+    let input = qr_design(n,n,false)
+    let initial: Vec<f32> = []
+    if single { for v in input { initial.push(v.to_f32()) } }
+    let times_ns = Vec.with_capacity<u64>(11)
+    let relative_error = 0.0f64
+    let max_blood_allocs = 0u64
+    let max_blood_bytes = 0u64
+    let max_buffer_copies = 0u64
+    let peak_rss_bytes = 0u64
+    let tau = Vec.filled<f64>(n,0.0)
+    let t = Vec.filled<f32>(n,0.0f32)
+    for trial in 0..14 {
+        let d: Vec<f64> = if single { [] } else { input.clone() }
+        let s = initial.clone()
+        let piv = Vec.filled<i32>(n,0)
+        let before = std.perf.heap_allocs()
+        let bytes = std.perf.heap_bytes()
+        let copies = std.perf.buffer_copies()
+        let start = std.perf.now_ns()
+        if single {
+            if pivoted { lapack.Qr.sgeqp3(n,n,mut s,n,mut piv,mut t)? }
+            else { lapack.Qr.sgeqrf(n,n,mut s,n,mut t)? }
+        } else {
+            if pivoted { lapack.Qr.dgeqp3(n,n,mut d,n,mut piv,mut tau)? }
+            else { lapack.Qr.dgeqrf(n,n,mut d,n,mut tau)? }
+        }
+        let elapsed = std.perf.now_ns()-start
+        let allocated = std.perf.heap_allocs()-before
+        let allocated_bytes = std.perf.heap_bytes()-bytes
+        let copied = std.perf.buffer_copies()-copies
+        let last = if single { s[n*n-1].to_f64() } else { d[n*n-1] }
+        if !last.is_finite() { fail .BadFactor }
+        if trial>=3 {
+            times_ns.push(elapsed)
+            if allocated>max_blood_allocs { max_blood_allocs = allocated }
+            if allocated_bytes>max_blood_bytes { max_blood_bytes = allocated_bytes }
+            if copied>max_buffer_copies { max_buffer_copies = copied }
+        }
+        if trial==13 {
+            if std.perf.peak_rss_bytes() is .Some(peak) { peak_rss_bytes = peak }
+            if single {
+                for v in s { d.push(v.to_f64()) }
+                for i in 0..n { tau[i] = t[i].to_f64() }
+            }
+            if !pivoted { for j in 0..n { piv[j] = j.to_i32() } }
+            let q = unpack_q(n,n,d,n,tau)
+            let (residual,orth) = check_qr(n,n,d,n,input,q,piv,pivoted,single)?
+            relative_error = if residual>orth { residual } else { orth }
+        }
+    }
+    Timing { single, n, nrhs: 0, upper: false, times_ns: move times_ns, max_blood_allocs,
+             max_blood_bytes, max_buffer_copies, peak_rss_bytes, relative_error }
+}

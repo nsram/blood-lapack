@@ -34,7 +34,7 @@ VERSIONS = {
                  "f723333405c396dd39cf91470b299ebc12872ef503a5d2961bfcb24d8ac0905b"),
 }
 MANIFEST = "31cd08e9e84c9e2f1c5368b1fa1bf124bcf6dba107f3f8575302d2f8bceb89d9"
-BLOCKED_TESTS = 21
+BLOCKED_TESTS = 29
 
 
 def stage(ws, name, local):
@@ -72,6 +72,7 @@ def browser_sweep(tmp, name):
     wasm = verify.build(tmp, "checks_blocked.sweep.main", name + "-sweep", wasm=True)
     solve = verify.build(tmp, "checks_blocked.solve.main", name + "-solve", wasm=True)
     lu = verify.build(tmp, "checks_blocked.lu.main", name + "-lu", wasm=True)
+    qr = verify.build(tmp, "checks_blocked.qr.main", name + "-qr", wasm=True)
     output = io.StringIO()
     with browser.sync_playwright() as pw:
         chromium = pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM_BIN"))
@@ -87,10 +88,15 @@ def browser_sweep(tmp, name):
                                  "binary": base64.b64encode(lu.read_bytes()).decode()})
             lu_checked = verify.lu_result(data)
             lu_checked.pop("cases")
+            data = page.evaluate(browser.JS, {"sweep": True,
+                                 "binary": base64.b64encode(qr.read_bytes()).decode()})
+            qr_checked = verify.qr_result(data)
+            qr_checked.pop("cases")
         finally:
             chromium.close()
     return {**json.loads(output.getvalue()), "solve": checked, "solve_bytes": solve.stat().st_size,
-            "lu": lu_checked, "lu_bytes": lu.stat().st_size}
+            "lu": lu_checked, "lu_bytes": lu.stat().st_size,
+            "qr": qr_checked, "qr_bytes": qr.stat().st_size}
 
 
 def build_and_check(tmp, name, opts):
@@ -120,9 +126,14 @@ def build_and_check(tmp, name, opts):
     stats["solve"] = verify.solve_result(json.loads(verify.run(solve)[0]))
     lu = verify.build(tmp, target + ".lu.main", name + "-lu")
     stats["lu"] = verify.lu_result(json.loads(verify.run(lu)[0]))
+    qr = verify.build(tmp, target + ".qr.main", name + "-qr")
+    stats["qr"] = verify.qr_result(json.loads(verify.run(qr)[0]))
     if not opts.cases:
+        stats["qr"].pop("cases")
         stats["solve"].pop("cases")
         stats["lu"].pop("cases")
+    qr_bench = verify.build(tmp, target + ".qr_timing.main", name + "-qr-timing")
+    stats["qr_timing_exe_bytes"] = qr_bench.stat().st_size
     lu_bench = verify.build(tmp, target + ".lu_timing.main", name + "-lu-timing")
     stats["lu_timing_exe_bytes"] = lu_bench.stat().st_size
     bench = verify.build(tmp, target + ".timing.main", name + "-timing")
@@ -131,6 +142,8 @@ def build_and_check(tmp, name, opts):
     if platform.system() != "Windows" or shutil.which("dumpbin.exe"):
         verify.libraries(exe, kind)
         verify.libraries(solve, kind)
+        verify.libraries(qr, kind)
+        verify.libraries(qr_bench, kind)
         verify.libraries(lu, kind)
         verify.libraries(lu_bench, kind)
         libs = verify.libraries(bench, kind)
@@ -143,7 +156,7 @@ def build_and_check(tmp, name, opts):
                 op: len(re.findall(rb"\b" + op.encode() + rb"\b", dump.stdout))
                 for op in ("vmulps", "vmulpd", "vaddps", "vaddpd")
             }
-    return stats, bench, lu_bench, cases
+    return stats, bench, lu_bench, qr_bench, cases
 
 
 def compare(tmp, opts, report):
@@ -169,9 +182,9 @@ def compare(tmp, opts, report):
     names = ["portable", "release", "upstream"]
     if not opts.no_native:
         names.append("accelerated")
-    binaries, lu_binaries = {}, {}
+    binaries, lu_binaries, qr_binaries = {}, {}, {}
     for name in names:
-        data, binary, lu_binaries[name], cases = build_and_check(tmp, name, opts)
+        data, binary, lu_binaries[name], qr_binaries[name], cases = build_and_check(tmp, name, opts)
         report["providers"][name] = data
         binaries[name] = binary
         if opts.cases:
@@ -194,6 +207,11 @@ def compare(tmp, opts, report):
                         table.setdefault(key, []).append(m)
             for op, routine in enumerate(verify.LU_ROUTINES):
                 records = verify.benchmark(lu_binaries[name], None, lu_op=op)
+                for m in records["sizes"]:
+                    key = f"{routine}-full-{m['precision']}-{m['n']}"
+                    table.setdefault(key, []).append(m)
+            for routine in verify.QR_ROUTINES:
+                records = verify.benchmark(qr_binaries[name], None, qr=routine)
                 for m in records["sizes"]:
                     key = f"{routine}-full-{m['precision']}-{m['n']}"
                     table.setdefault(key, []).append(m)

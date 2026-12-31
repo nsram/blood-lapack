@@ -1,0 +1,139 @@
+namespace contract
+
+@derive(std.Json, Copy)
+pub struct FitObservation {
+    m: u64, n: u64, nrhs: u64, pad: u64, single: bool, rank: u64,
+    forward: f64, stationarity: f64,
+}
+
+/// Repeat rows and columns of a strictly diagonally dominant square core.
+/// Equal coefficients on repeated columns put the exact X in the row space.
+/// Opposite errors on repeated rows give a known nonzero residual orthogonal
+/// to every column. All input elements are exactly representable in f32.
+priv fn fit_design(m: u64,n: u64,r: u64,rank: u64) -> (Vec<f64>,Vec<f64>,Vec<f64>) {
+    let a = Vec.filled<f64>(m*n,0.0)
+    let b = Vec.filled<f64>(m*r,0.0)
+    let x = Vec.filled<f64>(n*r,0.0)
+    for i in 0..n {
+        for col in 0..r { x[i*r+col] = target(i%rank,col) }
+    }
+    for i in 0..m {
+        for j in 0..n {
+            let u = i%rank
+            let v = j%rank
+            let val = if u==v { 4.0f64 } else { ((5*u+11*v)%9).to_f64()/128.0-0.03125 }
+            a[i*n+j] = val
+            for col in 0..r { b[i*r+col] += val*x[j*r+col] }
+        }
+    }
+    if m>rank {
+        for col in 0..r {
+            b[col] += 0.25
+            b[rank*r+col] -= 0.25
+        }
+    }
+    (move a,move b,move x)
+}
+
+priv fn fit_check(m: u64,n: u64,r: u64,a: [f64],b: [f64],x: [f64],solution: [f64],single: bool)
+    -> (f64,f64) fails { Failure } {
+    let mass = 0.0f64
+    let diff = 0.0f64
+    for i in 0..(n*r) {
+        let delta = solution[i]-x[i]
+        diff += delta*delta
+        mass += x[i]*x[i]
+    }
+    let grad = Vec.filled<f64>(n*r,0.0)
+    let norm_a = 0.0f64
+    let norm_b = 0.0f64
+    for i in 0..m {
+        for j in 0..n { norm_a += a[i*n+j]*a[i*n+j] }
+        for col in 0..r {
+            let res = -b[i*r+col]
+            norm_b += res*res
+            for j in 0..n { res += a[i*n+j]*solution[j*r+col] }
+            for j in 0..n { grad[j*r+col] += a[i*n+j]*res }
+        }
+    }
+    let ss = 0.0f64
+    for value in grad { ss += value*value }
+    let limit = qr_bound(m,n,single)
+    (checked_ratio(diff,mass,limit)?,checked_ratio(ss,norm_a*norm_b,limit)?)
+}
+
+priv fn sfit(m: u64,n: u64,r: u64,pad: u64,rank: u64)
+    -> FitObservation needs { lapack.Qr } fails { Failure, lapack.Error } {
+    let (design,rhs,exact) = fit_design(m,n,r,rank)
+    let ld = n+pad
+    let ldb = r+pad
+    let guard = std.f32.from_bits(0x7fc01031)
+    let a = Vec.filled<f32>((m-1)*ld+n,guard)
+    let b = Vec.filled<f32>((m-1)*ldb+r,guard)
+    let x = Vec.filled<f32>((n-1)*ldb+r,guard)
+    for i in 0..m {
+        for j in 0..n { a[i*ld+j] = design[i*n+j].to_f32() }
+        for col in 0..r { b[i*ldb+col] = rhs[i*r+col].to_f32() }
+    }
+    let save_a = a.clone()
+    let save_b = b.clone()
+    let got = lapack.sleast_squares(m,n,r,a,ld,b,ldb,mut x,ldb,1e-4)?
+    if got!=rank { fail .BadFactor }
+    for i in 0..a.len() { if a[i].to_bits()!=save_a[i].to_bits() { fail .GuardChanged } }
+    for i in 0..b.len() { if b[i].to_bits()!=save_b[i].to_bits() { fail .GuardChanged } }
+    let result: Vec<f64> = []
+    for i in 0..x.len() {
+        if i%ldb<r { result.push(x[i].to_f64()) }
+        else if x[i].to_bits()!=guard.to_bits() { fail .GuardChanged }
+    }
+    let (forward,stationarity) = fit_check(m,n,r,design,rhs,exact,result,true)?
+    FitObservation { m,n,nrhs: r,pad,single: true,rank,forward,stationarity }
+}
+
+priv fn dfit(m: u64,n: u64,r: u64,pad: u64,rank: u64)
+    -> FitObservation needs { lapack.Qr } fails { Failure, lapack.Error } {
+    let (design,rhs,exact) = fit_design(m,n,r,rank)
+    let ld = n+pad
+    let ldb = r+pad
+    let guard = std.f64.from_bits(0x7ff8000000001031)
+    let a = Vec.filled<f64>((m-1)*ld+n,guard)
+    let b = Vec.filled<f64>((m-1)*ldb+r,guard)
+    let x = Vec.filled<f64>((n-1)*ldb+r,guard)
+    for i in 0..m {
+        for j in 0..n { a[i*ld+j] = design[i*n+j] }
+        for col in 0..r { b[i*ldb+col] = rhs[i*r+col] }
+    }
+    let save_a = a.clone()
+    let save_b = b.clone()
+    let got = lapack.dleast_squares(m,n,r,a,ld,b,ldb,mut x,ldb,1e-12)?
+    if got!=rank { fail .BadFactor }
+    for i in 0..a.len() { if a[i].to_bits()!=save_a[i].to_bits() { fail .GuardChanged } }
+    for i in 0..b.len() { if b[i].to_bits()!=save_b[i].to_bits() { fail .GuardChanged } }
+    let result: Vec<f64> = []
+    for i in 0..x.len() {
+        if i%ldb<r { result.push(x[i]) }
+        else if x[i].to_bits()!=guard.to_bits() { fail .GuardChanged }
+    }
+    let (forward,stationarity) = fit_check(m,n,r,design,rhs,exact,result,false)?
+    FitObservation { m,n,nrhs: r,pad,single: false,rank,forward,stationarity }
+}
+
+pub fn fit_grid() -> Vec<FitObservation> needs { lapack.Qr } fails { Failure, lapack.Error } {
+    let rows: Vec<FitObservation> = []
+    let heights = [2u64,4,2,6,9,15,17,18,31,33,48,37,65,49]
+    let widths = [2u64,2,4,7,5,15,17,31,18,33,37,48,49,65]
+    for i in 0..14u64 {
+        let m = heights[i]
+        let n = widths[i]
+        let k = if m<n { m } else { n }
+        for rank in [k,3*k/4] {
+            for r in [1u64,4] {
+                for pad in [0u64,3] {
+                    rows.push(sfit(m,n,r,pad,rank)?)
+                    rows.push(dfit(m,n,r,pad,rank)?)
+                }
+            }
+        }
+    }
+    move rows
+}

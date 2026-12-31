@@ -1,0 +1,140 @@
+/// Experimental right-looking unpivoted QR with a compact block update.
+namespace lapack.blocked
+
+priv fn sblocked_qr(m: u64,n: u64,mut a: [f32],ld: u64,mut tau: [f32])
+    needs { blas.Blas } fails { lapack.Error } {
+    let k = lapack.qr.count(m,n)
+    if k<=WIDTH {
+        lapack.qr.sfactor(m,n,mut a,ld,mut tau)?
+        return
+    }
+    let large = lapack.qr.sinput(m,n,a,ld,tau.len())?
+    if large { lapack.qr.sreduce_scale(m,n,mut a,ld)? }
+    let vectors = Vec.filled<f32>(m*WIDTH,0.0f32)
+    let gram = Vec.filled<f32>(WIDTH*WIDTH,0.0f32)
+    let work = Vec.filled<f32>(n*WIDTH,0.0f32)
+    let panel = Vec.filled<f64>(n,0.0)
+    let start = 0u64
+    while start<k {
+        let width = lapack.qr.count(k-start,WIDTH)
+        let end = start+width
+        lapack.qr.spanel(m,start,end,end,mut a,ld,mut tau,mut panel)?
+        if end<n {
+            let rows = m-start
+            let cols = n-end
+            for i in 0..rows {
+                for j in 0..width {
+                    vectors[i*width+j] = if i<j { 0.0f32 } else if i==j { 1.0f32 }
+                        else { a[(start+i)*ld+start+j] }
+                }
+            }
+            // For reflector i, W_i = tau_i * V_i^T (C - sum_{j<i} V_j W_j).
+            // Form all inner products before touching C. This small unit
+            // triangular system avoids forming a dense block reflector.
+            lapack.kernels.ssyrk(.Lower,.Trans,width,rows,1.0f32,vectors,width,0.0f32,mut gram,width)?
+            let at = start*ld+end
+            blas.Blas.sgemm(.Trans,.NoTrans,width,cols,rows,1.0f32,
+                vectors,width,a[at..],ld,0.0f32,mut work,cols) catch { e => fail translate(e) }
+            for i in 0..width {
+                let t = tau[start+i]
+                for j in 0..i { gram[i*width+j] *= t }
+                for j in 0..cols { work[i*cols+j] *= t }
+            }
+            lapack.kernels.strsm(.Left,.Lower,.NoTrans,.Unit,width,cols,1.0f32,
+                gram,width,mut work,cols)?
+            blas.Blas.sgemm(.NoTrans,.NoTrans,rows,cols,width,-1.0f32,
+                vectors,width,work,cols,1.0f32,mut a[at..],ld) catch { e => fail translate(e) }
+            lapack.qr.sfinite(rows,cols,a[at..],ld)?
+        }
+        start = end
+    }
+    if large { lapack.qr.srestore_scale(m,n,mut a,ld,true)? }
+}
+
+priv fn dblocked_qr(m: u64,n: u64,mut a: [f64],ld: u64,mut tau: [f64])
+    needs { blas.Blas } fails { lapack.Error } {
+    let k = lapack.qr.count(m,n)
+    if k<=WIDTH {
+        lapack.qr.dfactor(m,n,mut a,ld,mut tau)?
+        return
+    }
+    let large = lapack.qr.dinput(m,n,a,ld,tau.len())?
+    if large { lapack.qr.dreduce_scale(m,n,mut a,ld)? }
+    let vectors = Vec.filled<f64>(m*WIDTH,0.0)
+    let gram = Vec.filled<f64>(WIDTH*WIDTH,0.0)
+    let work = Vec.filled<f64>(n*WIDTH,0.0)
+    let panel = Vec.filled<f64>(n,0.0)
+    let start = 0u64
+    while start<k {
+        let width = lapack.qr.count(k-start,WIDTH)
+        let end = start+width
+        lapack.qr.dpanel(m,start,end,end,mut a,ld,mut tau,mut panel)?
+        if end<n {
+            let rows = m-start
+            let cols = n-end
+            for i in 0..rows {
+                for j in 0..width {
+                    vectors[i*width+j] = if i<j { 0.0 } else if i==j { 1.0 }
+                        else { a[(start+i)*ld+start+j] }
+                }
+            }
+            // For reflector i, W_i = tau_i * V_i^T (C - sum_{j<i} V_j W_j).
+            // Form all inner products before touching C. This small unit
+            // triangular system avoids forming a dense block reflector.
+            lapack.kernels.dsyrk(.Lower,.Trans,width,rows,1.0,vectors,width,0.0,mut gram,width)?
+            let at = start*ld+end
+            blas.Blas.dgemm(.Trans,.NoTrans,width,cols,rows,1.0,
+                vectors,width,a[at..],ld,0.0,mut work,cols) catch { e => fail translate(e) }
+            for i in 0..width {
+                let t = tau[start+i]
+                for j in 0..i { gram[i*width+j] *= t }
+                for j in 0..cols { work[i*cols+j] *= t }
+            }
+            lapack.kernels.dtrsm(.Left,.Lower,.NoTrans,.Unit,width,cols,1.0,
+                gram,width,mut work,cols)?
+            blas.Blas.dgemm(.NoTrans,.NoTrans,rows,cols,width,-1.0,
+                vectors,width,work,cols,1.0,mut a[at..],ld) catch { e => fail translate(e) }
+            lapack.qr.dfinite(rows,cols,a[at..],ld)?
+        }
+        start = end
+    }
+    if large { lapack.qr.drestore_scale(m,n,mut a,ld,true)? }
+}
+
+/// GEQP3 reselects a column after every reflector. It keeps the reference path.
+/// ORGQR and ORMQR also share the reference implementation.
+pub layer QrBlocked: lapack.Qr needs { blas.Blas } {
+    fn sgeqrf(m: u64, n: u64, mut a: [f32], lda: u64, mut tau: [f32]) fails { lapack.Error } {
+        sblocked_qr(m,n,mut a,lda,mut tau)?
+    }
+
+    fn sgeqp3(m: u64, n: u64, mut a: [f32], lda: u64, mut jpvt: [i32], mut tau: [f32]) fails { lapack.Error } {
+        lapack.qr.spivoted(m,n,mut a,lda,mut jpvt,mut tau)?
+    }
+
+    fn sorgqr(m: u64, n: u64, k: u64, mut a: [f32], lda: u64, tau: [f32]) fails { lapack.Error } {
+        lapack.qr.sform(m,n,k,mut a,lda,tau)?
+    }
+
+    fn sormqr(side: lapack.Side, op: lapack.Transpose, m: u64, n: u64, k: u64,
+        a: [f32], lda: u64, tau: [f32], mut c: [f32], ldc: u64) fails { lapack.Error } {
+        lapack.qr.sapply(side,op,m,n,k,a,lda,tau,mut c,ldc)?
+    }
+
+    fn dgeqrf(m: u64, n: u64, mut a: [f64], lda: u64, mut tau: [f64]) fails { lapack.Error } {
+        dblocked_qr(m,n,mut a,lda,mut tau)?
+    }
+
+    fn dgeqp3(m: u64, n: u64, mut a: [f64], lda: u64, mut jpvt: [i32], mut tau: [f64]) fails { lapack.Error } {
+        lapack.qr.dpivoted(m,n,mut a,lda,mut jpvt,mut tau)?
+    }
+
+    fn dorgqr(m: u64, n: u64, k: u64, mut a: [f64], lda: u64, tau: [f64]) fails { lapack.Error } {
+        lapack.qr.dform(m,n,k,mut a,lda,tau)?
+    }
+
+    fn dormqr(side: lapack.Side, op: lapack.Transpose, m: u64, n: u64, k: u64,
+        a: [f64], lda: u64, tau: [f64], mut c: [f64], ldc: u64) fails { lapack.Error } {
+        lapack.qr.dapply(side,op,m,n,k,a,lda,tau,mut c,ldc)?
+    }
+}

@@ -1,0 +1,187 @@
+namespace contract
+
+priv fn close_qr(value: f64, want: f64, tolerance: f64) fails { Failure } {
+    if !value.is_finite() || (value-want).abs()>tolerance { fail .BadFactor }
+}
+
+pub fn qr_known() needs { lapack.Qr } fails { Failure, lapack.Error } {
+    let a = [3.0f64,1.0,-77.0,4.0,2.0]
+    let tau = [0.0f64,0.0,-9.0]
+    lapack.Qr.dgeqrf(2,2,mut a,3,mut tau)?
+    close_qr(a[0],-5.0,1e-14)?
+    close_qr(a[1],-2.2,1e-14)?
+    close_qr(a[3],0.5,1e-14)?
+    close_qr(tau[0],1.6,1e-14)?
+    if a[2]!=-77.0 || tau[2]!=-9.0 || tau[1]!=0.0 { fail .GuardChanged }
+    let nan = std.f64.from_bits(0x7ff8000000000051)
+    a[0] = nan
+    a[1] = nan
+    a[4] = nan
+    let b = [3.0f64,4.0]
+    lapack.Qr.dormqr(.Left,.Trans,2,1,2,a,3,tau,mut b,1)?
+    close_qr(b[0],-5.0,1e-14)?
+    close_qr(b[1],0.0,1e-14)?
+    lapack.Qr.dormqr(.Right,.NoTrans,1,2,2,a,3,tau,mut b,2)?
+    close_qr(b[0],3.0,1e-14)?
+    close_qr(b[1],4.0,1e-14)?
+    lapack.Qr.dorgqr(2,2,2,mut a,3,tau)?
+    let expected = [-0.6f64,-0.8,-77.0,-0.8,0.6]
+    for i in 0..5u64 { close_qr(a[i],expected[i],1e-14)? }
+}
+
+pub fn qr_pivots() needs { lapack.Qr } fails { Failure, lapack.Error } {
+    let a = [1.0f32,0.0,0.0,-7.0,0.0,8.0,0.0,-7.0,0.0,0.0,2.0]
+    let b = a
+    let piv = [0i32,0,0,71]
+    let tau = [0.0f32,0.0,0.0,-1.0]
+    lapack.Qr.sgeqp3(3,3,mut a,4,mut piv,mut tau)?
+    if piv[0]!=1 || piv[1]!=2 || piv[2]!=0 || piv[3]!=71 { fail .BadFactor }
+    if a[3]!=-7.0f32 || a[7]!=-7.0f32 || tau[3]!=-1.0f32 { fail .GuardChanged }
+    piv[0] = 4
+    piv[1] = 0
+    piv[2] = -2
+    lapack.Qr.sgeqp3(3,3,mut b,4,mut piv,mut tau)?
+    if piv[0]!=0 || piv[1]!=2 || piv[2]!=1 || piv[3]!=71 { fail .BadFactor }
+}
+
+pub fn qr_reject() needs { lapack.Qr } fails { Failure } {
+    let a = [3.0f64,1.0,4.0,2.0]
+    let short = [44.0f64]
+    let t = [1.0f64,2.0]
+    let p = [7i32]
+    let c = [5.0f64,6.0]
+    expect(try lapack.Qr.dgeqrf(2,2,mut a,1,mut t),
+        lapack.Error.InvalidLeadingDim { expected: 2, actual: 1 })?
+    expect(try lapack.Qr.dgeqrf(2,2,mut a,3,mut t),
+        lapack.Error.BufferTooSmall { expected: 5, actual: 4 })?
+    expect(try lapack.Qr.dgeqrf(std.u64.MAX,2,mut a,2,mut t),lapack.Error.DimensionOverflow)?
+    expect(try lapack.Qr.dgeqrf(2,2,mut a,2,mut short),
+        lapack.Error.BufferTooSmall { expected: 2, actual: 1 })?
+    expect(try lapack.Qr.dgeqp3(2,2,mut a,2,mut p,mut t),
+        lapack.Error.BufferTooSmall { expected: 2, actual: 1 })?
+    expect(try lapack.Qr.dorgqr(2,3,1,mut a,3,t),lapack.Error.InvalidQrShape { m: 2,n: 3,k: 1 })?
+    expect(try lapack.Qr.dorgqr(2,1,2,mut a,2,t),lapack.Error.InvalidQrShape { m: 2,n: 1,k: 2 })?
+    expect(try lapack.Qr.dormqr(.Right,.Trans,2,1,2,a,2,t,mut c,1),
+        lapack.Error.InvalidQrShape { m: 2,n: 1,k: 2 })?
+    let nan = std.f64.from_bits(0x7ff8000000003011)
+    t[1] = nan
+    expect(try lapack.Qr.dormqr(.Left,.NoTrans,2,1,2,a,2,t,mut c,1),
+        lapack.Error.NonFiniteTau { index: 1 })?
+    t[1] = 0.0
+    a[2] = nan
+    expect(try lapack.Qr.dorgqr(2,2,2,mut a,2,t),lapack.Error.NonFinite { row: 1,col: 0 })?
+    expect(try lapack.Qr.dgeqrf(2,2,mut a,2,mut t),lapack.Error.NonFinite { row: 1,col: 0 })?
+    if a[0]!=3.0 || a[1]!=1.0 || a[2].to_bits()!=nan.to_bits() || a[3]!=2.0 ||
+        c[0]!=5.0 || c[1]!=6.0 || short[0]!=44.0 || t[0]!=1.0 || p[0]!=7 { fail .PartialValidation }
+}
+
+pub fn qr_edge() needs { lapack.Qr } fails { Failure, lapack.Error } {
+    let empty: Vec<f64> = []
+    let t: Vec<f64> = []
+    lapack.Qr.dgeqrf(0,4,mut empty,0,mut t)?
+    lapack.Qr.dgeqrf(4,0,mut empty,0,mut t)?
+    let eye = [3.0f64,4.0,5.0,6.0]
+    lapack.Qr.dorgqr(2,2,0,mut eye,2,t)?
+    if eye[0]!=1.0 || eye[1]!=0.0 || eye[2]!=0.0 || eye[3]!=1.0 { fail .BadFactor }
+    let nan = std.f32.from_bits(0x7fc03011)
+    let a = [nan,nan,nan,nan]
+    let tau = [0.0f32,0.0]
+    lapack.Qr.sorgqr(2,2,2,mut a,2,tau)?
+    if a[0]!=1.0f32 || a[1]!=0.0f32 || a[2]!=0.0f32 || a[3]!=1.0f32 { fail .BadFactor }
+    for scale in [1.0e-300f64,1.0e+200f64] {
+        let v = [3.0*scale,4.0*scale]
+        let q = [0.0f64]
+        lapack.Qr.dgeqrf(2,1,mut v,1,mut q)?
+        close_qr(v[0]/scale,-5.0,1e-13)?
+        close_qr(v[1],0.5,1e-13)?
+        close_qr(q[0],1.6,1e-13)?
+    }
+}
+
+pub fn qr_fit() needs { lapack.Qr } fails { Failure, lapack.Error } {
+    let a = [1.0f64,0.0,1.0,1.0,1.0,2.0,1.0,3.0]
+    let b = [1.0f64,2.0,2.0,5.0]
+    let x = [99.0f64,-31.0,99.0]
+    let rank = lapack.dleast_squares(4,2,1,a,2,b,1,mut x,2,1e-12)?
+    if rank!=2 || x[1]!=-31.0 { fail .GuardChanged }
+    close_qr(x[0],0.7,1e-13)?
+    close_qr(x[2],1.2,1e-13)?
+    let rss = 0.0f64
+    for i in 0..4u64 {
+        let e = b[i]-x[0]-a[i*2+1]*x[2]
+        rss += e*e
+    }
+    close_qr(rss,1.8,1e-13)?
+    // At this spacing the rounded Gram matrix loses the second direction.
+    let delta = 1.0f64/268435456.0
+    let design = [1.0f64,1.0-delta,1.0,1.0,1.0,1.0+delta]
+    let rhs = [-delta,0.0f64,delta]
+    let gram = design[1]*design[1]+1.0+design[5]*design[5]
+    if gram!=3.0 { fail .BadFactor }
+    let r = lapack.dleast_squares(3,2,1,design,2,rhs,1,mut x,2,1e-12)?
+    if r!=2 { fail .BadFactor }
+    close_qr(x[0],-1.0,1e-6)?
+    close_qr(x[2],1.0,1e-6)?
+}
+
+pub fn qr_minimum() needs { lapack.Qr } fails { Failure, lapack.Error } {
+    let a = [1.0f64,1.0,2.0,2.0,3.0,3.0]
+    let b = [2.0f64,4.0,6.0]
+    let x = [0.0f64,0.0]
+    let rank = lapack.dleast_squares(3,2,1,a,2,b,1,mut x,1,1e-12)?
+    if rank!=1 { fail .BadFactor }
+    for v in x { close_qr(v,1.0,1e-13)? }
+    // [1 0 1; 0 1 1] has null vector (-1,-1,1). The minimum-norm
+    // result is perpendicular to it, for each of two right-hand sides.
+    let wide = [1.0f32,0.0,1.0,0.0,1.0,1.0]
+    let rhs = [1.0f32,1.0,2.0,-1.0]
+    let y = Vec.filled<f32>(6,0.0f32)
+    let r = lapack.sleast_squares(2,3,2,wide,3,rhs,2,mut y,2,1e-5)?
+    let want = [0.0f64,1.0,1.0,-1.0,1.0,0.0]
+    if r!=2 { fail .BadFactor }
+    for i in 0..6u64 { close_qr(y[i].to_f64(),want[i],2e-6)? }
+}
+
+pub fn qr_rank() needs { lapack.Qr } fails { Failure, lapack.Error } {
+    let a = [1.0f64,0.0,0.0,1.0e-8]
+    let b = [1.0f64,1.0e-8]
+    let x = [7.0f64,8.0]
+    let invalid = try lapack.dleast_squares(2,2,1,a,2,b,1,mut x,1,-1.0)
+    if invalid!=.Err(lapack.Error.InvalidTolerance) || x[0]!=7.0 || x[1]!=8.0 { fail .PartialValidation }
+    let r1 = lapack.dleast_squares(2,2,1,a,2,b,1,mut x,1,1e-6)?
+    if r1!=1 || x[0]!=1.0 || x[1]!=0.0 { fail .BadFactor }
+    let r2 = lapack.dleast_squares(2,2,1,a,2,b,1,mut x,1,1e-10)?
+    if r2!=2 || x[0]!=1.0 || x[1]!=1.0 { fail .BadFactor }
+    let zero = [0.0f64,0.0,0.0,0.0]
+    let r0 = lapack.dleast_squares(2,2,1,zero,2,b,1,mut x,1,1e-6)?
+    if r0!=0 || x[0]!=0.0 || x[1]!=0.0 { fail .BadFactor }
+}
+
+pub fn qr_range() needs { lapack.Qr } fails { Failure, lapack.Error } {
+    // Both vector norms are finite. Forming alpha-beta at the original
+    // scale would overflow even though the reflector itself is bounded.
+    let a = [1.0e308f64,-77.0,1.0e308]
+    let tau = [0.0f64]
+    lapack.Qr.dgeqrf(2,1,mut a,2,mut tau)?
+    close_qr(a[0]/1.0e308,-1.4142135623730951,1e-14)?
+    close_qr(a[2],0.4142135623730951,1e-14)?
+    close_qr(tau[0],1.7071067811865475,1e-14)?
+    if a[1]!=-77.0 { fail .GuardChanged }
+    let b = [1.0e308f64,1.0e308]
+    lapack.Qr.dormqr(.Left,.Trans,2,1,1,a,2,tau,mut b,1)?
+    close_qr(b[0]/1.0e308,-1.4142135623730951,1e-14)?
+    close_qr(b[1]/1.0e308,0.0,1e-14)?
+    let f = [2.0e38f32,2.0e38f32]
+    let t = [0.0f32]
+    let piv = [0i32]
+    lapack.Qr.sgeqp3(2,1,mut f,1,mut piv,mut t)?
+    close_qr(f[0].to_f64()/2.0e38,-1.4142135623730951,1e-6)?
+    close_qr(f[1].to_f64(),0.4142135623730951,1e-6)?
+    close_qr(t[0].to_f64(),1.7071067811865475,1e-6)?
+    if piv[0]!=0 { fail .BadFactor }
+    let overflow = [std.f64.MAX,std.f64.MAX]
+    expect(try lapack.Qr.dgeqrf(2,1,mut overflow,1,mut tau),lapack.Error.ArithmeticFailure)?
+    let mixed = [1.0e308f64,std.f64.from_bits(1)]
+    expect(try lapack.Qr.dgeqrf(2,1,mut mixed,1,mut tau),lapack.Error.ArithmeticFailure)?
+    if mixed[0]!=1.0e308 || mixed[1].to_bits()!=1u64 { fail .PartialValidation }
+}

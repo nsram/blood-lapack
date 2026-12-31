@@ -14,8 +14,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BLOOD = os.getenv("BLOOD", "blood")
-PORTABLE_TESTS = 15
-WORKSPACE_TESTS = 44
+PORTABLE_TESTS = 23
+WORKSPACE_TESTS = 60
 KERNEL_TESTS = 7
 PRECISIONS = {"f32": 2**-23, "f64": 2**-52}
 ORDERS = (1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 23, 31, 32, 33, 47, 63, 64,
@@ -133,17 +133,54 @@ def lu_result(rows):
     return summary
 
 
-def benchmark(exe, time_program, *, upper=False, nrhs=0, lu_op=None):
+QR_ROUTINES = ("geqrf", "geqp3")
+
+
+def qr_result(data):
+    shapes = ((1, 1), (1, 5), (7, 1), (2, 3), (4, 2), (3, 3), (7, 13), (13, 7), (15, 15),
+              (16, 16), (17, 17), (17, 25), (25, 17), (31, 33), (33, 31), (32, 32), (33, 33),
+              (48, 35), (35, 48), (64, 64), (65, 49), (49, 65), (97, 33), (33, 97), (129, 65), (65, 129))
+    systems = ((2, 2), (4, 2), (2, 4), (6, 7), (9, 5), (15, 15), (17, 17),
+               (18, 31), (31, 18), (33, 33), (48, 37), (37, 48), (65, 49), (49, 65))
+    fact = {(m, n, pad, single, pivoted, dep)
+            for m, n in shapes for pad in (0, 3) for single in (False, True)
+            for pivoted in (False, True) for dep in ((False, True) if m >= n >= 2 else (False,))}
+    fits = {(m, n, pad, single, r, rank)
+            for m, n in systems for pad in (0, 3) for single in (False, True)
+            for r in (1, 4) for rank in (min(m, n), 3*min(m, n)//4)}
+    summary = {"cases": data}
+    for group, keys, expected, metrics in (
+            ("qr", ("pivoted", "dependent"), fact,
+             ("reconstruction", "orthogonality", "formation", "application")),
+            ("fits", ("nrhs", "rank"), fits, ("forward", "stationarity"))):
+        rows = data[group]
+        actual = {(c["m"], c["n"], c["pad"], c["single"], c[keys[0]], c[keys[1]]) for c in rows}
+        if len(rows) != len(expected) or actual != expected:
+            raise ValueError(f"Incomplete or duplicate {group} grid or unexpected rank")
+        stats = summary[group] = {"count": len(rows)}
+        for typ, eps in PRECISIONS.items():
+            selected = [c for c in rows if c["single"] == (typ == "f32")]
+            stats[typ] = {}
+            for metric in metrics:
+                if not all(0 <= c[metric] <= 50*max(c["m"], c["n"])*eps for c in selected):
+                    raise ValueError(f"Out-of-tolerance {group} {typ} {metric}")
+                stats[typ][metric] = max(c[metric] for c in selected)
+    return summary
+
+
+def benchmark(exe, time_program, *, upper=False, nrhs=0, lu_op=None, qr=None):
     if lu_op is not None:
         nrhs = 8 if lu_op else 0
     records = []
     for typ, eps in PRECISIONS.items():
-        for n in (64, 256, 512):
+        for n in ((64, 128, 256) if qr == "geqp3" else (64, 256, 512)):
             rss = exe.with_suffix(".rss")
             prefix = [time_program, "-f", "%M", "-o", rss] if time_program else []
             extra = ["upper" if upper else "lower", str(nrhs)] if upper or nrhs else []
             if lu_op is not None:
                 extra = [str(lu_op)]
+            if qr:
+                extra = [qr]
             rec = json.loads(run(*prefix, exe, typ, str(n), *extra)[0])
             times = rec["times_ns"]
             if (rec["n"] != n or rec["single"] != (typ == "f32") or len(times) != 11
@@ -156,6 +193,8 @@ def benchmark(exe, time_program, *, upper=False, nrhs=0, lu_op=None):
             if lu_op in (0, 3):
                 flops = 2*n**3/3 + 2*n*n*nrhs
             routine = LU_ROUTINES[lu_op] if lu_op is not None else ("potrs" if nrhs else "potrf")
+            if qr:
+                routine, flops = qr, 4*n**3/3  # equivalent QR work, excludes pivot selection
             rec.update(precision=typ, routine=routine, median_ns=statistics.median(times),
                        min_ns=min(times), max_ns=max(times), mean_ns=statistics.mean(times),
                        stdev_ns=statistics.stdev(times), q1_ns=quartiles[0], q3_ns=quartiles[2],
@@ -229,14 +268,20 @@ def verify(args, tmp, result):
         if CI or platform.system() == "Linux":
             data["lu_libraries"] = libraries(lu, kind)
         data["lu"] = lu_result(json.loads(run(lu)[0]))
+        qr = build(tmp, f"checks_{kind}.qr.main", "qr-" + kind)
+        if CI or platform.system() == "Linux":
+            data["qr_libraries"] = libraries(qr, kind)
+        data["qr"] = qr_result(json.loads(run(qr)[0]))
         if not CI:
+            data["qr"].pop("cases")
             data["solve"].pop("cases")
             data["lu"].pop("cases")
     if args.browser:
         contract = build(tmp, "checks_portable.main", "contract", True)
         sweep = build(tmp, "checks_portable.sweep.main", "sweep", True)
         lu = build(tmp, "checks_portable.lu.main", "lu", True)
-        lines = run(sys.executable, ROOT / "tools" / "browser.py", contract, sweep, "--lu", lu)[0]
+        qr = build(tmp, "checks_portable.qr.main", "qr", True)
+        lines = run(sys.executable, ROOT / "tools" / "browser.py", contract, sweep, "--lu", lu, "--qr", qr)[0]
         result["browser"] = [json.loads(line) for line in lines.splitlines()]
     if args.bench or CI:
         for kind in kinds:
@@ -245,6 +290,9 @@ def verify(args, tmp, result):
             lu = build(tmp, f"checks_{kind}.lu_timing.main", "lu-timing-" + kind)
             for op in range(len(LU_ROUTINES)):
                 timings["sizes"].extend(benchmark(lu, args.gnu_time, lu_op=op)["sizes"])
+            qr = build(tmp, f"checks_{kind}.qr_timing.main", "qr-timing-" + kind)
+            for routine in QR_ROUTINES:
+                timings["sizes"].extend(benchmark(qr, args.gnu_time, qr=routine)["sizes"])
         if len(kinds) == 2:
             for ref, live in zip(*(result[k]["timing"]["sizes"] for k in kinds)):
                 live["speedup_vs_portable"] = ref["median_ns"] / live["median_ns"]
@@ -255,7 +303,7 @@ if __name__ == "__main__":
     parser.add_argument("--portable-only", action="store_true", help="skip FFI builds and tests")
     parser.add_argument("--guards", action="store_true", help="run both native heap guards")
     parser.add_argument("--browser", action="store_true", help="requires wasm-ld, Playwright and Chromium")
-    parser.add_argument("--bench", action="store_true", help="time lower POTRF and the LU routines")
+    parser.add_argument("--bench", action="store_true", help="time lower POTRF, LU, GEQRF and GEQP3")
     parser.add_argument("--gnu-time", help="path to GNU time for optional Linux peak RSS cross-check")
     parser.add_argument("--ci", action="store_true", help="require the CI backend and record full statistics")
     opts = parser.parse_args()

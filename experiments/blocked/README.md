@@ -1,8 +1,8 @@
-# Blocked Cholesky and LU in blood-lapack 0.3.0
+# Blocked Cholesky, LU and QR in blood-lapack 0.4.0
 
-**Both blocked factorizations are opt-in.** Use [the scalar and native providers](../../README.md) for the public API. This experiment compares the effects of two Blood GEMM implementations on each blocked algorithm. The workspace and all staged builds use Blood **0.0.28**.
+**All blocked factorizations are opt-in.** Use [the scalar and native providers](../../README.md) for the public API. This experiment compares the effects of two Blood GEMM implementations on each blocked algorithm. The workspace and all staged builds use Blood **0.0.28**.
 
-[The LU guide](../../docs/LU.md) covers the pivoted algorithm, tests and timings. The original manual workflow retains its **Cholesky experiment** name. It now runs both families. The Cholesky results at the end of this page are archived 0.2.0 measurements.
+[The LU guide](../../docs/LU.md) covers the pivoted algorithm, tests and timings. The original manual workflow retains its **Cholesky experiment** name. It now runs all three families. See [the QR guide](../../docs/QR.md) and [raw QR timings](qr-linux-x64.json). The Cholesky results at the end of this page are archived 0.2.0 measurements.
 
 ## Run
 
@@ -24,12 +24,14 @@ The [runner](compare.py) downloads only `package.blood`, `blas.blood` and `ref.b
 
 | Label | Factorization | Solve |
 |---|---|---|
-| portable | Scalar `lapack.Ref` and `lapack.LuRef` | Pure Blood, two triangular solves |
+| portable | Scalar `lapack.Ref`, `lapack.LuRef` and `lapack.QrRef` | Pure Blood |
 | release | Blocked, [Blood v0.0.28 BLAS](https://github.com/anomalyco/blood/blob/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/blas/ref.blood#L439-L508) | Same pure solver |
 | upstream | Blocked, [SIMD BLAS](https://github.com/anomalyco/blood/blob/83a3253396092ecf9540ce71c9060b8f1b73ec12/pkg/blas/ref.blood#L249-L624) | Same pure solver |
-| accelerated | Native POTRF and GETRF | Native POTRS, GETRS and GESV |
+| accelerated | Native POTRF, GETRF, GEQRF and GEQP3 | Native POTRS, GETRS and GESV, shared least-squares driver over native QR |
 
-The three pure BLAS source files at [the later upstream revision](https://github.com/anomalyco/blood/tree/63337b0ed738b3994f517d223381f075566e3833/pkg/blas) matched the upstream pin byte for byte. Both [service revisions](https://github.com/anomalyco/blood/blob/83a3253396092ecf9540ce71c9060b8f1b73ec12/pkg/blas/blas.blood#L33-L125) provide SGEMM and DGEMM. Neither exposes SYRK or TRSM. Those kernels live in [lapack.kernels](../../lapack/src/kernels.blood), an internal module whose interface can change.
+Only GEQRF uses blocked QR. GEQP3, ORGQR and ORMQR share the pure reference algorithms across all three pure builds.
+
+The three pure BLAS source files at [the later upstream revision](https://github.com/anomalyco/blood/tree/41ee2e3417e134603e6484ee7db8b1486051d31e/pkg/blas) matched the upstream pin byte for byte. Both [service revisions](https://github.com/anomalyco/blood/blob/83a3253396092ecf9540ce71c9060b8f1b73ec12/pkg/blas/blas.blood#L33-L125) provide SGEMM and DGEMM. Neither exposes SYRK or TRSM. Those kernels live in [lapack.kernels](../../lapack/src/kernels.blood), an internal module whose interface can change.
 
 ## Cholesky computation
 

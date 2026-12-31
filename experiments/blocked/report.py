@@ -1,14 +1,14 @@
-"""Job summary and row-oriented evidence for the optional Cholesky and LU experiment."""
+"""Job summary and row-oriented evidence for the optional Cholesky, LU and QR experiment."""
 import os
 import platform
 
-from ci_report import lu_summary, mib, routine_label, write_csv
+from ci_report import lu_summary, mib, qr_summary, routine_label, write_csv
 
 
 def publish(out, results):
     env = results.get("environment", {})
     names = list(results.get("providers", {}))
-    lines = [f"## Cholesky and LU experiment · {platform.system()} {platform.machine()} · {results['status']}", "",
+    lines = [f"## Cholesky, LU and QR experiment · {platform.system()} {platform.machine()} · {results['status']}", "",
              f"{results.get('blood', 'Blood')} · {env.get('cpu', '')} · "
              f"{env.get('logical_cpus', '?')} logical CPUs · {results['elapsed_seconds']:.1f} s", "",
              f"{env.get('clang', '')} · " + " ".join(env.get("provider", "").split())
@@ -59,6 +59,7 @@ def publish(out, results):
                          f"{data['solve']['worst_residual_'+typ]:.3e} | "
                          f"{data['solve']['worst_forward_'+typ]:.3e} |")
     lu_summary(out, lines, results.get("providers", {}))
+    qr_summary(out, lines, results.get("providers", {}))
     if results.get("summary"):
         lines.extend(["", "### Median milliseconds", "",
                       "| Routine | Layout | Type | n | " + " | ".join(names)

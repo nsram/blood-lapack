@@ -77,6 +77,31 @@ def lu_summary(out, md, providers):
     write_csv(out / "lu.csv", rows)
 
 
+def qr_summary(out, md, providers):
+    md.extend(["", "### QR and least squares", "",
+               "| Build | Type | QR | Fits | Reconstruction | Orthogonality | Form Q | Apply Q | "
+               "Solution error | Stationarity |",
+               "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"])
+    tables = {"qr": [], "fits": []}
+    for label, data in providers.items():
+        if "qr" not in data:
+            continue
+        stats = data["qr"]
+        for typ in ("f32", "f64"):
+            a, b = stats["qr"][typ], stats["fits"][typ]
+            md.append(f"| {label} | {typ} | {stats['qr']['count']//2} | {stats['fits']['count']//2} | "
+                      f"{a['reconstruction']:.3e} | {a['orthogonality']:.3e} | {a['formation']:.3e} | "
+                      f"{a['application']:.3e} | {b['forward']:.3e} | {b['stationarity']:.3e} |")
+        for group, rows in tables.items():
+            for c in stats["cases"][group]:
+                eps = 2**-23 if c["single"] else 2**-52
+                rows.append(dict(provider=label, **c, tolerance=50*max(c["m"], c["n"])*eps))
+    for group, rows in tables.items():
+        write_csv(out / (group + ".csv"), rows)
+    md.extend(["", "Worst relative errors. Each fit also checks numerical rank. "
+               "GEQP3 throughput counts the same leading QR work as GEQRF."])
+
+
 def save(out, result):
     (out / "results.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     env = result.get("environment", {})
@@ -129,7 +154,9 @@ def save(out, result):
                                      for r in cases)
     write_csv(out / "solves.csv", solution_rows)
     md.extend(["", "Cholesky errors use a limit of 50 × n × machine epsilon."])
-    lu_summary(out, md, {k: result[k] for k in ("portable", "accelerated") if k in result})
+    providers = {k: result[k] for k in ("portable", "accelerated") if k in result}
+    lu_summary(out, md, providers)
+    qr_summary(out, md, providers)
     md.extend(["",
                "### Single-thread benchmark", "",
                "| Routine | Precision | n | Blood ms | Native ms | Speedup | Blood / native peak MiB | "

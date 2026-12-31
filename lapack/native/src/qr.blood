@@ -1,0 +1,219 @@
+namespace lapack.native
+
+priv fn qr_status(info: i32) fails { lapack.Error } {
+    if info!=0 { fail lapack.Error.Backend { info } }
+}
+
+// Validate the floating workspace query before narrowing to LP64. For large
+// f32 lengths leave room for rounding down by half a unit in the last place.
+priv fn qr_work(size: f64,minimum: u64) -> u64 fails { lapack.Error } {
+    if !size.is_finite() || size<1.0 || size>2147483519.0 { fail lapack.Error.DimensionOverflow }
+    let queried = size.to_u64()
+    let safe = if queried>=16777216 { queried+128 } else { queried }
+    if safe<minimum { minimum } else { safe }
+}
+
+// Copy only the lower tails, leaving unread entries zero even if the input
+// carries NaNs in the unused triangle or in an inactive reflector.
+priv fn stails(m: u64,n: u64,k: u64,a: [f32],ld: u64,tau: [f32]) -> Vec<f32> {
+    let col = Vec.filled<f32>(m*n,0.0f32)
+    for j in 0..k {
+        if tau[j]!=0.0f32 {
+            for i in (j+1)..m { col[j*m+i] = a[i*ld+j] }
+        }
+    }
+    move col
+}
+
+// Copy only the lower tails, leaving unread entries zero even if the input
+// carries NaNs in the unused triangle or in an inactive reflector.
+priv fn dtails(m: u64,n: u64,k: u64,a: [f64],ld: u64,tau: [f64]) -> Vec<f64> {
+    let col = Vec.filled<f64>(m*n,0.0)
+    for j in 0..k {
+        if tau[j]!=0.0 {
+            for i in (j+1)..m { col[j*m+i] = a[i*ld+j] }
+        }
+    }
+    move col
+}
+
+/// Foreign calls are confined to this layer. QR never falls back to QrRef.
+pub layer QrLive: lapack.Qr needs { Sys } {
+    fn sgeqrf(m: u64, n: u64, mut a: [f32], lda: u64, mut tau: [f32]) fails { lapack.Error } {
+        if m==0 || n==0 { return }
+        let large = lapack.qr.sinput(m,n,a,lda,tau.len())?
+        let col = spack(m,n,a,lda)
+        if large { lapack.qr.sreduce_scale(n,m,mut col,m)? }
+        let query = [0.0f32]
+        qr_status(Sys.sgeqrf(m.to_i32(),n.to_i32(),mut col,mut tau,mut query,-1))?
+        let size = qr_work(query[0].to_f64(),n)?
+        let work = Vec.filled<f32>(size,0.0f32)
+        qr_status(Sys.sgeqrf(m.to_i32(),n.to_i32(),mut col,mut tau,mut work,size.to_i32()))?
+        for j in 0..lapack.qr.count(m,n) {
+            if !tau[j].is_finite() { fail lapack.Error.ArithmeticFailure }
+        }
+        lapack.qr.sfinite(n,m,col,m)?
+        sunpack(m,n,col,mut a,lda)
+        if large { lapack.qr.srestore_scale(m,n,mut a,lda,true)? }
+    }
+
+    fn sgeqp3(m: u64, n: u64, mut a: [f32], lda: u64, mut jpvt: [i32], mut tau: [f32]) fails { lapack.Error } {
+        if m==0 || n==0 { return }
+        let large = lapack.qr.sinput(m,n,a,lda,tau.len())?
+        lapack.qr.space(n,jpvt.len())?
+        if n>(std.i32.MAX.to_u64()-1)/3 { fail lapack.Error.DimensionOverflow }
+        let permutation = Vec.filled<i32>(n,0)
+        for j in 0..n { if jpvt[j]!=0 { permutation[j] = 1 } }
+        let col = spack(m,n,a,lda)
+        if large { lapack.qr.sreduce_scale(n,m,mut col,m)? }
+        let query = [0.0f32]
+        qr_status(Sys.sgeqp3(m.to_i32(),n.to_i32(),mut col,mut permutation,mut tau,mut query,-1))?
+        let size = qr_work(query[0].to_f64(),3*n+1)?
+        let work = Vec.filled<f32>(size,0.0f32)
+        qr_status(Sys.sgeqp3(m.to_i32(),n.to_i32(),mut col,mut permutation,mut tau,mut work,size.to_i32()))?
+        for j in 0..lapack.qr.count(m,n) {
+            if !tau[j].is_finite() { fail lapack.Error.ArithmeticFailure }
+        }
+        lapack.qr.sfinite(n,m,col,m)?
+        let seen = Vec.filled<bool>(n,false)
+        for j in 0..n {
+            let entry = permutation[j]
+            if entry<1 || entry>n.to_i32() { fail lapack.Error.ArithmeticFailure }
+            let index = entry.to_u64()-1
+            if seen[index] { fail lapack.Error.ArithmeticFailure }
+            seen[index] = true
+        }
+        for j in 0..n { jpvt[j] = permutation[j]-1 }
+        sunpack(m,n,col,mut a,lda)
+        if large { lapack.qr.srestore_scale(m,n,mut a,lda,true)? }
+    }
+
+    fn sorgqr(m: u64, n: u64, k: u64, mut a: [f32], lda: u64, tau: [f32]) fails { lapack.Error } {
+        lapack.qr.scheck_form(m,n,k,a,lda,tau)?
+        if n==0 { return }
+        if k==0 {
+            for i in 0..m {
+                for j in 0..n { a[i*lda+j] = if i==j { 1.0f32 } else { 0.0f32 } }
+            }
+            return
+        }
+        let col = stails(m,n,k,a,lda,tau)
+        let query = [0.0f32]
+        qr_status(Sys.sorgqr(m.to_i32(),n.to_i32(),k.to_i32(),mut col,tau,mut query,-1))?
+        let size = qr_work(query[0].to_f64(),n)?
+        let work = Vec.filled<f32>(size,0.0f32)
+        qr_status(Sys.sorgqr(m.to_i32(),n.to_i32(),k.to_i32(),mut col,tau,mut work,size.to_i32()))?
+        lapack.qr.sfinite(n,m,col,m)?
+        sunpack(m,n,col,mut a,lda)
+    }
+
+    fn sormqr(side: lapack.Side, op: lapack.Transpose, m: u64, n: u64, k: u64,
+        a: [f32], lda: u64, tau: [f32], mut c: [f32], ldc: u64) fails { lapack.Error } {
+        let large = lapack.qr.scheck_apply(side,m,n,k,a,lda,tau,c,ldc)?
+        if m==0 || n==0 || k==0 { return }
+        let right = if side==.Right { 1i32 } else { 0i32 }
+        let trans = if op==.Trans { 1i32 } else { 0i32 }
+        let order = if side==.Right { n } else { m }
+        let width = if side==.Right { m } else { n }
+        let vectors = stails(order,k,k,a,lda,tau)
+        let col = spack(m,n,c,ldc)
+        if large { lapack.qr.sreduce_scale(n,m,mut col,m)? }
+        let query = [0.0f32]
+        qr_status(Sys.sormqr(right,trans,m.to_i32(),n.to_i32(),k.to_i32(),vectors,tau,mut col,mut query,-1))?
+        let size = qr_work(query[0].to_f64(),width)?
+        let work = Vec.filled<f32>(size,0.0f32)
+        qr_status(Sys.sormqr(right,trans,m.to_i32(),n.to_i32(),k.to_i32(),vectors,tau,mut col,mut work,size.to_i32()))?
+        lapack.qr.sfinite(n,m,col,m)?
+        sunpack(m,n,col,mut c,ldc)
+        if large { lapack.qr.srestore_scale(m,n,mut c,ldc,false)? }
+    }
+
+    fn dgeqrf(m: u64, n: u64, mut a: [f64], lda: u64, mut tau: [f64]) fails { lapack.Error } {
+        if m==0 || n==0 { return }
+        let large = lapack.qr.dinput(m,n,a,lda,tau.len())?
+        let col = dpack(m,n,a,lda)
+        if large { lapack.qr.dreduce_scale(n,m,mut col,m)? }
+        let query = [0.0f64]
+        qr_status(Sys.dgeqrf(m.to_i32(),n.to_i32(),mut col,mut tau,mut query,-1))?
+        let size = qr_work(query[0],n)?
+        let work = Vec.filled<f64>(size,0.0)
+        qr_status(Sys.dgeqrf(m.to_i32(),n.to_i32(),mut col,mut tau,mut work,size.to_i32()))?
+        for j in 0..lapack.qr.count(m,n) {
+            if !tau[j].is_finite() { fail lapack.Error.ArithmeticFailure }
+        }
+        lapack.qr.dfinite(n,m,col,m)?
+        dunpack(m,n,col,mut a,lda)
+        if large { lapack.qr.drestore_scale(m,n,mut a,lda,true)? }
+    }
+
+    fn dgeqp3(m: u64, n: u64, mut a: [f64], lda: u64, mut jpvt: [i32], mut tau: [f64]) fails { lapack.Error } {
+        if m==0 || n==0 { return }
+        let large = lapack.qr.dinput(m,n,a,lda,tau.len())?
+        lapack.qr.space(n,jpvt.len())?
+        if n>(std.i32.MAX.to_u64()-1)/3 { fail lapack.Error.DimensionOverflow }
+        let permutation = Vec.filled<i32>(n,0)
+        for j in 0..n { if jpvt[j]!=0 { permutation[j] = 1 } }
+        let col = dpack(m,n,a,lda)
+        if large { lapack.qr.dreduce_scale(n,m,mut col,m)? }
+        let query = [0.0f64]
+        qr_status(Sys.dgeqp3(m.to_i32(),n.to_i32(),mut col,mut permutation,mut tau,mut query,-1))?
+        let size = qr_work(query[0],3*n+1)?
+        let work = Vec.filled<f64>(size,0.0)
+        qr_status(Sys.dgeqp3(m.to_i32(),n.to_i32(),mut col,mut permutation,mut tau,mut work,size.to_i32()))?
+        for j in 0..lapack.qr.count(m,n) {
+            if !tau[j].is_finite() { fail lapack.Error.ArithmeticFailure }
+        }
+        lapack.qr.dfinite(n,m,col,m)?
+        let seen = Vec.filled<bool>(n,false)
+        for j in 0..n {
+            let entry = permutation[j]
+            if entry<1 || entry>n.to_i32() { fail lapack.Error.ArithmeticFailure }
+            let index = entry.to_u64()-1
+            if seen[index] { fail lapack.Error.ArithmeticFailure }
+            seen[index] = true
+        }
+        for j in 0..n { jpvt[j] = permutation[j]-1 }
+        dunpack(m,n,col,mut a,lda)
+        if large { lapack.qr.drestore_scale(m,n,mut a,lda,true)? }
+    }
+
+    fn dorgqr(m: u64, n: u64, k: u64, mut a: [f64], lda: u64, tau: [f64]) fails { lapack.Error } {
+        lapack.qr.dcheck_form(m,n,k,a,lda,tau)?
+        if n==0 { return }
+        if k==0 {
+            for i in 0..m {
+                for j in 0..n { a[i*lda+j] = if i==j { 1.0 } else { 0.0 } }
+            }
+            return
+        }
+        let col = dtails(m,n,k,a,lda,tau)
+        let query = [0.0f64]
+        qr_status(Sys.dorgqr(m.to_i32(),n.to_i32(),k.to_i32(),mut col,tau,mut query,-1))?
+        let size = qr_work(query[0],n)?
+        let work = Vec.filled<f64>(size,0.0)
+        qr_status(Sys.dorgqr(m.to_i32(),n.to_i32(),k.to_i32(),mut col,tau,mut work,size.to_i32()))?
+        lapack.qr.dfinite(n,m,col,m)?
+        dunpack(m,n,col,mut a,lda)
+    }
+
+    fn dormqr(side: lapack.Side, op: lapack.Transpose, m: u64, n: u64, k: u64,
+        a: [f64], lda: u64, tau: [f64], mut c: [f64], ldc: u64) fails { lapack.Error } {
+        let large = lapack.qr.dcheck_apply(side,m,n,k,a,lda,tau,c,ldc)?
+        if m==0 || n==0 || k==0 { return }
+        let right = if side==.Right { 1i32 } else { 0i32 }
+        let trans = if op==.Trans { 1i32 } else { 0i32 }
+        let order = if side==.Right { n } else { m }
+        let width = if side==.Right { m } else { n }
+        let vectors = dtails(order,k,k,a,lda,tau)
+        let col = dpack(m,n,c,ldc)
+        if large { lapack.qr.dreduce_scale(n,m,mut col,m)? }
+        let query = [0.0f64]
+        qr_status(Sys.dormqr(right,trans,m.to_i32(),n.to_i32(),k.to_i32(),vectors,tau,mut col,mut query,-1))?
+        let size = qr_work(query[0],width)?
+        let work = Vec.filled<f64>(size,0.0)
+        qr_status(Sys.dormqr(right,trans,m.to_i32(),n.to_i32(),k.to_i32(),vectors,tau,mut col,mut work,size.to_i32()))?
+        lapack.qr.dfinite(n,m,col,m)?
+        dunpack(m,n,col,mut c,ldc)
+        if large { lapack.qr.drestore_scale(m,n,mut c,ldc,false)? }
+    }
+}

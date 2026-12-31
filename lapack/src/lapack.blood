@@ -12,6 +12,9 @@ pub enum Error {
     InvalidLeadingDim { expected: u64, actual: u64 },
     BufferTooSmall { expected: u64, actual: u64 },
     DimensionOverflow,
+    InvalidQrShape { m: u64, n: u64, k: u64 },
+    NonFiniteTau { index: u64 },
+    InvalidTolerance,
     /// Zero-based coordinates in the caller's view.
     NonFinite { row: u64, col: u64 },
     /// Order of the first failing leading principal minor, starting at one.

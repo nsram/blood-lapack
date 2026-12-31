@@ -1,6 +1,6 @@
 namespace lapack.native
 
-/// Live and LuLive use these private bindings. Sys is visible for effect wiring.
+/// Live, LuLive and QrLive use these private bindings. Sys is visible for effect wiring.
 pub extern service Sys {
     priv fn spotrf(lower: i32, n: i32, @ptr mut a: [f32], ld: i32) -> i32 = "blapack_spotrf";
     priv fn dpotrf(lower: i32, n: i32, @ptr mut a: [f64], ld: i32) -> i32 = "blapack_dpotrf";
@@ -18,4 +18,20 @@ pub extern service Sys {
         @ptr mut b: [f64]) -> i32 = "blapack_dgetrs";
     priv fn dgesv(n: i32, r: i32, @ptr mut a: [f64], @ptr mut piv: [i32],
         @ptr mut b: [f64]) -> i32 = "blapack_dgesv";
+    priv fn sgeqrf(m: i32, n: i32, @ptr mut a: [f32], @ptr mut tau: [f32],
+        @ptr mut work: [f32], lwork: i32) -> i32 = "blapack_sgeqrf";
+    priv fn sgeqp3(m: i32, n: i32, @ptr mut a: [f32], @ptr mut piv: [i32], @ptr mut tau: [f32],
+        @ptr mut work: [f32], lwork: i32) -> i32 = "blapack_sgeqp3";
+    priv fn sorgqr(m: i32, n: i32, k: i32, @ptr mut a: [f32], @ptr tau: [f32],
+        @ptr mut work: [f32], lwork: i32) -> i32 = "blapack_sorgqr";
+    priv fn sormqr(right: i32, trans: i32, m: i32, n: i32, k: i32, @ptr a: [f32],
+        @ptr tau: [f32], @ptr mut c: [f32], @ptr mut work: [f32], lwork: i32) -> i32 = "blapack_sormqr";
+    priv fn dgeqrf(m: i32, n: i32, @ptr mut a: [f64], @ptr mut tau: [f64],
+        @ptr mut work: [f64], lwork: i32) -> i32 = "blapack_dgeqrf";
+    priv fn dgeqp3(m: i32, n: i32, @ptr mut a: [f64], @ptr mut piv: [i32], @ptr mut tau: [f64],
+        @ptr mut work: [f64], lwork: i32) -> i32 = "blapack_dgeqp3";
+    priv fn dorgqr(m: i32, n: i32, k: i32, @ptr mut a: [f64], @ptr tau: [f64],
+        @ptr mut work: [f64], lwork: i32) -> i32 = "blapack_dorgqr";
+    priv fn dormqr(right: i32, trans: i32, m: i32, n: i32, k: i32, @ptr a: [f64],
+        @ptr tau: [f64], @ptr mut c: [f64], @ptr mut work: [f64], lwork: i32) -> i32 = "blapack_dormqr";
 }

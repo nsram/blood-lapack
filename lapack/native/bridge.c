@@ -126,3 +126,97 @@ int32_t blapack_dgesv(int32_t n, int32_t r, double *a, blapack_int *piv, double 
     return LAPACKE_dgesv_work(LAPACK_COL_MAJOR, n, r, a, n, piv, b, n);
 #endif
 }
+
+/* Real QR. A workspace length of -1 queries the provider. Blood owns and
+   validates the workspace. Column-major leading dimensions equal row counts. */
+int32_t blapack_sgeqrf(int32_t m, int32_t n, float *a, float *tau, float *work, int32_t lwork) {
+#if defined(__APPLE__)
+    blapack_int rows = m, cols = n, ld = m, len = lwork, info = 0;
+    sgeqrf_(&rows, &cols, a, &ld, tau, work, &len, &info);
+    return info;
+#else
+    return LAPACKE_sgeqrf_work(LAPACK_COL_MAJOR, m, n, a, m, tau, work, lwork);
+#endif
+}
+
+int32_t blapack_sgeqp3(int32_t m, int32_t n, float *a, blapack_int *jpvt, float *tau,
+                       float *work, int32_t lwork) {
+#if defined(__APPLE__)
+    blapack_int rows = m, cols = n, ld = m, len = lwork, info = 0;
+    sgeqp3_(&rows, &cols, a, &ld, jpvt, tau, work, &len, &info);
+    return info;
+#else
+    return LAPACKE_sgeqp3_work(LAPACK_COL_MAJOR, m, n, a, m, jpvt, tau, work, lwork);
+#endif
+}
+
+int32_t blapack_sorgqr(int32_t m, int32_t n, int32_t k, float *a, const float *tau,
+                       float *work, int32_t lwork) {
+#if defined(__APPLE__)
+    blapack_int rows = m, cols = n, count = k, ld = m, len = lwork, info = 0;
+    sorgqr_(&rows, &cols, &count, a, &ld, (float *)tau, work, &len, &info);
+    return info;
+#else
+    return LAPACKE_sorgqr_work(LAPACK_COL_MAJOR, m, n, k, a, m, tau, work, lwork);
+#endif
+}
+
+int32_t blapack_sormqr(int32_t right, int32_t trans, int32_t m, int32_t n, int32_t k,
+                       const float *a, const float *tau, float *c, float *work, int32_t lwork) {
+    char side = right ? 'R' : 'L', op = trans ? 'T' : 'N';
+    blapack_int ld = right ? n : m;
+#if defined(__APPLE__)
+    blapack_int rows = m, cols = n, count = k, ldc = m, len = lwork, info = 0;
+    sormqr_(&side, &op, &rows, &cols, &count, (float *)a, &ld, (float *)tau,
+            c, &ldc, work, &len, &info);
+    return info;
+#else
+    return LAPACKE_sormqr_work(LAPACK_COL_MAJOR, side, op, m, n, k, a, ld, tau, c, m, work, lwork);
+#endif
+}
+
+int32_t blapack_dgeqrf(int32_t m, int32_t n, double *a, double *tau, double *work, int32_t lwork) {
+#if defined(__APPLE__)
+    blapack_int rows = m, cols = n, ld = m, len = lwork, info = 0;
+    dgeqrf_(&rows, &cols, a, &ld, tau, work, &len, &info);
+    return info;
+#else
+    return LAPACKE_dgeqrf_work(LAPACK_COL_MAJOR, m, n, a, m, tau, work, lwork);
+#endif
+}
+
+int32_t blapack_dgeqp3(int32_t m, int32_t n, double *a, blapack_int *jpvt, double *tau,
+                       double *work, int32_t lwork) {
+#if defined(__APPLE__)
+    blapack_int rows = m, cols = n, ld = m, len = lwork, info = 0;
+    dgeqp3_(&rows, &cols, a, &ld, jpvt, tau, work, &len, &info);
+    return info;
+#else
+    return LAPACKE_dgeqp3_work(LAPACK_COL_MAJOR, m, n, a, m, jpvt, tau, work, lwork);
+#endif
+}
+
+int32_t blapack_dorgqr(int32_t m, int32_t n, int32_t k, double *a, const double *tau,
+                       double *work, int32_t lwork) {
+#if defined(__APPLE__)
+    blapack_int rows = m, cols = n, count = k, ld = m, len = lwork, info = 0;
+    dorgqr_(&rows, &cols, &count, a, &ld, (double *)tau, work, &len, &info);
+    return info;
+#else
+    return LAPACKE_dorgqr_work(LAPACK_COL_MAJOR, m, n, k, a, m, tau, work, lwork);
+#endif
+}
+
+int32_t blapack_dormqr(int32_t right, int32_t trans, int32_t m, int32_t n, int32_t k,
+                       const double *a, const double *tau, double *c, double *work, int32_t lwork) {
+    char side = right ? 'R' : 'L', op = trans ? 'T' : 'N';
+    blapack_int ld = right ? n : m;
+#if defined(__APPLE__)
+    blapack_int rows = m, cols = n, count = k, ldc = m, len = lwork, info = 0;
+    dormqr_(&side, &op, &rows, &cols, &count, (double *)a, &ld, (double *)tau,
+            c, &ldc, work, &len, &info);
+    return info;
+#else
+    return LAPACKE_dormqr_work(LAPACK_COL_MAJOR, side, op, m, n, k, a, ld, tau, c, m, work, lwork);
+#endif
+}

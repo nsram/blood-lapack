@@ -23,7 +23,7 @@ Linux links `liblapacke`. The loader and BLAS/LAPACK providers determine which n
 
 ## macOS arm64 · native verification pending
 
-Use macOS 15 or later with Xcode Command Line Tools, the Apple SDK and the corresponding Blood release. The package selects the [Accelerate framework](https://developer.apple.com/documentation/accelerate/blas-library) and defines `ACCELERATE_NEW_LAPACK` before including its headers. It uses the SDK's `__LAPACK_int`, `spotrf_`, `dpotrf_`, `spotrs_`, `dpotrs_` and the single- and double-precision GETRF, GETRS and GESV declarations. Keep the ILP64 option off.
+Use macOS 15 or later with Xcode Command Line Tools, the Apple SDK and the corresponding Blood release. The package selects the [Accelerate framework](https://developer.apple.com/documentation/accelerate/blas-library) and defines `ACCELERATE_NEW_LAPACK` before including its headers. It uses the SDK's `__LAPACK_int`, `spotrf_`, `dpotrf_`, `spotrs_`, `dpotrs_` and the single- and double-precision GETRF, GETRS, GESV, GEQRF, GEQP3, ORGQR and ORMQR declarations. Keep the ILP64 option off.
 
 ```bash
 export VECLIB_MAXIMUM_THREADS=1
@@ -32,7 +32,7 @@ blood run checks_accelerated.sweep.main --release
 python3 tools/verify.py --bench > macos-arm64.json
 ```
 
-The first required native evidence is a successful SDK build and link, then 44 passing tests plus 744 Cholesky factorizations, 336 Cholesky solves and 648 LU observations per provider. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
+The first required native evidence is a successful SDK build and link, then 60 passing tests plus 744 Cholesky factorizations, 336 Cholesky solves, 648 LU observations, 328 QR cases and 224 least-squares checks per provider. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
 
 ## Windows x64 · native verification pending
 
@@ -61,24 +61,25 @@ The equivalent manual commands are below.
 blood build checks_portable.main --target wasm32-wasip1 --release -o contract.wasm
 blood build checks_portable.sweep.main --target wasm32-wasip1 --release -o sweep.wasm
 blood build checks_portable.lu.main --target wasm32-wasip1 --release -o lu.wasm
-python3 tools/browser.py contract.wasm sweep.wasm --lu lu.wasm
+blood build checks_portable.qr.main --target wasm32-wasip1 --release -o qr.wasm
+python3 tools/browser.py contract.wasm sweep.wasm --lu lu.wasm --qr qr.wasm
 ```
 
 ## ABI and storage
 
-[The LAPACK POTRF contract](https://www.netlib.org/lapack/explore-html/d2/d09/group__potrf_ga84e90859b02139934b166e579dd211d4.html) overwrites one triangle in column-major storage. A row-major matrix and its column-major transpose share offsets and the same leading dimension. The adapter asks LAPACK for upper storage when Blood asks for lower, and vice versa. The factors are transposes, so the result already occupies the requested triangle. This shortcut depends on symmetry and the triangular output. A future general rectangular QR binding needs its own layout strategy.
+[The LAPACK POTRF contract](https://www.netlib.org/lapack/explore-html/d2/d09/group__potrf_ga84e90859b02139934b166e579dd211d4.html) overwrites one triangle in column-major storage. A row-major matrix and its column-major transpose share offsets and the same leading dimension. The adapter asks LAPACK for upper storage when Blood asks for lower, and vice versa. The factors are transposes, so the result already occupies the requested triangle. This shortcut depends on symmetry and the triangular output. The [QR provider](QR.md) packs active entries into column-major scratch and queries each routine for its preferred workspace.
 
 The C boundary checks that the declared LAPACK integer size is 32 bits. It cannot check a separately loaded binary against its headers. Both Linux and Windows use the LAPACKE column-major `_work` calls. The Cholesky factor stays in place. POTRS in the native Blood layer packs the RHS as columns of length n, except for a contiguous single column. The C bridge receives this buffer and uses the same swapped UPLO as POTRF. General LU packs the entire active matrix and any RHS in column-major order. It passes one-based LP64 pivots directly. See [LU storage and numerical safeguards](LU.md).
 
-Vendor routines may allocate internally. Only the optional native package authorizes the ten foreign functions. Installing trusted, ABI-compatible numerical libraries remains the host's responsibility.
+Vendor routines may allocate internally. Only the optional native package authorizes the 18 foreign functions. Installing trusted, ABI-compatible numerical libraries remains the host's responsibility.
 
 ## Cross-build checks from Linux
 
-The 0.3.0 object checks use `checks_accelerated.lu.main` from the root workspace and `checks_blocked.lu.main` from the staged upstream BLAS workspace. For each entry and each target `macos-arm64` and `windows-x64`, emit IR and compile every shard with the exact flags from Blood's manifest. The following example uses Bash, Clang 19 and a fresh output directory.
+The 0.4.0 object checks use `checks_accelerated.qr.main` from the root workspace and `checks_blocked.qr.main` from the staged upstream BLAS workspace. For each entry and each target `macos-arm64` and `windows-x64`, emit IR and compile every shard with the exact flags from Blood's manifest. The following example uses Bash, Clang 19 and a fresh output directory.
 
 ```bash
 target=macos-arm64
-entry=checks_accelerated.lu.main
+entry=checks_accelerated.qr.main
 dir="ir-$target-$entry"
 blood build "$entry" --release --target "$target" --emit ir -o "$dir"
 read -r -a flags <<< "$(sed -n 's/^cflags: //p' "$dir/MANIFEST.txt")"
@@ -96,7 +97,9 @@ clang --target=x86_64-pc-windows-msvc -fms-runtime-lib=dll -fgnuc-version=4.2.1 
 lld-link /dll /noentry /nodefaultlib /out:probe.dll \
   /export:blapack_spotrf /export:blapack_dpotrf /export:blapack_spotrs /export:blapack_dpotrs \
   /export:blapack_sgetrf /export:blapack_dgetrf /export:blapack_sgetrs /export:blapack_dgetrs \
-  /export:blapack_sgesv /export:blapack_dgesv bridge.obj "$OPENBLAS_DIR/lib/libopenblas.lib"
+  /export:blapack_sgesv /export:blapack_dgesv \
+  /export:blapack_sgeqrf /export:blapack_dgeqrf /export:blapack_sgeqp3 /export:blapack_dgeqp3 \
+  /export:blapack_sorgqr /export:blapack_dorgqr /export:blapack_sormqr /export:blapack_dormqr bridge.obj "$OPENBLAS_DIR/lib/libopenblas.lib"
 objdump -p probe.dll
-objdump -p "$OPENBLAS_DIR/bin/libopenblas.dll" | grep -E 'LAPACKE_[ds](potr[fs]|getr[fs]|gesv)_work$'
+objdump -p "$OPENBLAS_DIR/bin/libopenblas.dll" | grep -E 'LAPACKE_[ds](potr[fs]|getr[fs]|gesv|geqrf|geqp3|orgqr|ormqr)_work$'
 ```

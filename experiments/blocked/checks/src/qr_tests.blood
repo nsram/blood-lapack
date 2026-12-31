@@ -1,0 +1,33 @@
+namespace checks_blocked
+
+test "QR stores reflectors and R and applies Q from both sides" {
+    provide { blas.Ref, lapack.blocked.QrBlocked } { contract.qr_known()? }
+}
+
+test "GEQP3 honors fixed columns and returns original zero-based indices" {
+    provide { blas.Ref, lapack.blocked.QrBlocked } { contract.qr_pivots()? }
+}
+
+test "QR validates spans, active tails and tau before writing" {
+    provide { blas.Ref, lapack.blocked.QrBlocked } { contract.qr_reject()? }
+}
+
+test "Empty QR, identity reflectors and extreme scales" {
+    provide { blas.Ref, lapack.blocked.QrBlocked } { contract.qr_edge()? }
+}
+
+test "Least squares fits an intercept, slope and nonzero residual" {
+    provide { blas.Ref, lapack.blocked.QrBlocked } { contract.qr_fit()? }
+}
+
+test "Minimum norm for repeated columns and underdetermined systems" {
+    provide { blas.Ref, lapack.blocked.QrBlocked } { contract.qr_minimum()? }
+}
+
+test "Explicit cutoff, zero rank and invalid tolerance" {
+    provide { blas.Ref, lapack.blocked.QrBlocked } { contract.qr_rank()? }
+}
+
+test "QR keeps finite reflectors near overflow and refuses lossy scaling" {
+    provide { blas.Ref, lapack.blocked.QrBlocked } { contract.qr_range()? }
+}

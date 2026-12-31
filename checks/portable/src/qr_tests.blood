@@ -1,0 +1,33 @@
+namespace checks_portable
+
+test "QR stores reflectors and R and applies Q from both sides" {
+    provide { lapack.QrRef } { contract.qr_known()? }
+}
+
+test "GEQP3 honors fixed columns and returns original zero-based indices" {
+    provide { lapack.QrRef } { contract.qr_pivots()? }
+}
+
+test "QR validates spans, active tails and tau before writing" {
+    provide { lapack.QrRef } { contract.qr_reject()? }
+}
+
+test "Empty QR, identity reflectors and extreme scales" {
+    provide { lapack.QrRef } { contract.qr_edge()? }
+}
+
+test "Least squares fits an intercept, slope and nonzero residual" {
+    provide { lapack.QrRef } { contract.qr_fit()? }
+}
+
+test "Minimum norm for repeated columns and underdetermined systems" {
+    provide { lapack.QrRef } { contract.qr_minimum()? }
+}
+
+test "Explicit cutoff, zero rank and invalid tolerance" {
+    provide { lapack.QrRef } { contract.qr_rank()? }
+}
+
+test "QR keeps finite reflectors near overflow and refuses lossy scaling" {
+    provide { lapack.QrRef } { contract.qr_range()? }
+}

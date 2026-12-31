@@ -1,0 +1,120 @@
+/// Rank-aware real least squares using the selected QR provider.
+namespace lapack
+
+/// Return numerical rank. A and B are read-only. X is n by nrhs.
+/// Stop at the first |Rii|/|R00| <= rtol after column pivoting.
+/// A second thin QR gives the minimum-norm solution of the retained system.
+pub fn sleast_squares(m: u64,n: u64,nrhs: u64,a: [f32],lda: u64,b: [f32],ldb: u64,
+    mut x: [f32],ldx: u64,rtol: f64) -> u64 needs { Qr } fails { Error } {
+    if !rtol.is_finite() || rtol<0.0 || rtol>=1.0 { fail .InvalidTolerance }
+    if n==0 { return 0u64 }
+    kernels.span(n,nrhs,ldx,x.len())?
+    if m==0 {
+        for i in 0..n { for j in 0..nrhs { x[i*ldx+j] = 0.0f32 } }
+        return 0u64
+    }
+    let k = qr.count(m,n)
+    kernels.span(m,n,lda,a.len())?
+    lu.scheck_rhs(m,nrhs,b,ldb)?
+    let factor = Vec.filled<f32>(m*n,0.0f32)
+    for i in 0..m { for j in 0..n { factor[i*n+j] = a[i*lda+j] } }
+    let piv = Vec.filled<i32>(n,0)
+    let tau = Vec.filled<f32>(k,0.0f32)
+    Qr.sgeqp3(m,n,mut factor,n,mut piv,mut tau)?
+    let rank = 0u64
+    let first = factor[0].to_f64().abs()
+    if first>0.0 {
+        while rank<k {
+            let d = factor[rank*(n+1)].to_f64().abs()
+            if d==0.0 || (rtol>0.0 && d/first<=rtol) { break }
+            rank += 1
+        }
+    }
+    if nrhs==0 { return rank }
+    let height = if m>n { m } else { n }
+    let y = Vec.filled<f32>(height*nrhs,0.0f32)
+    if rank>0 {
+        for i in 0..m { for j in 0..nrhs { y[i*nrhs+j] = b[i*ldb+j] } }
+        // Only the first rank rows of Q^T B enter the reduced problem.
+        Qr.sormqr(.Left,.Trans,m,nrhs,rank,factor,n,tau,mut y,nrhs)?
+        if rank==n {
+            kernels.strsm(.Left,.Upper,.NoTrans,.NonUnit,n,nrhs,1.0f32,factor,n,mut y,nrhs)?
+        } else {
+            // R_top^T = Z [T; 0]. Solve T^T u = (Q^T B)_top, then apply
+            // Z to [u; 0]. R's strict lower entries contain reflector tails.
+            let right = Vec.filled<f32>(n*rank,0.0f32)
+            for i in 0..rank {
+                for j in i..n { right[j*rank+i] = factor[i*n+j] }
+            }
+            let tz = Vec.filled<f32>(rank,0.0f32)
+            Qr.sgeqrf(n,rank,mut right,rank,mut tz)?
+            kernels.strsm(.Left,.Upper,.Trans,.NonUnit,rank,nrhs,1.0f32,right,rank,mut y,nrhs)?
+            for i in rank..n { for j in 0..nrhs { y[i*nrhs+j] = 0.0f32 } }
+            Qr.sormqr(.Left,.NoTrans,n,nrhs,rank,right,rank,tz,mut y,nrhs)?
+        }
+    }
+    for i in 0..n {
+        let row = piv[i].to_u64()
+        for j in 0..nrhs { x[row*ldx+j] = y[i*nrhs+j] }
+    }
+    rank
+}
+
+/// Return numerical rank. A and B are read-only. X is n by nrhs.
+/// Stop at the first |Rii|/|R00| <= rtol after column pivoting.
+/// A second thin QR gives the minimum-norm solution of the retained system.
+pub fn dleast_squares(m: u64,n: u64,nrhs: u64,a: [f64],lda: u64,b: [f64],ldb: u64,
+    mut x: [f64],ldx: u64,rtol: f64) -> u64 needs { Qr } fails { Error } {
+    if !rtol.is_finite() || rtol<0.0 || rtol>=1.0 { fail .InvalidTolerance }
+    if n==0 { return 0u64 }
+    kernels.span(n,nrhs,ldx,x.len())?
+    if m==0 {
+        for i in 0..n { for j in 0..nrhs { x[i*ldx+j] = 0.0 } }
+        return 0u64
+    }
+    let k = qr.count(m,n)
+    kernels.span(m,n,lda,a.len())?
+    lu.dcheck_rhs(m,nrhs,b,ldb)?
+    let factor = Vec.filled<f64>(m*n,0.0)
+    for i in 0..m { for j in 0..n { factor[i*n+j] = a[i*lda+j] } }
+    let piv = Vec.filled<i32>(n,0)
+    let tau = Vec.filled<f64>(k,0.0)
+    Qr.dgeqp3(m,n,mut factor,n,mut piv,mut tau)?
+    let rank = 0u64
+    let first = factor[0].abs()
+    if first>0.0 {
+        while rank<k {
+            let d = factor[rank*(n+1)].abs()
+            if d==0.0 || (rtol>0.0 && d/first<=rtol) { break }
+            rank += 1
+        }
+    }
+    if nrhs==0 { return rank }
+    let height = if m>n { m } else { n }
+    let y = Vec.filled<f64>(height*nrhs,0.0)
+    if rank>0 {
+        for i in 0..m { for j in 0..nrhs { y[i*nrhs+j] = b[i*ldb+j] } }
+        // Only the first rank rows of Q^T B enter the reduced problem.
+        Qr.dormqr(.Left,.Trans,m,nrhs,rank,factor,n,tau,mut y,nrhs)?
+        if rank==n {
+            kernels.dtrsm(.Left,.Upper,.NoTrans,.NonUnit,n,nrhs,1.0,factor,n,mut y,nrhs)?
+        } else {
+            // R_top^T = Z [T; 0]. Solve T^T u = (Q^T B)_top, then apply
+            // Z to [u; 0]. R's strict lower entries contain reflector tails.
+            let right = Vec.filled<f64>(n*rank,0.0)
+            for i in 0..rank {
+                for j in i..n { right[j*rank+i] = factor[i*n+j] }
+            }
+            let tz = Vec.filled<f64>(rank,0.0)
+            Qr.dgeqrf(n,rank,mut right,rank,mut tz)?
+            kernels.dtrsm(.Left,.Upper,.Trans,.NonUnit,rank,nrhs,1.0,right,rank,mut y,nrhs)?
+            for i in rank..n { for j in 0..nrhs { y[i*nrhs+j] = 0.0 } }
+            Qr.dormqr(.Left,.NoTrans,n,nrhs,rank,right,rank,tz,mut y,nrhs)?
+        }
+    }
+    for i in 0..n {
+        let row = piv[i].to_u64()
+        for j in 0..nrhs { x[row*ldx+j] = y[i*nrhs+j] }
+    }
+    rank
+}

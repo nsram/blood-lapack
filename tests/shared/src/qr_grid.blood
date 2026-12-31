@@ -1,0 +1,281 @@
+namespace contract
+
+@derive(std.Json, Copy)
+pub struct QrObservation {
+    m: u64, n: u64, pad: u64, single: bool, pivoted: bool, dependent: bool,
+    reconstruction: f64, orthogonality: f64, formation: f64, application: f64,
+}
+
+priv fn qr_design(m: u64,n: u64,dependent: bool) -> Vec<f64> {
+    let input = Vec.filled<f64>(m*n,0.0)
+    let seed = 2411u64
+    for i in 0..m {
+        for j in 0..n {
+            seed = (48271*seed)%2147483647
+            let v = (seed%1025).to_f64()/512.0-1.0
+            if i==j { v += 2.0 }
+            if j%7==1 { v *= 4.0 }
+            input[i*n+j] = v
+        }
+        if dependent && n>=2 { input[i*n+n-1] = input[i*n] }
+    }
+    move input
+}
+
+priv fn qr_bound(m: u64,n: u64,single: bool) -> f64 {
+    let eps = if single { 1.1920928955078125e-7f64 } else { 2.220446049250313e-16f64 }
+    let order = if m>n { m } else { n }
+    50.0*order.to_f64()*eps
+}
+
+priv fn checked_ratio(err: f64,mass: f64,limit: f64) -> f64 fails { Failure } {
+    let ratio = (err/mass).sqrt()
+    if !ratio.is_finite() || ratio>limit { fail .Reconstruction }
+    ratio
+}
+
+// Independent f64 right multiplication of I by each stored reflector.
+// Neither ORGQR nor ORMQR supplies the reference Q.
+priv fn unpack_q(m: u64,k: u64,a: [f64],ld: u64,tau: [f64]) -> Vec<f64> {
+    let q = Vec.filled<f64>(m*m,0.0)
+    for i in 0..m { q[i*m+i] = 1.0 }
+    for j in 0..k {
+        for i in 0..m {
+            let x = q[i*m+j]
+            for r in (j+1)..m { x += a[r*ld+j]*q[i*m+r] }
+            x *= tau[j]
+            q[i*m+j] -= x
+            for r in (j+1)..m { q[i*m+r] -= x*a[r*ld+j] }
+        }
+    }
+    move q
+}
+
+priv fn check_qr(m: u64,n: u64,a: [f64],ld: u64,input: [f64],q: [f64],
+    piv: [i32],pivoted: bool,single: bool) -> (f64,f64) fails { Failure } {
+    let k = if m<n { m } else { n }
+    let limit = qr_bound(m,n,single)
+    let seen = Vec.filled<bool>(n,false)
+    let err = 0.0f64
+    let mass = 0.0f64
+    for j in 0..n {
+        if piv[j]<0 || piv[j]>=n.to_i32() { fail .BadFactor }
+        let src = piv[j].to_u64()
+        if seen[src] { fail .BadFactor }
+        seen[src] = true
+        let upto = if j<k { j+1 } else { k }
+        for i in 0..m {
+            let v = 0.0f64
+            for r in 0..upto { v += q[i*m+r]*a[r*ld+j] }
+            let want = input[i*n+src]
+            let delta = v-want
+            err += delta*delta
+            mass += want*want
+        }
+    }
+    // Check the pivot choice from the remaining column lengths of R.
+    // Equal-norm columns need no tie-breaking convention.
+    if pivoted {
+        for i in 0..k {
+            for j in (i+1)..n {
+                let ss = 0.0f64
+                let end = if j<k { j+1 } else { k }
+                for r in i..end { ss += a[r*ld+j]*a[r*ld+j] }
+                if ss.sqrt()>a[i*ld+i].abs()+limit*mass.sqrt() { fail .BadFactor }
+            }
+        }
+    }
+    let orth = 0.0f64
+    for i in 0..m {
+        for j in 0..m {
+            let dot = 0.0f64
+            for r in 0..m { dot += q[i*m+r]*q[j*m+r] }
+            if i==j { dot -= 1.0 }
+            orth += dot*dot
+        }
+    }
+    (checked_ratio(err,mass,limit)?,checked_ratio(orth,m.to_f64(),limit)?)
+}
+
+priv fn target(i: u64,j: u64) -> f64 {
+    ((7*i+3*j)%17).to_f64()/8.0-1.0
+}
+
+priv fn sqr_case(m: u64,n: u64,pad: u64,pivoted: bool,dependent: bool)
+    -> QrObservation needs { lapack.Qr } fails { Failure, lapack.Error } {
+    let k = if m<n { m } else { n }
+    let ld = n+pad
+    let limit = qr_bound(m,n,true)
+    let guard = std.f32.from_bits(0x7fc01031)
+    let input = qr_design(m,n,dependent)
+    let a = Vec.filled<f32>((m-1)*ld+n,guard)
+    let tau = Vec.filled<f32>(k+1,guard)
+    let piv = Vec.filled<i32>(n+1,0)
+    piv[n] = -73
+    for i in 0..m { for j in 0..n { a[i*ld+j] = input[i*n+j].to_f32() } }
+    if pivoted {
+        lapack.Qr.sgeqp3(m,n,mut a,ld,mut piv,mut tau)?
+    } else {
+        lapack.Qr.sgeqrf(m,n,mut a,ld,mut tau)?
+        for j in 0..n { piv[j] = j.to_i32() }
+    }
+    if piv[n]!=-73 || tau[k].to_bits()!=guard.to_bits() { fail .GuardChanged }
+    let packed: Vec<f64> = []
+    for at in 0..a.len() {
+        if at%ld>=n && a[at].to_bits()!=guard.to_bits() { fail .GuardChanged }
+        packed.push(a[at].to_f64())
+    }
+    let t: Vec<f64> = []
+    for i in 0..k { t.push(tau[i].to_f64()) }
+    let q = unpack_q(m,k,packed,ld,t)
+    let (reconstruction,orthogonality) = check_qr(m,n,packed,ld,input,q,piv,pivoted,true)?
+    let original = a.clone()
+    let saved = tau.clone()
+    let thin = a.clone()
+    lapack.Qr.sorgqr(m,k,k,mut thin,ld,tau)?
+    let diff = 0.0f64
+    for at in 0..thin.len() {
+        let col = at%ld
+        if col<k {
+            let d = thin[at].to_f64()-q[(at/ld)*m+col]
+            diff += d*d
+        } else if thin[at].to_bits()!=a[at].to_bits() { fail .GuardChanged }
+    }
+    let formation = checked_ratio(diff,k.to_f64(),limit)?
+    let application = 0.0f64
+    for side in [lapack.Side.Left,lapack.Side.Right] {
+        let left = side==.Left
+        let rows = if left { m } else { 3u64 }
+        let cols = if left { 3u64 } else { m }
+        let ldc = cols+pad
+        for op in [lapack.Transpose.NoTrans,lapack.Transpose.Trans] {
+            let c = Vec.filled<f32>((rows-1)*ldc+cols,guard)
+            for i in 0..rows { for j in 0..cols { c[i*ldc+j] = target(i,j).to_f32() } }
+            lapack.Qr.sormqr(side,op,rows,cols,k,a,ld,tau,mut c,ldc)?
+            let err = 0.0f64
+            let mass = 0.0f64
+            for at in 0..c.len() {
+                let i = at/ldc
+                let j = at%ldc
+                if j<cols {
+                    let want = 0.0f64
+                    for r in 0..m {
+                        let row = if left { i } else { r }
+                        let col = if left { r } else { j }
+                        let entry = if op==.NoTrans { q[row*m+col] } else { q[col*m+row] }
+                        let v = if left { target(r,j) } else { target(i,r) }
+                        want += v*entry
+                    }
+                    let delta = c[at].to_f64()-want
+                    err += delta*delta
+                    mass += want*want
+                } else if c[at].to_bits()!=guard.to_bits() { fail .GuardChanged }
+            }
+            let ratio = checked_ratio(err,mass,limit)?
+            if ratio>application { application = ratio }
+        }
+    }
+    for at in 0..a.len() { if a[at].to_bits()!=original[at].to_bits() { fail .GuardChanged } }
+    for i in 0..tau.len() { if tau[i].to_bits()!=saved[i].to_bits() { fail .GuardChanged } }
+    QrObservation { m,n,pad,pivoted,dependent,single: true,reconstruction,orthogonality,formation,application }
+}
+
+priv fn dqr_case(m: u64,n: u64,pad: u64,pivoted: bool,dependent: bool)
+    -> QrObservation needs { lapack.Qr } fails { Failure, lapack.Error } {
+    let k = if m<n { m } else { n }
+    let ld = n+pad
+    let limit = qr_bound(m,n,false)
+    let guard = std.f64.from_bits(0x7ff8000000001031)
+    let input = qr_design(m,n,dependent)
+    let a = Vec.filled<f64>((m-1)*ld+n,guard)
+    let tau = Vec.filled<f64>(k+1,guard)
+    let piv = Vec.filled<i32>(n+1,0)
+    piv[n] = -73
+    for i in 0..m { for j in 0..n { a[i*ld+j] = input[i*n+j] } }
+    if pivoted {
+        lapack.Qr.dgeqp3(m,n,mut a,ld,mut piv,mut tau)?
+    } else {
+        lapack.Qr.dgeqrf(m,n,mut a,ld,mut tau)?
+        for j in 0..n { piv[j] = j.to_i32() }
+    }
+    if piv[n]!=-73 || tau[k].to_bits()!=guard.to_bits() { fail .GuardChanged }
+    let packed: Vec<f64> = []
+    for at in 0..a.len() {
+        if at%ld>=n && a[at].to_bits()!=guard.to_bits() { fail .GuardChanged }
+        packed.push(a[at])
+    }
+    let t: Vec<f64> = []
+    for i in 0..k { t.push(tau[i]) }
+    let q = unpack_q(m,k,packed,ld,t)
+    let (reconstruction,orthogonality) = check_qr(m,n,packed,ld,input,q,piv,pivoted,false)?
+    let original = a.clone()
+    let saved = tau.clone()
+    let thin = a.clone()
+    lapack.Qr.dorgqr(m,k,k,mut thin,ld,tau)?
+    let diff = 0.0f64
+    for at in 0..thin.len() {
+        let col = at%ld
+        if col<k {
+            let d = thin[at]-q[(at/ld)*m+col]
+            diff += d*d
+        } else if thin[at].to_bits()!=a[at].to_bits() { fail .GuardChanged }
+    }
+    let formation = checked_ratio(diff,k.to_f64(),limit)?
+    let application = 0.0f64
+    for side in [lapack.Side.Left,lapack.Side.Right] {
+        let left = side==.Left
+        let rows = if left { m } else { 3u64 }
+        let cols = if left { 3u64 } else { m }
+        let ldc = cols+pad
+        for op in [lapack.Transpose.NoTrans,lapack.Transpose.Trans] {
+            let c = Vec.filled<f64>((rows-1)*ldc+cols,guard)
+            for i in 0..rows { for j in 0..cols { c[i*ldc+j] = target(i,j) } }
+            lapack.Qr.dormqr(side,op,rows,cols,k,a,ld,tau,mut c,ldc)?
+            let err = 0.0f64
+            let mass = 0.0f64
+            for at in 0..c.len() {
+                let i = at/ldc
+                let j = at%ldc
+                if j<cols {
+                    let want = 0.0f64
+                    for r in 0..m {
+                        let row = if left { i } else { r }
+                        let col = if left { r } else { j }
+                        let entry = if op==.NoTrans { q[row*m+col] } else { q[col*m+row] }
+                        let v = if left { target(r,j) } else { target(i,r) }
+                        want += v*entry
+                    }
+                    let delta = c[at]-want
+                    err += delta*delta
+                    mass += want*want
+                } else if c[at].to_bits()!=guard.to_bits() { fail .GuardChanged }
+            }
+            let ratio = checked_ratio(err,mass,limit)?
+            if ratio>application { application = ratio }
+        }
+    }
+    for at in 0..a.len() { if a[at].to_bits()!=original[at].to_bits() { fail .GuardChanged } }
+    for i in 0..tau.len() { if tau[i].to_bits()!=saved[i].to_bits() { fail .GuardChanged } }
+    QrObservation { m,n,pad,pivoted,dependent,single: false,reconstruction,orthogonality,formation,application }
+}
+
+pub fn qr_grid() -> Vec<QrObservation> needs { lapack.Qr } fails { Failure, lapack.Error } {
+    let rows: Vec<QrObservation> = []
+    let heights = [1u64,1,7,2,4,3,7,13,15,16,17,17,25,31,33,32,33,48,35,64,65,49,97,33,129,65]
+    let widths = [1u64,5,1,3,2,3,13,7,15,16,17,25,17,33,31,32,33,35,48,64,49,65,33,97,65,129]
+    for i in 0..26u64 {
+        let m = heights[i]
+        let n = widths[i]
+        for pad in [0u64,3] {
+            for pivot in [false,true] {
+                rows.push(sqr_case(m,n,pad,pivot,false)?)
+                rows.push(dqr_case(m,n,pad,pivot,false)?)
+                if n>=2 && m>=n {
+                    rows.push(sqr_case(m,n,pad,pivot,true)?)
+                    rows.push(dqr_case(m,n,pad,pivot,true)?)
+                }
+            }
+        }
+    }
+    move rows
+}
