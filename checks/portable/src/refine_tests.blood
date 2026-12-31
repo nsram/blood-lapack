@@ -1,0 +1,25 @@
+namespace checks_portable
+
+test "portable refinement separate RHS stopping and rounded single precision" {
+    provide { lapack.LuRef } { contract.refine_known()? }
+}
+
+test "portable refinement product rounding and stagnation" {
+    provide { lapack.LuRef } { contract.refine_fma()? }
+}
+
+test "portable refinement f32 rank loss and double fallback" {
+    provide { lapack.LuRef, lapack.Ref } { contract.refine_rounded()? }
+}
+
+test "portable refinement extreme row and solve range" {
+    provide { lapack.LuRef } { contract.refine_range()? }
+}
+
+test "portable refinement iteration budget and stalled mixed pass" {
+    provide { lapack.LuRef } { contract.refine_retry()? }
+}
+
+test "portable refinement transactional error handling and empty systems" {
+    provide { lapack.LuRef, lapack.Ref } { contract.refine_reject()? }
+}

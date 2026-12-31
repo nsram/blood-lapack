@@ -1,0 +1,238 @@
+namespace lapack
+
+// Accumulate b - A*x with both the low part of each product (FMA) and
+// compensated addition. A naive residual can round to zero prematurely.
+// Retry extreme rows in power-of-two units before forming the ratio.
+priv fn residual_row(n: u64,r: u64,a: [f64],at: u64,stride: u64,x: [f64],col: u64,
+    b: f64,scale: f64) -> (f64,f64) fails { Error } {
+    let sum = b*scale
+    if scale!=1.0 && sum/scale!=b { fail Error.ArithmeticFailure }
+    let correction = 0.0f64
+    let denom = sum.abs()
+    for k in 0..n {
+        let left = a[at+k*stride]
+        let right = x[k*r+col]
+        if left==0.0 || right==0.0 { continue }
+        if scale!=1.0 {
+            // On reduction scale the larger operand, on enlargement the smaller.
+            if (scale<1.0)==(left.abs()>right.abs()) {
+                let old = left
+                left *= scale
+                if left/scale!=old { fail Error.ArithmeticFailure }
+            } else {
+                let old = right
+                right *= scale
+                if right/scale!=old { fail Error.ArithmeticFailure }
+            }
+        }
+        let product = left*right
+        if product==0.0 { fail Error.ArithmeticFailure }
+        let tail = std.f64.fma(left,right,-product)
+        let (next,err) = add_term(sum,correction,-product)
+        sum = next
+        correction = err-tail
+        denom += product.abs()
+    }
+    (sum+correction,denom)
+}
+
+priv fn residual(kind: MatrixKind,n: u64,r: u64,a: [f64],b: [f64],x: [f64],
+    col: u64,mut work: [f64]) -> f64 fails { Error } {
+    let rs = if kind==.Transposed { 1u64 } else { n }
+    let cs = if kind==.Transposed { n } else { 1u64 }
+    let worst = 0.0f64
+    for i in 0..n {
+        let row = i*rs
+        let value = b[i*r+col]
+        let (rem,den) = residual_row(n,r,a,row,cs,x,col,value,1.0)?
+        let scale = if !den.is_finite() { 1.0f64/1048576.0 }
+            else if den>0.0 && den<1e-285 { 18446744073709551616.0f64 } else { 1.0f64 }
+        if scale!=1.0 {
+            let (safe,mass) = residual_row(n,r,a,row,cs,x,col,value,scale)?
+            rem = safe
+            den = mass
+        }
+        if !rem.is_finite() || !den.is_finite() { fail Error.ArithmeticFailure }
+        let ratio = if den==0.0 { 0.0f64 } else { rem.abs()/den }
+        if ratio>worst { worst = ratio }
+        work[i*r+col] = rem/scale
+        if !work[i*r+col].is_finite() { fail Error.ArithmeticFailure }
+    }
+    worst
+}
+
+// Keep backend and validation failures visible. Only numerical failures
+// in the low precision path can trigger a retry in the original precision.
+priv fn retryable(err: Error) -> bool {
+    match err {
+        .Singular { pivot: _ } => true,
+        .NotPositiveDefinite { minor: _ } => true,
+        .InvalidFactor { diagonal: _ } => true,
+        .ArithmeticFailure => true,
+        _ => false,
+    }
+}
+
+priv fn narrow_safe(x: f64) -> bool {
+    x==0.0 || (x.abs()>=1.1754943508222875e-38 && x.abs()<=std.f32.MAX.to_f64())
+}
+
+priv fn new_column() -> RefineColumn {
+    RefineColumn { initial_berr: 0.0, berr: 0.0, steps: 0, status: .Limit }
+}
+
+// Each pass factors once. One batched solve per iteration, with zero
+// corrections for columns already finished. Never update a stopped column.
+priv fn refine_pass(kind: MatrixKind,precision: Working,n: u64,r: u64,a: [f64],b: [f64],
+    mut result: [f64],mut history: [RefineColumn],options: RefineOptions)
+    -> RefineFallback needs { Correction } fails { Error } {
+    let mixed = precision==.Mixed
+    let low = precision!=.Double
+    let piv = Vec.filled<i32>(if kind==.Normal || kind==.Transposed { n } else { 0 },0)
+    let f = Vec.filled<f64>(if low { 0 } else { n*n },0.0)
+    let sf = Vec.filled<f32>(if low { n*n } else { 0 },0.0f32)
+    if low {
+        for i in 0..(n*n) {
+            if mixed && !narrow_safe(a[i]) { return .Range }
+            sf[i] = a[i].to_f32()
+        }
+        let factored = try Correction.sfactor(kind,n,mut sf,mut piv)
+        if factored is .Err(err) {
+            if mixed && retryable(err) { return .Factor }
+            fail err
+        }
+    } else {
+        for i in 0..(n*n) { f[i] = a[i] }
+        Correction.dfactor(kind,n,mut f,mut piv)?
+    }
+    let work = Vec.filled<f64>(n*r,0.0)
+    let small = Vec.filled<f32>(if low { n*r } else { 0 },0.0f32)
+    let trial = Vec.filled<f64>(n*r,0.0)
+    for i in 0..(n*r) { work[i] = b[i] }
+    let step = 0u64
+    while true {
+        if low {
+            for i in 0..(n*r) {
+                if mixed && !narrow_safe(work[i]) { return .Range }
+                small[i] = work[i].to_f32()
+                if !small[i].is_finite() { fail Error.ArithmeticFailure }
+            }
+            let solved = try Correction.ssolve(kind,n,r,sf,piv,mut small)
+            if solved is .Err(err) {
+                if mixed && retryable(err) { return .Solve }
+                fail err
+            }
+            for i in 0..(n*r) { work[i] = small[i].to_f64() }
+        } else { Correction.dsolve(kind,n,r,f,piv,mut work)? }
+        let active = false
+        for col in 0..r {
+            if step>0 && history[col].status!=.Limit { continue }
+            for i in 0..n {
+                let at = i*r+col
+                let next = if step==0 { work[at] } else { result[at]+work[at] }
+                if precision==.Single { next = next.to_f32().to_f64() }
+                if !next.is_finite() {
+                    if mixed { return .Solve }
+                    fail Error.ArithmeticFailure
+                }
+                trial[at] = next
+            }
+            let measured = try residual(kind,n,r,a,b,trial,col,mut work)
+            let error = match measured {
+                .Ok(value) => value,
+                .Err(err) => {
+                    if mixed && retryable(err) { return .Range }
+                    fail err
+                },
+            }
+            let state = history[col]
+            state.steps = step
+            if step==0 { state.initial_berr = error }
+            if step==0 || error<state.berr {
+                for i in 0..n { result[i*r+col] = trial[i*r+col] }
+                state.berr = error
+                if error<=options.tolerance { state.status = .Converged }
+            } else { state.status = .Stagnated }
+            history[col] = state
+            if state.status==.Limit { active = true }
+            else { for i in 0..n { work[i*r+col] = 0.0 } }
+        }
+        if !active || step>=options.max_steps { break }
+        step += 1
+    }
+    if mixed {
+        for col in 0..r {
+            if history[col].status==.Stagnated { return .Stagnated }
+            if history[col].status==.Limit { return .Limit }
+        }
+    }
+    .None
+}
+
+priv fn refine_checked(kind: MatrixKind,precision: Working,n: u64,r: u64,a: [f64],b: [f64],
+    mut result: [f64],options: RefineOptions) -> Refinement needs { Correction } fails { Error } {
+    let columns = Vec.filled<RefineColumn>(r,new_column())
+    let fallback = refine_pass(kind,precision,n,r,a,b,mut result,mut columns,options)?
+    let prior: Vec<RefineColumn> = []
+    if fallback!=.None {
+        if fallback==.Limit || fallback==.Stagnated {
+            for c in columns { prior.push(c) }
+        }
+        for j in 0..r { columns[j] = new_column() }
+        let final_status = refine_pass(kind,.Double,n,r,a,b,mut result,mut columns,options)?
+        if final_status!=.None { fail Error.ArithmeticFailure }
+    }
+    Refinement { columns: move columns, fallback, prior: move prior }
+}
+
+priv fn srefine(kind: MatrixKind,n: u64,r: u64,a: [f32],lda: u64,b: [f32],ldb: u64,
+    mut x: [f32],ldx: u64,options: RefineOptions)
+    -> Refinement needs { Correction } fails { Error } {
+    cutoff(options.tolerance)?
+    if n==0 || r==0 { return Refinement { columns: [],fallback: .None,prior: [] } }
+    kernels.span(n,r,ldx,x.len())?
+    if kind==.Lower || kind==.Upper { validate_s(stored(kind),n,a,lda)? }
+    else { lu.scheck_input(n,n,a,lda,n)? }
+    lu.scheck_rhs(n,r,b,ldb)?
+    let original = Vec.filled<f64>(n*n,0.0)
+    let rhs = Vec.filled<f64>(n*r,0.0)
+    let result = Vec.filled<f64>(n*r,0.0)
+    for i in 0..n {
+        for j in 0..n {
+            let mirror = (kind==.Lower && i<j) || (kind==.Upper && i>j)
+            let at = if mirror { j*lda+i } else { i*lda+j }
+            original[i*n+j] = a[at].to_f64()
+        }
+        for j in 0..r { rhs[i*r+j] = b[i*ldb+j].to_f64() }
+    }
+    let mode: Working = .Single
+    let report = refine_checked(kind,mode,n,r,original,rhs,mut result,options)?
+    for i in 0..n { for j in 0..r { x[i*ldx+j] = result[i*r+j].to_f32() } }
+    move report
+}
+
+priv fn drefine(kind: MatrixKind,n: u64,r: u64,a: [f64],lda: u64,b: [f64],ldb: u64,
+    mut x: [f64],ldx: u64,precision: RefinePrecision,options: RefineOptions)
+    -> Refinement needs { Correction } fails { Error } {
+    cutoff(options.tolerance)?
+    if n==0 || r==0 { return Refinement { columns: [],fallback: .None,prior: [] } }
+    kernels.span(n,r,ldx,x.len())?
+    if kind==.Lower || kind==.Upper { validate_d(stored(kind),n,a,lda)? }
+    else { lu.dcheck_input(n,n,a,lda,n)? }
+    lu.dcheck_rhs(n,r,b,ldb)?
+    let original = Vec.filled<f64>(n*n,0.0)
+    let rhs = Vec.filled<f64>(n*r,0.0)
+    let result = Vec.filled<f64>(n*r,0.0)
+    for i in 0..n {
+        for j in 0..n {
+            let mirror = (kind==.Lower && i<j) || (kind==.Upper && i>j)
+            let at = if mirror { j*lda+i } else { i*lda+j }
+            original[i*n+j] = a[at]
+        }
+        for j in 0..r { rhs[i*r+j] = b[i*ldb+j] }
+    }
+    let mode: Working = if precision==.Mixed { .Mixed } else { .Double }
+    let report = refine_checked(kind,mode,n,r,original,rhs,mut result,options)?
+    for i in 0..n { for j in 0..r { x[i*ldx+j] = result[i*r+j] } }
+    move report
+}

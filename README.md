@@ -1,13 +1,14 @@
 # blood-lapack
 
-**Cholesky, LU, QR, least squares, thin SVD and symmetric eigenproblems for Blood 0.0.28** · Package version 0.7.0
+**Cholesky, LU, QR, least squares, thin SVD and symmetric eigenproblems for Blood 0.0.28** · Package version 0.8.0
 
-Factor a real matrix, solve a system or compute a pseudoinverse. The [SVD least-squares guide](docs/Rank.md) shows when dropping one weak direction changes the answer and how to reuse factors across solves. Both precisions use row-major slices with optional row padding. Choose a pure Blood provider or the host's numerical library at the application boundary, following [Blood's BLAS design](https://github.com/anomalyco/blood/tree/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/blas).
+Factor a real matrix, solve a system or compute a pseudoinverse. [Iterative refinement](docs/Refinement.md) adds per-column error checks and an optional mixed-precision solve for LU and Cholesky. The [SVD least-squares guide](docs/Rank.md) shows when dropping one weak direction changes the answer and how to reuse factors across solves. Both precisions use row-major slices with optional row padding. Choose a pure Blood provider or the host's numerical library at the application boundary, following [Blood's BLAS design](https://github.com/anomalyco/blood/tree/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/blas).
 
 | Problem | Service | Factor | Solve from a factor | Factor and solve |
 |---|---|---|---|---|
 | Symmetric positive definite | `lapack.Lapack` | `spotrf`, `dpotrf` | `spotrs`, `dpotrs` | Call POTRF then POTRS |
 | [General real matrix](docs/LU.md) | `lapack.Lu` | `sgetrf`, `dgetrf` | `sgetrs`, `dgetrs` | `sgesv`, `dgesv` |
+| [Refined square solve](docs/Refinement.md) | `lapack.Lu` or `lapack.Lapack` | Reused across corrections | Per-RHS diagnostics | `srefine_lu`, `drefine_lu`, `srefine_spd`, `drefine_spd` |
 | [Rectangular or rank-deficient](docs/QR.md) | `lapack.Qr` | GEQRF or pivoted GEQP3 | ORGQR forms Q, ORMQR applies it | `sleast_squares`, `dleast_squares` |
 | [Thin singular value decomposition](docs/SVD.md) | `lapack.Svd` | `sgesdd`, `dgesdd` | Returns U, singular values and Vᵀ | — |
 | [SVD minimum-norm least squares](docs/Rank.md) | `lapack.Svd` | `sfactor_svd`, `dfactor_svd` | `ssvd_solve`, `dsvd_solve` | `ssvd_least_squares`, `dsvd_least_squares` |
@@ -30,7 +31,7 @@ Each job installs the checksum-pinned Blood 0.0.28 release, checks architecture 
 
 Each job checks the following.
 
-- Type and ownership checks, lint, 52 portable VM tests, 112 native release tests and two examples. Linux also repeats the native suite with both heap guard modes.
+- Type and ownership checks, lint, 58 portable VM tests, 124 native release tests and two examples. Linux also repeats the native suite with both heap guard modes.
 - 744 Cholesky factorizations per provider across 31 orders, three seeds, two strides, both triangles and both precisions. CI checks the complete case grid and compares each relative Frobenius residual against `50 × n × machine epsilon`.
 - 336 Cholesky solve checks per provider across 14 sizes, both precisions and triangles, two strides and 1, 3 or 8 right-hand sides. Check the known solution, reconstruct B and verify read-only factors and untouched padding.
 - 648 LU records per provider. They cover 108 GETRF reconstructions, 180 GETRS solves for A, 180 for Aᵀ and 180 GESV calls. The grid checks pivot ranges, solution errors and residuals, including on padded buffers.
@@ -38,6 +39,7 @@ Each job checks the following.
 - 320 known-spectrum SVD cases and 1,125 scaled f64 cases for each of scalar Blood, SIMD Blood and native GESDD. Compare reconstruction, orthogonality, spectra and repeated-value subspaces. Measure both precisions at 16×16, 64×64, 128×128, 128×32 and 32×128.
 - 1,152 symmetric matrices per provider. For each, check both eigenpairs and eigenvalues alone. Exercise signed, repeated, clustered, rank-deficient, zero and positive spectra, both input triangles, NaN guards and extreme scales. Compare scalar and SIMD output bits separately. Benchmark both jobs at orders 16, 64 and 128 in each precision.
 - 224 minimum-norm solves per path using scalar Blood, SIMD Blood, native GESDD with the Blood solver and direct native GELSD. Each of the first three paths also checks 112 pseudoinverses against the four Moore–Penrose identities and known solutions. Time fresh solves and factor reuse separately.
+- 672 refined systems per provider, including both LU orientations and both Cholesky triangles. Report componentwise backward error and iteration counts for every RHS. Compare plain f32 and f64 with same-precision and mixed refinement. Independently recompute 148 backward errors using exact rational arithmetic.
 - Both precisions at orders 64, 256 and 512 for lower POTRF, GETRF, GETRS for A and Aᵀ, GESV and GEQRF. Pivoted GEQP3 uses 64, 128 and 256. Each provider, size and precision runs in a fresh process with three warmups and 11 samples. One numerical library thread is requested. Performance is reported without a fixed speed threshold.
 
 ### Reading the results
@@ -61,6 +63,9 @@ Open the workflow summary for pass counts, worst and median reconstruction error
 | `eigen-timings.csv`, `eigen-samples.csv` | 36 configurations and 396 timed SYEVD calls, including allocation and memory statistics |
 | `rank-fits.csv`, `rank-pinv.csv` | 896 solves with expected ranks and 336 pseudoinverses with five residuals each |
 | `rank-timings.csv`, `rank-samples.csv` | 84 configurations and 924 timed calls, separating factorization plus solve from factor reuse |
+| `refine-columns.csv` | 2,688 RHS columns with starting and final backward error, steps, retry status, forward error and residual |
+| `refine-reference.csv` | 148 checks on binary inputs with exact rational solutions and backward errors |
+| `refine-timings.csv`, `refine-samples.csv` | 120 configurations and 1,320 timed calls with five solve methods |
 | `timings.csv` | 84 benchmark configurations with mean, median, standard deviation, quartiles, range, approximate GFLOP/s, speedup, numerical error, peak RSS, Blood allocation counts, bytes and copies |
 | `samples.csv` | 924 timed calls for Cholesky, LU and QR in nanoseconds |
 | `commands.log` | Command output, exit status and elapsed time for verification steps |
@@ -69,7 +74,7 @@ The SVD and symmetric eigenvalue ratios divide the two named median times on the
 
 ### Validation status
 
-Version 0.7.0 was tested on Linux x86-64 with OpenBLAS and reference LAPACK. The scalar and SIMD SVD, symmetric eigenvalue, minimum-norm solve and pseudoinverse grids also ran in Chromium via WebAssembly. Native Windows x64 and Apple Silicon execution is pending for this version. The [0.5.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53025511082) passed all three platforms. See [rank, NIST comparisons and performance](docs/Rank.md), [symmetric eigenvalue results](docs/Eigen.md), [SVD accuracy, independent references and performance](docs/SVD.md), [QR tests, NIST results and timings](docs/QR.md), [Blood integration notes](docs/Blood.md), [LU tests and measurements](docs/LU.md), [0.2.0 Cholesky measurements](experiments/blocked/README.md) and [0.1.0 validation notes](docs/Validation.md).
+Version 0.8.0 was tested on Linux x86-64 with OpenBLAS and reference LAPACK. The scalar and SIMD SVD, symmetric eigenvalue, minimum-norm solve, pseudoinverse and portable refinement grids also ran in Chromium via WebAssembly. Native Windows x64 and Apple Silicon execution is pending for this version. The [0.7.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53031606991) passed all three platforms. See [refinement accuracy, fallback and cost](docs/Refinement.md), [rank, NIST comparisons and performance](docs/Rank.md), [symmetric eigenvalue results](docs/Eigen.md), [SVD accuracy, independent references and performance](docs/SVD.md), [QR tests, NIST results and timings](docs/QR.md), [Blood integration notes](docs/Blood.md), [LU tests and measurements](docs/LU.md), [0.2.0 Cholesky measurements](experiments/blocked/README.md) and [0.1.0 validation notes](docs/Validation.md).
 
 [Platform setup](docs/Platforms.md) · [Reference implementation](lapack/src/ref.blood) · [Native bridge](lapack/native/bridge.c)
 
@@ -93,6 +98,7 @@ blood run checks_portable.eigen_simd.main --release
 blood run checks_portable.eigen_compare.main --release
 blood run checks_portable.rank.main --release
 blood run checks_portable.rank_simd.main --release
+blood run checks_portable.refine.main --release
 ```
 
 The example prints `L = [[2.0, 0], [1.0, 3.0]]`. The sweep prints JSON for 744 factorization checks. The solve program prints 336 Cholesky observations. The LU program prints 648 observations. The QR program emits 328 factorization and 224 fit records. Each SVD program emits 1,445 records. Each eigenvalue grid emits 1,152 records. On a machine with the [native dependencies](docs/Platforms.md) installed, run both providers together.
@@ -108,9 +114,10 @@ blood run checks_accelerated.svd.main --release
 blood run checks_accelerated.eigen.main --release
 blood run checks_accelerated.rank.main --release
 blood run checks_accelerated.gelsd.main --release
+blood run checks_accelerated.refine.main --release
 ```
 
-The optional runner builds the examples, checks test counts, verifies the sweeps and writes a JSON report to standard output. It uses Python 3 for orchestration. All matrix generation, factorization, reconstruction and timing loops run in Blood or the selected native LAPACK provider.
+The optional runner builds the examples, checks test counts, verifies the sweeps and writes a JSON report to standard output. Python 3 orchestrates verification and supplies a separate exact rational oracle. The measured solvers and timing loops run in Blood with the selected provider.
 
 ```bash
 python3 tools/verify.py --portable-only
@@ -118,6 +125,19 @@ python3 tools/verify.py --guards --bench
 ```
 
 Add `--browser` for the portable WebAssembly checks. Add `--gnu-time /usr/bin/time` with `--bench` on Linux to collect a second peak RSS measurement from GNU time for Cholesky, LU and QR. To reproduce the Actions checks on a suitably configured host, run `python3 tools/verify.py --ci`. It writes to `ci-results/`. Test executables live in a temporary directory.
+
+## Refine a square solve
+
+```blood
+let a = [3.0f64]
+let b = [0.0f64,1.0]
+let x = [0.0f64,0.0]
+let report = provide { lapack.LuRef } {
+    lapack.drefine_lu(.NoTrans,1,2,a,1,b,2,mut x,2,.Mixed,lapack.drefine_options())?
+}
+```
+
+The zero RHS needs no correction. The other solution approaches 1/3. Inspect `report.columns[j].status` and `berr` for each column and `report.fallback` for a batch restart. Choose `.Double` to start in f64. The [refinement guide](docs/Refinement.md) explains how to interpret a small backward error on an ill-conditioned system.
 
 ## Solve with reusable SVD factors
 
@@ -232,6 +252,6 @@ The factor is read-only. A nonpositive diagonal yields `InvalidFactor` with a on
 | `tools` | Optional test orchestration and in-browser execution |
 | `experiments/blocked` | Opt-in blocked Cholesky, LU and QR, benchmark script and Linux measurements |
 
-This release covers real Cholesky, partial-pivoting LU, QR, least squares, thin SVD, spectral condition numbers, pseudoinverses and real symmetric eigendecomposition. Full singular-vector bases, nonsymmetric and generalized eigenproblems, condition estimates from LU or Cholesky factors, a GELSY-compatible rank policy and iterative refinement remain outside its scope. For least squares, forming normal equations and then applying Cholesky can square the condition number.
+This release covers real Cholesky, partial-pivoting LU, QR, least squares, thin SVD, spectral condition numbers, pseudoinverses, iterative refinement for square solves and real symmetric eigendecomposition. Full singular-vector bases, nonsymmetric and generalized eigenproblems, condition estimates from LU or Cholesky factors, forward-error bounds and a GELSY-compatible rank policy remain outside its scope. For least squares, forming normal equations and then applying Cholesky can square the condition number.
 
 This source archive includes no vendor binaries, SDK headers or upstream datasets. No distribution license has been selected for the new code.

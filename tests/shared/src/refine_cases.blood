@@ -1,0 +1,128 @@
+namespace contract
+
+pub fn refine_known() needs { lapack.Lu } fails { Failure,lapack.Error } {
+    // The first column is already exact. The second needs more precision.
+    let a = [3.0f64]
+    let b = [0.0f64,1.0]
+    let x = [7.0f64,7.0]
+    let out = lapack.drefine_lu(.NoTrans,1,2,a,1,b,2,mut x,2,.Mixed,lapack.drefine_options())?
+    let c = out.columns[1]
+    if out.fallback!=.None || out.prior.len()!=0 || x[0]!=0.0 ||
+        out.columns[0].steps!=0 || out.columns[0].status!=.Converged ||
+        out.columns[0].berr!=0.0 || c.steps==0 || c.status!=.Converged ||
+        c.initial_berr<1e-9 || c.berr>1e-16 { fail .BadFactor }
+    close_qr(x[1],1.0/3.0,1e-16)?
+    let single = [7.0f32]
+    let sf = lapack.srefine_lu(.NoTrans,1,1,[3.0f32],1,[1.0f32],1,mut single,1,lapack.srefine_options())?
+    if sf.columns[0].berr==0.0 || sf.columns[0].status!=.Converged { fail .BadFactor }
+    close_qr(single[0].to_f64(),1.0/3.0,4e-8)?
+}
+
+pub fn refine_fma() needs { lapack.Lu } fails { Failure,lapack.Error } {
+    // Rounded (1+2^-27)*(1-2^-27) is one. Its true residual is 2^-54.
+    let a = [1.0f64+1.0/134217728.0]
+    let x = [7.0f64]
+    let opts = lapack.RefineOptions { tolerance: 0.0,max_steps: 4 }
+    let out = lapack.drefine_lu(.NoTrans,1,1,a,1,[1.0f64],1,mut x,1,.Double,opts)?
+    let c = out.columns[0]
+    if a[0]*x[0]!=1.0 || c.status!=.Stagnated || c.steps==0 || c.steps>4 ||
+        c.berr!=1.0/36028797018963968.0 || c.berr>c.initial_berr { fail .BadFactor }
+    let zero = lapack.RefineOptions { tolerance: 0.0,max_steps: 0 }
+    let limit = lapack.drefine_lu(.NoTrans,1,1,a,1,[1.0f64],1,mut x,1,.Double,zero)?
+    if limit.columns[0].status!=.Limit || limit.columns[0].steps!=0 { fail .BadFactor }
+}
+
+pub fn refine_rounded() needs { lapack.Lu,lapack.Lapack } fails { Failure,lapack.Error } {
+    // Positive definite in f64, rank one in f32.
+    let d = 1.0f64/33554432.0
+    let a = [1.0f64,1.0,1.0,1.0+d]
+    let b = [0.0f64,-d]
+    let x = [7.0f64,7.0]
+    let opts = lapack.drefine_options()
+    let lu = lapack.drefine_lu(.Trans,2,1,a,2,b,1,mut x,1,.Mixed,opts)?
+    if lu.fallback!=.Factor || lu.columns[0].status!=.Converged ||
+        x[0]!=1.0 || x[1]!=-1.0 { fail .BadFactor }
+    a[2] = std.f64.INFINITY
+    let spd = lapack.drefine_spd(.Upper,2,1,a,2,b,1,mut x,1,.Mixed,opts)?
+    if spd.fallback!=.Factor || spd.columns[0].status!=.Converged { fail .BadFactor }
+    close_qr(x[0],1.0,1e-14)?
+    close_qr(x[1],-1.0,1e-14)?
+}
+
+pub fn refine_range() needs { lapack.Lu } fails { Failure,lapack.Error } {
+    let x = [7.0f64]
+    for magnitude in [1.0e-300f64,1.0e308] {
+        let a = [magnitude]
+        let out = lapack.drefine_lu(.NoTrans,1,1,a,1,a,1,mut x,1,.Mixed,lapack.drefine_options())?
+        if out.fallback!=.Range || out.columns[0].status!=.Converged ||
+            !out.columns[0].berr.is_finite() { fail .BadFactor }
+        close_qr(x[0],1.0,3e-16)?
+    }
+    let large = lapack.drefine_lu(.NoTrans,1,1,[1e-30f64],1,[1e30f64],1,mut x,1,
+        .Mixed,lapack.drefine_options())?
+    if large.fallback!=.Solve { fail .BadFactor }
+    close_qr(x[0]/1e60,1.0,1e-14)?
+}
+
+pub fn refine_retry() needs { lapack.Lu } fails { Failure,lapack.Error } {
+    let x = [7.0f64,7.0]
+    let a = [3.0f64]
+    let b = [0.0f64,1.0]
+    let opts = lapack.RefineOptions { tolerance: 1.0e-16,max_steps: 0 }
+    let retry = lapack.drefine_lu(.NoTrans,1,2,a,1,b,2,mut x,2,.Mixed,opts)?
+    if retry.fallback!=.Limit || retry.prior.len()!=2 || retry.prior[0].status!=.Converged ||
+        retry.prior[1].status!=.Limit || retry.columns[1].status!=.Converged ||
+        retry.columns[1].berr>=retry.prior[1].berr { fail .BadFactor }
+    let strict = lapack.RefineOptions { tolerance: 0.0,max_steps: 8 }
+    let stalled = lapack.drefine_lu(.NoTrans,1,2,a,1,b,2,mut x,2,.Mixed,strict)?
+    if stalled.fallback!=.Stagnated || stalled.prior[1].status!=.Stagnated ||
+        stalled.columns[1].status!=.Stagnated || x[0]!=0.0 { fail .BadFactor }
+}
+
+priv fn refine_err(result: Result<lapack.Refinement,lapack.Error>,want: lapack.Error) fails { Failure } {
+    match result {
+        .Ok(_) => fail .ExpectedError,
+        .Err(e) => if e!=want { fail .WrongError },
+    }
+}
+
+pub fn refine_reject() needs { lapack.Lu,lapack.Lapack } fails { Failure,lapack.Error } {
+    let a = [1.0f64,2.0,2.0,4.0]
+    let b = [1.0f64,2.0]
+    let x = [7.0f64,7.0]
+    let o = lapack.drefine_options()
+    refine_err(try lapack.drefine_lu(.NoTrans,2,1,a,2,b,1,mut x,1,.Mixed,o),
+        lapack.Error.Singular { pivot: 2 })?
+    refine_err(try lapack.drefine_spd(.Lower,2,1,a,2,b,1,mut x,1,.Mixed,o),
+        lapack.Error.NotPositiveDefinite { minor: 2 })?
+    refine_err(try lapack.drefine_lu(.NoTrans,2,1,a,2,b,1,mut x,2,.Mixed,o),
+        lapack.Error.BufferTooSmall { expected: 3, actual: 2 })?
+    refine_err(try lapack.drefine_spd(.Upper,2,1,a,1,b,1,mut x,1,.Double,o),
+        lapack.Error.InvalidLeadingDim { expected: 2, actual: 1 })?
+    refine_err(try lapack.drefine_lu(.NoTrans,2,1,a,std.u64.MAX,b,1,mut x,1,.Double,o),
+        lapack.Error.DimensionOverflow)?
+    let nan = std.f64.from_bits(0x7ff80000000000a1)
+    b[1] = nan
+    refine_err(try lapack.drefine_spd(.Upper,2,1,a,2,b,1,mut x,1,.Mixed,o),
+        lapack.Error.NonFiniteRhs { row: 1, col: 0 })?
+    a[1] = nan
+    refine_err(try lapack.drefine_lu(.NoTrans,2,1,a,2,b,1,mut x,1,.Mixed,o),
+        lapack.Error.NonFinite { row: 0, col: 1 })?
+    for tol in [-1.0f64,1.0,nan,std.f64.INFINITY] {
+        let bad = lapack.RefineOptions { tolerance: tol,max_steps: 3 }
+        refine_err(try lapack.drefine_spd(.Upper,2,1,a,2,b,1,mut x,1,.Double,bad),
+            lapack.Error.InvalidTolerance)?
+    }
+    // Only the second result overflows. The first must stay uncommitted.
+    refine_err(try lapack.drefine_lu(.NoTrans,1,2,[0.5f64],1,[1.0f64,std.f64.MAX],2,
+        mut x,2,.Double,o),lapack.Error.ArithmeticFailure)?
+    let sx = [8.0f32,8.0]
+    refine_err(try lapack.srefine_spd(.Lower,1,2,[0.25f32],1,[1.0f32,std.f32.MAX],2,
+        mut sx,2,lapack.srefine_options()),lapack.Error.ArithmeticFailure)?
+    if sx[0]!=8.0f32 || sx[1]!=8.0f32 { fail .PartialValidation }
+    let empty = lapack.drefine_lu(.NoTrans,0,1,a,0,b,0,mut x,0,.Double,o)?
+    let none = lapack.drefine_spd(.Lower,2,0,a,0,b,0,mut x,0,.Mixed,o)?
+    if empty.columns.len()!=0 || none.columns.len()!=0 || x[0]!=7.0 || x[1]!=7.0 {
+        fail .PartialValidation
+    }
+}

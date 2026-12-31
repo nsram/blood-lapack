@@ -8,6 +8,8 @@ Use [`lapack.Lu`](../lapack/src/lu.blood) for dense, general real matrices in si
 | `lapack.native.Sys, lapack.native.LuLive` | Native applications | LAPACKE or Apple Accelerate, with layout conversion included |
 | `blas.Ref, lapack.blocked.LuBlocked` | [Optional benchmark workspace](../experiments/blocked/README.md) | 16-column panels, pure Blood TRSM and Blood BLAS GEMM |
 
+For a solve with per-column backward errors and an optional mixed-precision factor, see [iterative refinement](Refinement.md). Both orientations use this same LU service.
+
 ## Factor once, solve twice
 
 ```blood

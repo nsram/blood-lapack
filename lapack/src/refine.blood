@@ -1,0 +1,137 @@
+/// Iterative refinement of real square systems with independently checked RHS columns.
+namespace lapack
+
+/// Mixed tries an f32 factor and f32 solves with an f64 solution and residual.
+/// Any low-precision failure or unconverged column retries the batch in f64.
+@derive(std.Eq, Copy)
+pub enum RefinePrecision { Double, Mixed }
+
+@derive(std.Eq, Copy)
+pub enum RefineStatus { Converged, Stagnated, Limit }
+
+@derive(std.Eq, Copy)
+pub enum RefineFallback { None, Range, Factor, Solve, Stagnated, Limit }
+
+@derive(Copy)
+pub struct RefineOptions { tolerance: f64, max_steps: u64 }
+
+/// A step is an attempted correction. A rejected update never replaces X.
+@derive(Copy)
+pub struct RefineColumn {
+    initial_berr: f64, berr: f64, steps: u64, status: RefineStatus,
+}
+
+/// columns describes the returned solution. When the mixed loop completed
+/// before retrying, prior contains its per-column diagnostics.
+pub struct Refinement {
+    columns: Vec<RefineColumn>, fallback: RefineFallback, prior: Vec<RefineColumn>,
+}
+
+pub fn drefine_options() -> RefineOptions {
+    RefineOptions { tolerance: 1.1102230246251565e-16, max_steps: 10 }
+}
+
+pub fn srefine_options() -> RefineOptions {
+    RefineOptions { tolerance: 5.960464477539063e-8, max_steps: 5 }
+}
+
+@derive(std.Eq, Copy)
+priv enum MatrixKind { Normal, Transposed, Lower, Upper }
+
+@derive(std.Eq, Copy)
+priv enum Working { Single, Double, Mixed }
+
+priv fn orientation(kind: MatrixKind) -> Transpose {
+    if kind==.Transposed { .Trans } else { .NoTrans }
+}
+
+priv fn stored(kind: MatrixKind) -> Triangle {
+    if kind==.Upper { .Upper } else { .Lower }
+}
+
+// Keep the public service requirements narrow. The common loop needs only
+// a factorization and a solve against that same read-only factor.
+priv service Correction {
+    fn sfactor(kind: MatrixKind,n: u64,mut a: [f32],mut piv: [i32]) fails { Error }
+    fn ssolve(kind: MatrixKind,n: u64,r: u64,a: [f32],piv: [i32],mut b: [f32]) fails { Error }
+    fn dfactor(kind: MatrixKind,n: u64,mut a: [f64],mut piv: [i32]) fails { Error }
+    fn dsolve(kind: MatrixKind,n: u64,r: u64,a: [f64],piv: [i32],mut b: [f64]) fails { Error }
+}
+
+priv layer LuCorrection: Correction needs { Lu } {
+    fn sfactor(kind: MatrixKind,n: u64,mut a: [f32],mut piv: [i32]) fails { Error } {
+        Lu.sgetrf(n,n,mut a,n,mut piv)?
+    }
+
+    fn ssolve(kind: MatrixKind,n: u64,r: u64,a: [f32],piv: [i32],mut b: [f32]) fails { Error } {
+        Lu.sgetrs(orientation(kind),n,r,a,n,piv,mut b,r)?
+    }
+    fn dfactor(kind: MatrixKind,n: u64,mut a: [f64],mut piv: [i32]) fails { Error } {
+        Lu.dgetrf(n,n,mut a,n,mut piv)?
+    }
+
+    fn dsolve(kind: MatrixKind,n: u64,r: u64,a: [f64],piv: [i32],mut b: [f64]) fails { Error } {
+        Lu.dgetrs(orientation(kind),n,r,a,n,piv,mut b,r)?
+    }
+}
+
+priv layer SpdCorrection: Correction needs { Lapack } {
+    fn sfactor(kind: MatrixKind,n: u64,mut a: [f32],mut piv: [i32]) fails { Error } {
+        Lapack.spotrf(stored(kind),n,mut a,n)?
+    }
+
+    fn ssolve(kind: MatrixKind,n: u64,r: u64,a: [f32],piv: [i32],mut b: [f32]) fails { Error } {
+        Lapack.spotrs(stored(kind),n,r,a,n,mut b,r)?
+    }
+    fn dfactor(kind: MatrixKind,n: u64,mut a: [f64],mut piv: [i32]) fails { Error } {
+        Lapack.dpotrf(stored(kind),n,mut a,n)?
+    }
+
+    fn dsolve(kind: MatrixKind,n: u64,r: u64,a: [f64],piv: [i32],mut b: [f64]) fails { Error } {
+        Lapack.dpotrs(stored(kind),n,r,a,n,mut b,r)?
+    }
+}
+
+/// Solve op(A) X = B with partial-pivoting LU.
+/// A and B stay unchanged. Inspect every column's status even on success.
+pub fn srefine_lu(op: Transpose,n: u64,nrhs: u64,a: [f32],lda: u64,
+    b: [f32],ldb: u64,mut x: [f32],ldx: u64,options: RefineOptions)
+    -> Refinement needs { Lu } fails { Error } {
+    let kind: MatrixKind = if op==.Trans { .Transposed } else { .Normal }
+    provide { LuCorrection } {
+        srefine(kind,n,nrhs,a,lda,b,ldb,mut x,ldx,options)?
+    }
+}
+
+/// Solve A X = B with Cholesky using only the selected triangle.
+/// A and B stay unchanged. Inspect every column's status even on success.
+pub fn srefine_spd(triangle: Triangle,n: u64,nrhs: u64,a: [f32],lda: u64,
+    b: [f32],ldb: u64,mut x: [f32],ldx: u64,options: RefineOptions)
+    -> Refinement needs { Lapack } fails { Error } {
+    let kind: MatrixKind = if triangle==.Lower { .Lower } else { .Upper }
+    provide { SpdCorrection } {
+        srefine(kind,n,nrhs,a,lda,b,ldb,mut x,ldx,options)?
+    }
+}
+
+/// Solve op(A) X = B with partial-pivoting LU.
+/// A and B stay unchanged. Inspect every column's status even on success.
+pub fn drefine_lu(op: Transpose,n: u64,nrhs: u64,a: [f64],lda: u64,
+    b: [f64],ldb: u64,mut x: [f64],ldx: u64,precision: RefinePrecision,options: RefineOptions)
+    -> Refinement needs { Lu } fails { Error } {
+    let kind: MatrixKind = if op==.Trans { .Transposed } else { .Normal }
+    provide { LuCorrection } {
+        drefine(kind,n,nrhs,a,lda,b,ldb,mut x,ldx,precision,options)?
+    }
+}
+
+/// Solve A X = B with Cholesky using only the selected triangle.
+/// A and B stay unchanged. Inspect every column's status even on success.
+pub fn drefine_spd(triangle: Triangle,n: u64,nrhs: u64,a: [f64],lda: u64,
+    b: [f64],ldb: u64,mut x: [f64],ldx: u64,precision: RefinePrecision,options: RefineOptions)
+    -> Refinement needs { Lapack } fails { Error } {
+    let kind: MatrixKind = if triangle==.Lower { .Lower } else { .Upper }
+    provide { SpdCorrection } {
+        drefine(kind,n,nrhs,a,lda,b,ldb,mut x,ldx,precision,options)?
+    }
+}

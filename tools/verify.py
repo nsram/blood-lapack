@@ -14,8 +14,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BLOOD = os.getenv("BLOOD", "blood")
-PORTABLE_TESTS = 52
-WORKSPACE_TESTS = 112
+PORTABLE_TESTS = 58
+WORKSPACE_TESTS = 124
 KERNEL_TESTS = 7
 PRECISIONS = {"f32": 2**-23, "f64": 2**-52}
 ORDERS = (1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 23, 31, 32, 33, 47, 63, 64,
@@ -292,6 +292,15 @@ def verify(args, tmp, result):
     result["rank"] = {}
     rank.exercise(tmp, result["rank"], build, run, libraries if CI or platform.system() == "Linux" else None,
                   portable=args.portable_only, detailed=CI, rounds=int(args.bench or CI))
+    import refine
+    result["refine"] = {}
+    refine.exercise(tmp, result["refine"], build, run, libraries if CI or platform.system() == "Linux" else None,
+                    portable=args.portable_only, detailed=CI, rounds=int(args.bench or CI))
+    if CI:
+        exact = json.loads(run(sys.executable, ROOT / "tools" / "refine_reference.py")[0])
+        if set(exact) != {"portable", "accelerated"} or any(len(v) != 74 for v in exact.values()):
+            raise ValueError("Incomplete exact refinement check")
+        result["refine_reference"] = exact
     if args.browser:
         contract = build(tmp, "checks_portable.main", "contract", True)
         sweep = build(tmp, "checks_portable.sweep.main", "sweep", True)
@@ -304,9 +313,10 @@ def verify(args, tmp, result):
         eig_compare = build(tmp, "checks_portable.eigen_compare.main", "eigen-compare", True)
         rank_ref = build(tmp, "checks_portable.rank.main", "rank-scalar", True)
         rank_simd = build(tmp, "checks_portable.rank_simd.main", "rank-simd", True)
+        ref_grid = build(tmp, "checks_portable.refine.main", "refine", True)
         lines = run(sys.executable, ROOT / "tools" / "browser.py", contract, sweep, "--lu", lu,
                     "--qr", qr, "--svd", scalar, simd, "--eigen", eig_ref, eig_simd,
-                    "--eigen-compare", eig_compare, "--rank", rank_ref, rank_simd)[0]
+                    "--eigen-compare", eig_compare, "--rank", rank_ref, rank_simd, "--refine", ref_grid)[0]
         result["browser"] = [json.loads(line) for line in lines.splitlines()]
     if args.bench or CI:
         for kind in kinds:
@@ -328,7 +338,7 @@ if __name__ == "__main__":
     parser.add_argument("--portable-only", action="store_true", help="skip FFI builds and tests")
     parser.add_argument("--guards", action="store_true", help="run both native heap guards")
     parser.add_argument("--browser", action="store_true", help="requires wasm-ld, Playwright and Chromium")
-    parser.add_argument("--bench", action="store_true", help="time lower POTRF, LU, GEQRF, GEQP3, thin SVD, symmetric eigenproblems and SVD solves")
+    parser.add_argument("--bench", action="store_true", help="time lower POTRF, LU, GEQRF, GEQP3, thin SVD, symmetric eigenproblems and SVD solves plus iterative refinement")
     parser.add_argument("--gnu-time", help="path to GNU time for optional Linux peak RSS cross-check")
     parser.add_argument("--ci", action="store_true", help="require the CI backend and record full statistics")
     opts = parser.parse_args()

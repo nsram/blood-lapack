@@ -153,6 +153,56 @@ def svd_summary(out, md, providers):
     write_csv(out / "svd-samples.csv", samples)
 
 
+def refine_summary(out, md, providers):
+    if not providers:
+        return
+    from refine import JOBS, MODES, ROUTINES
+    md.extend(["", "### Iterative refinement", "",
+               "| Provider | Mode | Systems | RHS | Max initial BERR | Max final BERR | Max forward | Max residual | Corrections × RHS | Retries |",
+               "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"])
+    cases, timings, samples, by_job = [], [], [], {}
+    for name, data in providers.items():
+        stats = data.get("accuracy", {})
+        for mode in MODES:
+            if mode not in stats:
+                continue
+            s = stats[mode]
+            hist = ", ".join(f"{k}×{v}" for k, v in s["histogram"].items())
+            md.append(f"| {name} | {mode} | {s['systems']} | {s['columns']} | {s['initial']:.3e} | "
+                      f"{s['final_berr']:.3e} | {s['forward']:.3e} | {s['residual']:.3e} | {hist} | {s['fallbacks']} |")
+        for row in stats.get("cases", []):
+            for j in range(row["nrhs"]):
+                cases.append(dict(provider=name, method=MODES[row["mode"]], routine=ROUTINES[row["op"]],
+                                  n=row["n"], nrhs=row["nrhs"], pad=row["pad"], column=j,
+                                  initial=row["initial"][j], final_berr=row["final_berr"][j],
+                                  steps=row["steps"][j], fallback=row["fallback"],
+                                  tolerance=2**(-24 if row["mode"] == 0 else -53),
+                                  system_forward=row["forward"], system_residual=row["residual"]))
+        for rec in data.get("timings", []):
+            key = (name, rec["routine"], rec["n"], rec["nrhs"])
+            by_job.setdefault(key, {})[rec["method"]] = rec
+            timings.append(dict(provider=name, **{k: v for k, v in rec.items() if k != "times_ns"}))
+            for i, ns in enumerate(rec["times_ns"], 1):
+                samples.append(dict(provider=name, routine=key[1], n=key[2], nrhs=key[3],
+                                    method=rec["method"], trial=i, ns=ns))
+    md.extend(["", "BERR is the maximum componentwise backward error per column. Histograms count "
+               "correction solves per RHS in the returned pass. Retries count whole systems restarted in f64.",
+               "", "| Provider | Routine | n | RHS | Plain f32 µs | Plain f64 µs | Refined f32 µs | Refined f64 µs | Mixed µs | Mixed / plain f64 | Mixed retry |",
+               "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|"])
+    for (name, routine, n, rhs), group in by_job.items():
+        if not all(job in group for job in JOBS):
+            continue
+        cells = " | ".join(f"{group[job]['median_ns']/1000:.2f}" for job in JOBS)
+        ratio = group["mixed"]["median_ns"]/group["plain64"]["median_ns"]
+        retry = "yes" if group["mixed"]["fallback"] else "no"
+        md.append(f"| {name} | {routine} | {n} | {rhs} | {cells} | {ratio:.2f}× | {retry} |")
+    md.extend(["", "Both providers run the same Blood refinement loop. Accelerated uses native factors and solves. "
+               "All timings include factorization. CSV and JSON include memory, allocation counts, errors and raw timings."])
+    write_csv(out / "refine-columns.csv", cases)
+    write_csv(out / "refine-timings.csv", timings)
+    write_csv(out / "refine-samples.csv", samples)
+
+
 def rank_summary(out, md, providers):
     if not providers:
         return
@@ -303,6 +353,13 @@ def save(out, result):
     svd_summary(out, md, result.get("svd", {}))
     eigen_summary(out, md, result.get("eigen", {}))
     rank_summary(out, md, result.get("rank", {}))
+    refine_summary(out, md, result.get("refine", {}))
+    if "refine_reference" in result:
+        rows = [dict(provider=name, **{k: v for k, v in row.items() if k != "solution_bits"})
+                for name, group in result["refine_reference"].items() for row in group]
+        write_csv(out / "refine-reference.csv", rows)
+        md.extend(["", f"Exact rational checks verified {len(rows)} reported backward errors. "
+                   "Forward errors include ill-conditioned examples and are reported separately."])
     if "eigen_comparison" in result:
         comparison = result["eigen_comparison"]
         md.extend(["", f"Scalar and SIMD bit differences on this runner totaled {comparison['mismatches']:,} "

@@ -1,0 +1,25 @@
+namespace checks_accelerated
+
+test "native refinement separate RHS stopping and rounded single precision" {
+    provide { lapack.native.Sys, lapack.native.LuLive } { contract.refine_known()? }
+}
+
+test "native refinement product rounding and stagnation" {
+    provide { lapack.native.Sys, lapack.native.LuLive } { contract.refine_fma()? }
+}
+
+test "native refinement f32 rank loss and double fallback" {
+    provide { lapack.native.Sys, lapack.native.LuLive, lapack.native.Live } { contract.refine_rounded()? }
+}
+
+test "native refinement extreme row and solve range" {
+    provide { lapack.native.Sys, lapack.native.LuLive } { contract.refine_range()? }
+}
+
+test "native refinement iteration budget and stalled mixed pass" {
+    provide { lapack.native.Sys, lapack.native.LuLive } { contract.refine_retry()? }
+}
+
+test "native refinement transactional error handling and empty systems" {
+    provide { lapack.native.Sys, lapack.native.LuLive, lapack.native.Live } { contract.refine_reject()? }
+}

@@ -58,6 +58,7 @@ if __name__ == "__main__":
     parser.add_argument("--qr", type=Path)
     parser.add_argument("--svd", type=Path, nargs="+")
     parser.add_argument("--eigen", type=Path, nargs="+")
+    parser.add_argument("--refine", type=Path)
     parser.add_argument("--rank", type=Path, nargs="+")
     parser.add_argument("--eigen-compare", type=Path)
     args = parser.parse_args()
@@ -84,6 +85,9 @@ if __name__ == "__main__":
             import rank
             for path in args.rank:
                 run(chromium, path, True, rank.validate)
+        if args.refine:
+            import refine
+            run(chromium, args.refine, True, refine.validate)
         if args.eigen_compare:
             import eigen
             run(chromium, args.eigen_compare, True, eigen.comparison)

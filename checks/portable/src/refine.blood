@@ -1,0 +1,17 @@
+namespace checks_portable
+
+pub fn checks_portable.refine.main() fails { lapack.Error,contract.Failure,std.sys.IoError } {
+    let grid = provide { lapack.LuRef,lapack.Ref } { contract.refine_grid()? }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(grid)}\n")? }
+}
+
+pub fn checks_portable.refine_timing.main() fails { lapack.Error,contract.Failure,std.sys.IoError } {
+    let args = provide { std.sys.SystemEnv } { std.os.args() }
+    if args.len()!=4 { fail contract.Failure.BadFactor }
+    let n = std.num.parse_u64(args[0]) ?? 0u64
+    let r = std.num.parse_u64(args[1]) ?? 0u64
+    let op = std.num.parse_u64(args[2]) ?? 99u64
+    let job = std.num.parse_u64(args[3]) ?? 99u64
+    let result = provide { lapack.LuRef,lapack.Ref } { contract.measure_refine(n,r,op,job)? }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(result)}\n")? }
+}

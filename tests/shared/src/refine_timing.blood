@@ -1,0 +1,97 @@
+namespace contract
+
+@derive(std.Json)
+pub struct RefineTiming {
+    n: u64, nrhs: u64, op: u64, job: u64, times_ns: Vec<u64>,
+    max_blood_allocs: u64, max_blood_bytes: u64, max_buffer_copies: u64,
+    peak_rss_bytes: u64, max_steps: u64, fallback: bool, residual: f64, forward: f64,
+}
+
+// Match the read-only input contract and the factor/solve pair used by refinement.
+priv fn splain(op: u64,n: u64,r: u64,a: [f32],b: [f32],mut x: [f32])
+    needs { lapack.Lu,lapack.Lapack } fails { lapack.Error } {
+    let f = Vec.filled<f32>(n*n,0.0)
+    for i in 0..(n*n) { f[i] = a[i] }
+    for i in 0..(n*r) { x[i] = b[i] }
+    if op==0 {
+        let piv = Vec.filled<i32>(n,0)
+        lapack.Lu.sgetrf(n,n,mut f,n,mut piv)?
+        lapack.Lu.sgetrs(.NoTrans,n,r,f,n,piv,mut x,r)?
+    } else {
+        lapack.Lapack.spotrf(.Lower,n,mut f,n)?
+        lapack.Lapack.spotrs(.Lower,n,r,f,n,mut x,r)?
+    }
+}
+
+// Match the read-only input contract and the factor/solve pair used by refinement.
+priv fn dplain(op: u64,n: u64,r: u64,a: [f64],b: [f64],mut x: [f64])
+    needs { lapack.Lu,lapack.Lapack } fails { lapack.Error } {
+    let f = Vec.filled<f64>(n*n,0.0)
+    for i in 0..(n*n) { f[i] = a[i] }
+    for i in 0..(n*r) { x[i] = b[i] }
+    if op==0 {
+        let piv = Vec.filled<i32>(n,0)
+        lapack.Lu.dgetrf(n,n,mut f,n,mut piv)?
+        lapack.Lu.dgetrs(.NoTrans,n,r,f,n,piv,mut x,r)?
+    } else {
+        lapack.Lapack.dpotrf(.Lower,n,mut f,n)?
+        lapack.Lapack.dpotrs(.Lower,n,r,f,n,mut x,r)?
+    }
+}
+
+// Jobs 0 and 1 are plain f32 and f64. Jobs 2, 3 and 4 time the
+// corresponding refinements and the mixed solver, including all retries.
+pub fn measure_refine(n: u64,r: u64,op: u64,job: u64) -> RefineTiming
+    needs { lapack.Lu,lapack.Lapack } fails { Failure,lapack.Error } {
+    if n==0 || n>1024 || r==0 || r>128 || (op!=0 && op!=2) || job>4 { fail .BadFactor }
+    let single = job==0 || job==2
+    let a = if op==0 { lu_design(n,n) } else { design(n,7661) }
+    let b = right_sides(a,n,r,r)
+    let sa: Vec<f32> = []
+    let sb: Vec<f32> = []
+    if single {
+        for value in a { sa.push(value.to_f32()) }
+        for value in b { sb.push(value.to_f32()) }
+    }
+    let x = Vec.filled<f64>(n*r,0.0)
+    let sx = Vec.filled<f32>(if single { n*r } else { 0 },0.0f32)
+    let times_ns = Vec.with_capacity<u64>(11)
+    let max_blood_allocs = 0u64
+    let max_blood_bytes = 0u64
+    let max_buffer_copies = 0u64
+    let peak_rss_bytes = 0u64
+    let max_steps = 0u64
+    let fallback = false
+    for trial in 0..14 {
+        let before = std.perf.heap_allocs()
+        let bytes = std.perf.heap_bytes()
+        let copies = std.perf.buffer_copies()
+        let start = std.perf.now_ns()
+        let info = if job<2 {
+            if single { splain(op,n,r,sa,sb,mut sx)? } else { dplain(op,n,r,a,b,mut x)? }
+            lapack.Refinement { columns: [],fallback: .None,prior: [] }
+        } else if single { scorrect(op,n,r,sa,n,sb,r,mut sx)? }
+        else { dcorrect(op,job-2,n,r,a,n,b,r,mut x)? }
+        let elapsed = std.perf.now_ns()-start
+        let allocated = std.perf.heap_allocs()-before
+        let allocated_bytes = std.perf.heap_bytes()-bytes
+        let copied = std.perf.buffer_copies()-copies
+        if job>=2 && info.columns.len()!=r { fail .BadFactor }
+        for col in info.columns {
+            if col.status!=.Converged || col.berr>col.initial_berr { fail .Reconstruction }
+            if col.steps>max_steps { max_steps = col.steps }
+        }
+        if info.fallback!=.None { fallback = true }
+        if trial>=3 {
+            times_ns.push(elapsed)
+            if allocated>max_blood_allocs { max_blood_allocs = allocated }
+            if allocated_bytes>max_blood_bytes { max_blood_bytes = allocated_bytes }
+            if copied>max_buffer_copies { max_buffer_copies = copied }
+        }
+    }
+    if std.perf.peak_rss_bytes() is .Some(peak) { peak_rss_bytes = peak }
+    if single { for i in 0..sx.len() { x[i] = sx[i].to_f64() } }
+    let (residual,forward) = errors(a,b,x,n,r,r,single)?
+    RefineTiming { n,nrhs: r,op,job,times_ns: move times_ns,max_blood_allocs,max_blood_bytes,
+        max_buffer_copies,peak_rss_bytes,max_steps,fallback,residual,forward }
+}

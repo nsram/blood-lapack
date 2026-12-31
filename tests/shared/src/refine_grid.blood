@@ -1,0 +1,141 @@
+namespace contract
+
+// op 0,1 for op(A) = A,Aᵀ and 2,3 for SPD lower,upper.
+// mode 0,1,2 for f32, f64 and mixed with an f64 result.
+@derive(std.Json)
+pub struct RefineObservation {
+    n: u64, nrhs: u64, pad: u64, op: u64, mode: u64,
+    residual: f64, forward: f64, fallback: bool,
+    initial: Vec<f64>, final_berr: Vec<f64>, steps: Vec<u64>,
+}
+
+priv fn refine_input(n: u64,op: u64) -> (Vec<f64>,Vec<f64>) {
+    let raw = if op<2 { lu_design(n,n) } else { design(n,7661) }
+    let system = raw.clone()
+    if op==1 {
+        for i in 0..n { for j in 0..n { system[i*n+j] = raw[j*n+i] } }
+    }
+    (move raw,move system)
+}
+
+priv fn dcorrect(op: u64,mode: u64,n: u64,r: u64,a: [f64],ld: u64,b: [f64],ldb: u64,
+    mut x: [f64]) -> lapack.Refinement needs { lapack.Lu,lapack.Lapack } fails { lapack.Error } {
+    let prec: lapack.RefinePrecision = if mode==2 { .Mixed } else { .Double }
+    let opts = lapack.drefine_options()
+    if op<2 {
+        let trans: lapack.Transpose = if op==0 { .NoTrans } else { .Trans }
+        lapack.drefine_lu(trans,n,r,a,ld,b,ldb,mut x,ldb,prec,opts)?
+    } else {
+        let side: lapack.Triangle = if op==2 { .Lower } else { .Upper }
+        lapack.drefine_spd(side,n,r,a,ld,b,ldb,mut x,ldb,prec,opts)?
+    }
+}
+
+priv fn scorrect(op: u64,n: u64,r: u64,a: [f32],ld: u64,b: [f32],ldb: u64,
+    mut x: [f32]) -> lapack.Refinement needs { lapack.Lu,lapack.Lapack } fails { lapack.Error } {
+    let opts = lapack.srefine_options()
+    if op<2 {
+        let trans: lapack.Transpose = if op==0 { .NoTrans } else { .Trans }
+        lapack.srefine_lu(trans,n,r,a,ld,b,ldb,mut x,ldb,opts)?
+    } else {
+        let side: lapack.Triangle = if op==2 { .Lower } else { .Upper }
+        lapack.srefine_spd(side,n,r,a,ld,b,ldb,mut x,ldb,opts)?
+    }
+}
+
+priv fn refine_one(n: u64,r: u64,pad: u64,op: u64,mode: u64) -> RefineObservation
+    needs { lapack.Lu,lapack.Lapack } fails { lapack.Error,Failure } {
+    let (raw,system) = refine_input(n,op)
+    let ld = n+pad
+    let ldb = r+pad
+    let rhs = right_sides(system,n,r,ldb)
+    let answer = Vec.filled<f64>(rhs.len(),0.0)
+    let info = if mode==0 {
+        let guard = std.f32.from_bits(0x7fc01234)
+        let a = Vec.filled<f32>((n-1)*ld+n,guard)
+        let b = Vec.filled<f32>(rhs.len(),guard)
+        let x = Vec.filled<f32>(rhs.len(),guard)
+        for i in 0..n {
+            for j in 0..n {
+                if (op==2 && j>i) || (op==3 && j<i) { continue }
+                a[i*ld+j] = raw[i*n+j].to_f32()
+            }
+            for j in 0..r { b[i*ldb+j] = rhs[i*ldb+j].to_f32() }
+        }
+        let old = a.clone()
+        let before = b.clone()
+        let report = scorrect(op,n,r,a,ld,b,ldb,mut x)?
+        for i in 0..a.len() {
+            if a[i].to_bits()!=old[i].to_bits() { fail .GuardChanged }
+        }
+        for i in 0..x.len() {
+            if b[i].to_bits()!=before[i].to_bits() { fail .GuardChanged }
+            if i%ldb<r { answer[i] = x[i].to_f64() }
+            else if x[i].to_bits()!=guard.to_bits() { fail .GuardChanged }
+        }
+        move report
+    } else {
+        let guard = std.f64.from_bits(0x7ff8000000001234)
+        let a = Vec.filled<f64>((n-1)*ld+n,guard)
+        let b = Vec.filled<f64>(rhs.len(),guard)
+        let x = Vec.filled<f64>(rhs.len(),guard)
+        for i in 0..n {
+            for j in 0..n {
+                if (op==2 && j>i) || (op==3 && j<i) { continue }
+                a[i*ld+j] = raw[i*n+j]
+            }
+            for j in 0..r { b[i*ldb+j] = rhs[i*ldb+j] }
+        }
+        let old = a.clone()
+        let before = b.clone()
+        let report = dcorrect(op,mode,n,r,a,ld,b,ldb,mut x)?
+        for i in 0..a.len() {
+            if a[i].to_bits()!=old[i].to_bits() { fail .GuardChanged }
+        }
+        for i in 0..x.len() {
+            if b[i].to_bits()!=before[i].to_bits() { fail .GuardChanged }
+            if i%ldb<r { answer[i] = x[i] }
+            else if x[i].to_bits()!=guard.to_bits() { fail .GuardChanged }
+        }
+        move report
+    }
+    let (residual,forward) = errors(system,rhs,answer,n,r,ldb,mode==0)?
+    let initial: Vec<f64> = []
+    let final_berr: Vec<f64> = []
+    let steps: Vec<u64> = []
+    let opts = if mode==0 { lapack.srefine_options() } else { lapack.drefine_options() }
+    if info.columns.len()!=r { fail .BadFactor }
+    for c in info.columns {
+        if c.status!=.Converged || c.berr>opts.tolerance || c.berr>c.initial_berr ||
+            !c.initial_berr.is_finite() || !c.berr.is_finite() || c.steps>opts.max_steps {
+            fail .Reconstruction
+        }
+        initial.push(c.initial_berr)
+        final_berr.push(c.berr)
+        steps.push(c.steps)
+    }
+    RefineObservation { n,nrhs: r,pad,op,mode,residual,forward,fallback: info.fallback!=.None,
+        initial: move initial,final_berr: move final_berr,steps: move steps }
+}
+
+pub fn refine_grid() -> Vec<RefineObservation> needs { lapack.Lu,lapack.Lapack }
+    fails { lapack.Error,Failure } {
+    // Exercise the same edge cases in the standalone WebAssembly grid.
+    refine_known()?
+    refine_fma()?
+    refine_rounded()?
+    refine_range()?
+    refine_retry()?
+    refine_reject()?
+    let rows: Vec<RefineObservation> = []
+    for n in [1u64,2,3,4,7,8,9,15,16,17,31,32,33,65] {
+        for r in [1u64,3] {
+            for pad in [0u64,3] {
+                for op in 0..4u64 {
+                    for mode in 0..3u64 { rows.push(refine_one(n,r,pad,op,mode)?) }
+                }
+            }
+        }
+    }
+    move rows
+}

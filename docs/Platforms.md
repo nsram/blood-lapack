@@ -32,7 +32,7 @@ blood run checks_accelerated.sweep.main --release
 python3 tools/verify.py --bench > macos-arm64.json
 ```
 
-The first required native evidence is a successful SDK build and link, then 112 passing tests plus 744 Cholesky factorizations, 336 Cholesky solves, 648 LU observations, 328 QR cases and 224 least-squares checks per provider. Also expect 1,445 SVD observations for each of scalar Blood, SIMD Blood and native LAPACK. Each symmetric eigenvalue grid has 1,152 inputs and 2,304 calls. The SVD solve grids add 896 fits and 336 pseudoinverses across the providers. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
+The first required native evidence is a successful SDK build and link, then 124 passing tests plus 744 Cholesky factorizations, 336 Cholesky solves, 648 LU observations, 328 QR cases and 224 least-squares checks per provider. Also expect 1,445 SVD observations for each of scalar Blood, SIMD Blood and native LAPACK. Each symmetric eigenvalue grid has 1,152 inputs and 2,304 calls. The SVD solve grids add 896 fits and 336 pseudoinverses across the providers. The two refinement grids add 1,344 systems. The standard CI command checks 148 reported backward errors against exact rational calculations. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
 
 ## Windows x64 · native verification pending
 
@@ -69,8 +69,9 @@ blood build checks_portable.eigen_simd.main --target wasm32-wasip1 --release -o 
 blood build checks_portable.eigen_compare.main --target wasm32-wasip1 --release -o eigen-compare.wasm
 blood build checks_portable.rank.main --target wasm32-wasip1 --release -o rank.wasm
 blood build checks_portable.rank_simd.main --target wasm32-wasip1 --release -o rank-simd.wasm
+blood build checks_portable.refine.main --target wasm32-wasip1 --release -o refine.wasm
 python3 tools/browser.py contract.wasm sweep.wasm --lu lu.wasm --qr qr.wasm --svd svd.wasm simd.wasm \
-  --eigen eigen.wasm eigen-simd.wasm --eigen-compare eigen-compare.wasm --rank rank.wasm rank-simd.wasm
+  --eigen eigen.wasm eigen-simd.wasm --eigen-compare eigen-compare.wasm --rank rank.wasm rank-simd.wasm --refine refine.wasm
 ```
 
 ## ABI and storage
@@ -79,15 +80,15 @@ python3 tools/browser.py contract.wasm sweep.wasm --lu lu.wasm --qr qr.wasm --sv
 
 The C boundary checks that the declared LAPACK integer size is 32 bits. It cannot check a separately loaded binary against its headers. Both Linux and Windows use the LAPACKE column-major `_work` calls. The Cholesky factor stays in place. POTRS in the native Blood layer packs the RHS as columns of length n, except for a contiguous single column. The C bridge receives this buffer and uses the same swapped UPLO as POTRF. General LU packs the entire active matrix and any RHS in column-major order. It passes one-based LP64 pivots directly. See [LU storage and numerical safeguards](LU.md).
 
-The [thin SVD provider](SVD.md) uses GESDD with JOBZ=S. It packs a private copy of the input and queries the vendor work array length. The [symmetric eigenvalue provider](Eigen.md) packs the selected triangle into the column-major lower triangle and queries both real and integer workspace lengths for SYEVD. The [direct GELSD driver](Rank.md) packs B into columns of length `max(m,n)` and requests the vendor workspace before solving. Vendor routines may allocate internally. Only the optional native package authorizes the 24 foreign functions. Installing trusted, ABI-compatible numerical libraries remains the host's responsibility.
+The [thin SVD provider](SVD.md) uses GESDD with JOBZ=S. It packs a private copy of the input and queries the vendor work array length. The [symmetric eigenvalue provider](Eigen.md) packs the selected triangle into the column-major lower triangle and queries both real and integer workspace lengths for SYEVD. The [direct GELSD driver](Rank.md) packs B into columns of length `max(m,n)` and requests the vendor workspace before solving. The [refinement loop](Refinement.md) uses existing GETRF, GETRS, POTRF and POTRS bindings. The optional POSIX comparison of vendor DSGESV and DSPOSV builds separately. Vendor routines may allocate internally. Only the optional native package authorizes the 24 foreign functions. Installing trusted, ABI-compatible numerical libraries remains the host's responsibility.
 
 ## Cross-build checks from Linux
 
-The 0.7.0 object checks use `checks_accelerated.rank.main`, `checks_accelerated.gelsd.main` and `checks_portable.rank_simd.main` from the root workspace. For each entry and each target `macos-arm64` and `windows-x64`, emit IR and compile every shard with the exact flags from Blood's manifest. The following example uses Bash, Clang 19 and a fresh output directory.
+The 0.8.0 object checks use `checks_accelerated.refine.main` and `checks_portable.refine.main` from the root workspace. For each entry and each target `macos-arm64` and `windows-x64`, emit IR and compile every shard with the exact flags from Blood's manifest. The following example uses Bash, Clang 19 and a fresh output directory.
 
 ```bash
 target=macos-arm64
-entry=checks_accelerated.rank.main
+entry=checks_accelerated.refine.main
 dir="ir-$target-$entry"
 blood build "$entry" --release --target "$target" --emit ir -o "$dir"
 read -r -a flags <<< "$(sed -n 's/^cflags: //p' "$dir/MANIFEST.txt")"
