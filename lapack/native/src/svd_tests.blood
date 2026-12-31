@@ -1,0 +1,23 @@
+namespace lapack.native
+
+test "GESDD uses LP64 workspace limits and distinct failure statuses" {
+    // Keep a real call in the test so the Windows runner sets up the DLL path.
+    let a = [-3.0f64]
+    let d = [0.0f64]
+    let u = [0.0f64]
+    let vt = [0.0f64]
+    provide { Sys, SvdLive } {
+        lapack.Svd.dgesdd(1,1,a,1,mut d,mut u,1,mut vt,1)?
+    }
+    assert d[0]==3.0 && u[0]*vt[0]==-1.0
+    let positive = try svd_status(2)
+    let negative = try svd_status(-7)
+    assert positive == .Err(lapack.Error.NoConvergence)
+    assert negative == .Err(lapack.Error.Backend { info: -7 })
+    assert svd_minimum(23169)? == 2147372427
+    let overflow = try svd_minimum(23170)
+    assert overflow == .Err(lapack.Error.DimensionOverflow)
+    assert workspace_len(16777216.0,20)? == 16777344
+    let invalid = try workspace_len(std.f64.from_bits(0x7ff8000000000051),20)
+    assert invalid == .Err(lapack.Error.DimensionOverflow)
+}

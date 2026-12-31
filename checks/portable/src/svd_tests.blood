@@ -1,0 +1,33 @@
+namespace checks_portable
+
+test "SvdRef repeated values and dependent rows" {
+    provide { lapack.SvdRef } { contract.svd_known()? }
+}
+
+test "SvdRef retains the weak direction lost by a Gram matrix" {
+    provide { lapack.SvdRef } { contract.svd_small()? }
+}
+
+test "SvdRef empty matrices, zeros, extreme scales and overflow" {
+    provide { lapack.SvdRef } { contract.svd_edge()? }
+}
+
+test "SvdRef validates all buffers and preserves output on error" {
+    provide { lapack.SvdRef } { contract.svd_reject()? }
+}
+
+test "SvdSimd repeated values and dependent rows" {
+    provide { lapack.SvdSimd } { contract.svd_known()? }
+}
+
+test "SvdSimd retains the weak direction lost by a Gram matrix" {
+    provide { lapack.SvdSimd } { contract.svd_small()? }
+}
+
+test "SvdSimd empty matrices, zeros, extreme scales and overflow" {
+    provide { lapack.SvdSimd } { contract.svd_edge()? }
+}
+
+test "SvdSimd validates all buffers and preserves output on error" {
+    provide { lapack.SvdSimd } { contract.svd_reject()? }
+}

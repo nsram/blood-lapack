@@ -220,3 +220,31 @@ int32_t blapack_dormqr(int32_t right, int32_t trans, int32_t m, int32_t n, int32
     return LAPACKE_dormqr_work(LAPACK_COL_MAJOR, side, op, m, n, k, a, ld, tau, c, m, work, lwork);
 #endif
 }
+
+/* JOBZ=S writes m by k U and k by n VT. Both the query and the actual
+   call use private packed buffers and a caller-owned LP64 workspace. */
+int32_t blapack_sgesdd(int32_t m, int32_t n, float *a, float *s, float *u, float *vt,
+                       float *work, int32_t lwork, blapack_int *iwork) {
+    blapack_int k = m < n ? m : n;
+#if defined(__APPLE__)
+    char job = 'S';
+    blapack_int rows = m, cols = n, ld = m, len = lwork, info = 0;
+    sgesdd_(&job, &rows, &cols, a, &ld, s, u, &ld, vt, &k, work, &len, iwork, &info);
+    return info;
+#else
+    return LAPACKE_sgesdd_work(LAPACK_COL_MAJOR, 'S', m, n, a, m, s, u, m, vt, k, work, lwork, iwork);
+#endif
+}
+
+int32_t blapack_dgesdd(int32_t m, int32_t n, double *a, double *s, double *u, double *vt,
+                       double *work, int32_t lwork, blapack_int *iwork) {
+    blapack_int k = m < n ? m : n;
+#if defined(__APPLE__)
+    char job = 'S';
+    blapack_int rows = m, cols = n, ld = m, len = lwork, info = 0;
+    dgesdd_(&job, &rows, &cols, a, &ld, s, u, &ld, vt, &k, work, &len, iwork, &info);
+    return info;
+#else
+    return LAPACKE_dgesdd_work(LAPACK_COL_MAJOR, 'S', m, n, a, m, s, u, m, vt, k, work, lwork, iwork);
+#endif
+}

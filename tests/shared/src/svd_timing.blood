@@ -1,0 +1,66 @@
+namespace contract
+
+@derive(std.Json)
+pub struct SvdTiming {
+    single: bool, m: u64, n: u64, times_ns: Vec<u64>,
+    max_blood_allocs: u64, max_blood_bytes: u64, max_buffer_copies: u64,
+    peak_rss_bytes: u64, reconstruction: f64, left: f64, right: f64,
+}
+
+// Use a general dense matrix, independently of the known-spectrum grid.
+// Reuse caller buffers. Include validation, internal scratch, any packing,
+// the factorization and output writes. Check the last factors after timing.
+pub fn measure_svd(m: u64,n: u64,single: bool) -> SvdTiming
+    needs { lapack.Svd } fails { Failure, lapack.Error } {
+    if m==0 || n==0 || m>1024 || n>1024 { fail .BadFactor }
+    let k = if m<n { m } else { n }
+    let a = qr_design(m,n,false)
+    let b: Vec<f32> = []
+    if single {
+        for i in 0..a.len() {
+            b.push(a[i].to_f32())
+            a[i] = b[i].to_f64()
+        }
+    }
+    let d = Vec.filled<f64>(k,0.0)
+    let u = Vec.filled<f64>(m*k,0.0)
+    let vt = Vec.filled<f64>(k*n,0.0)
+    let count = if single { k } else { 0u64 }
+    let s = Vec.filled<f32>(count,0.0f32)
+    let x = Vec.filled<f32>(m*count,0.0f32)
+    let y = Vec.filled<f32>(count*n,0.0f32)
+    let times_ns = Vec.with_capacity<u64>(11)
+    let max_blood_allocs = 0u64
+    let max_blood_bytes = 0u64
+    let max_buffer_copies = 0u64
+    let peak_rss_bytes = 0u64
+    for trial in 0..14 {
+        let before = std.perf.heap_allocs()
+        let bytes = std.perf.heap_bytes()
+        let copies = std.perf.buffer_copies()
+        let start = std.perf.now_ns()
+        if single { lapack.Svd.sgesdd(m,n,b,n,mut s,mut x,k,mut y,n)? }
+        else { lapack.Svd.dgesdd(m,n,a,n,mut d,mut u,k,mut vt,n)? }
+        let elapsed = std.perf.now_ns()-start
+        let allocated = std.perf.heap_allocs()-before
+        let allocated_bytes = std.perf.heap_bytes()-bytes
+        let copied = std.perf.buffer_copies()-copies
+        let last = if single { s[k-1].to_f64() } else { d[k-1] }
+        if !last.is_finite() || last<0.0 { fail .BadFactor }
+        if trial>=3 {
+            times_ns.push(elapsed)
+            if allocated>max_blood_allocs { max_blood_allocs = allocated }
+            if allocated_bytes>max_blood_bytes { max_blood_bytes = allocated_bytes }
+            if copied>max_buffer_copies { max_buffer_copies = copied }
+        }
+    }
+    if std.perf.peak_rss_bytes() is .Some(peak) { peak_rss_bytes = peak }
+    if single {
+        for i in 0..k { d[i] = s[i].to_f64() }
+        for i in 0..u.len() { u[i] = x[i].to_f64() }
+        for i in 0..vt.len() { vt[i] = y[i].to_f64() }
+    }
+    let (reconstruction,left,right) = svd_errors(m,n,a,d,u,vt,qr_bound(m,n,single))?
+    SvdTiming { single, m, n, times_ns: move times_ns, max_blood_allocs,
+        max_blood_bytes, max_buffer_copies, peak_rss_bytes, reconstruction, left, right }
+}

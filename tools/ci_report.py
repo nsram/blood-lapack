@@ -102,6 +102,57 @@ def qr_summary(out, md, providers):
                "GEQP3 throughput counts the same leading QR work as GEQRF."])
 
 
+def svd_summary(out, md, providers):
+    if not providers:
+        return
+    md.extend(["", "### Thin SVD", "",
+               "| Build | Type | Cases | Reconstruction | U error | VT error | Spectrum | Projector | Max budget |",
+               "|---|---|---:|---:|---:|---:|---:|---:|---:|"])
+    accuracy, scales, timings, samples = [], [], [], []
+    by_shape = {}
+    for name, data in providers.items():
+        stats = data.get("accuracy", {})
+        for typ in ("f32", "f64"):
+            if typ in stats:
+                s = stats[typ]
+                md.append(f"| {name} | {typ} | {s['count']} | {s['reconstruction']:.3e} | "
+                          f"{s['left']:.3e} | {s['right']:.3e} | {s['spectrum']:.3e} | "
+                          f"{s['projector']:.3e} | {100*s['worst_fraction']:.2f}% |")
+        if "scales" in stats:
+            s = stats["scales"]
+            md.append(f"| {name} | f64 range | {s['count']} | {s['reconstruction']:.3e} | "
+                      f"{s['left']:.3e} | {s['right']:.3e} | {s['spectrum']:.3e} | "
+                      f"— | {100*s['worst_fraction']:.2f}% |")
+            for row in stats["cases"]["scales"]:
+                scales.append(dict(provider=name, **row, tolerance=50*row["n"]*2**-52))
+        for row in stats.get("cases", {}).get("cases", []):
+            eps = 2**-23 if row["single"] else 2**-52
+            accuracy.append(dict(provider=name, **row, tolerance=50*max(row["m"], row["n"])*eps))
+        for rec in data["timings"]:
+            key = (rec["precision"], rec["m"], rec["n"])
+            by_shape.setdefault(key, {})[name] = rec
+            timings.append(dict(provider=name, **{k: v for k, v in rec.items() if k != "times_ns"}))
+            for i, ns in enumerate(rec["times_ns"], 1):
+                samples.append(dict(provider=name, precision=key[0], m=key[1], n=key[2], trial=i, ns=ns))
+    md.extend(["", "Errors are maxima. Projectors compare the repeated leading pair. The range sweep uses 10⁻³⁰⁰ to 10³⁰⁰. "
+               "The limit is 50 × max(m, n) × machine epsilon.", "",
+               "| Type | m × n | Scalar ms | SIMD ms | Native ms | Scalar / SIMD | SIMD / native | Peak MiB |",
+               "|---|---|---:|---:|---:|---:|---:|---:|"])
+    for (typ, m, n), group in by_shape.items():
+        names = ("scalar", "simd", "native")
+        if not all(p in group for p in names):
+            continue
+        a, b, c = (group[p]["median_ns"] / 1e6 for p in names)
+        peaks = " / ".join(mib(group[p]["peak_rss_bytes"]) for p in names)
+        md.append(f"| {typ} | {m} × {n} | {a:.5f} | {b:.5f} | {c:.5f} | {a/b:.2f}× | {b/c:.2f}× | {peaks} |")
+    md.extend(["", "Peak RSS follows scalar / SIMD / native order. Both Blood paths use f64 scratch. "
+               "Native GESDD uses the requested precision and a different algorithm."])
+    write_csv(out / "svd.csv", accuracy)
+    write_csv(out / "svd-range.csv", scales)
+    write_csv(out / "svd-timings.csv", timings)
+    write_csv(out / "svd-samples.csv", samples)
+
+
 def save(out, result):
     (out / "results.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     env = result.get("environment", {})
@@ -157,6 +208,7 @@ def save(out, result):
     providers = {k: result[k] for k in ("portable", "accelerated") if k in result}
     lu_summary(out, md, providers)
     qr_summary(out, md, providers)
+    svd_summary(out, md, result.get("svd", {}))
     md.extend(["",
                "### Single-thread benchmark", "",
                "| Routine | Precision | n | Blood ms | Native ms | Speedup | Blood / native peak MiB | "

@@ -56,6 +56,7 @@ if __name__ == "__main__":
     parser.add_argument("sweep", type=Path, nargs="?")
     parser.add_argument("--lu", type=Path)
     parser.add_argument("--qr", type=Path)
+    parser.add_argument("--svd", type=Path, nargs="+")
     args = parser.parse_args()
     with sync_playwright() as pw:
         chromium = pw.chromium.launch(headless=True, executable_path=os.environ.get("CHROMIUM_BIN"))
@@ -68,4 +69,8 @@ if __name__ == "__main__":
         if args.qr:
             import verify
             run(chromium, args.qr, True, verify.qr_result)
+        if args.svd:
+            import svd
+            for path in args.svd:
+                run(chromium, path, True, svd.validate)
         chromium.close()

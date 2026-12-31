@@ -1,0 +1,17 @@
+namespace checks_accelerated
+
+test "SvdLive repeated values and dependent rows" {
+    provide { lapack.native.Sys, lapack.native.SvdLive } { contract.svd_known()? }
+}
+
+test "SvdLive retains the weak direction lost by a Gram matrix" {
+    provide { lapack.native.Sys, lapack.native.SvdLive } { contract.svd_small()? }
+}
+
+test "SvdLive empty matrices, zeros, extreme scales and overflow" {
+    provide { lapack.native.Sys, lapack.native.SvdLive } { contract.svd_edge()? }
+}
+
+test "SvdLive validates all buffers and preserves output on error" {
+    provide { lapack.native.Sys, lapack.native.SvdLive } { contract.svd_reject()? }
+}

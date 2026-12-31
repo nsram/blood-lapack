@@ -1,0 +1,15 @@
+namespace checks_portable
+
+pub fn checks_portable.svd_simd.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let rows = provide { lapack.SvdSimd } { contract.svd_grid()? }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(rows)}\n")? }
+}
+
+pub fn checks_portable.svd_simd_timing.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let args = provide { std.sys.SystemEnv } { std.os.args() }
+    if args.len()!=3 || (args[0]!="f32" && args[0]!="f64") { fail contract.Failure.BadFactor }
+    let m = std.num.parse_u64(args[1]) ?? 0u64
+    let n = std.num.parse_u64(args[2]) ?? 0u64
+    let result = provide { lapack.SvdSimd } { contract.measure_svd(m,n,args[0]=="f32")? }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(result)}\n")? }
+}

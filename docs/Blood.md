@@ -1,8 +1,8 @@
 # What blood-lapack has taught us about Blood
 
-Working notes for the Blood maintainers · 31 December 2026 · through blood-lapack 0.4.0
+Working notes for the Blood maintainers · 31 December 2026 · through blood-lapack 0.5.0
 
-Can a single improvement to Blood BLAS speed up several independent algorithms? We tested that question by keeping the compiler, standard library and panel code fixed while changing the GEMM implementation. The latest experiment extends the earlier Cholesky and LU comparisons to Householder QR.
+Can a single improvement to Blood BLAS speed up several independent algorithms? We tested that question by keeping the compiler, standard library and panel code fixed while changing the GEMM implementation. The SVD experiment then isolates two other operations, paired rotations and vector reductions.
 
 ## One kernel, three algorithms
 
@@ -24,6 +24,26 @@ For the three rows [1, 1−δ], [1, 1] and [1, 1+δ] with δ = 2⁻²⁸ and res
 
 For four independent [NIST reference fits](QR.md#independent-nist-data), the worst relative coefficient error of the pure f64 driver was 1.46 × 10⁻¹¹. These fits use pivoted QR. The timing gains above concern unpivoted QR. GEQP3 still recomputes trailing column norms after each pivot. At order 256, pure f64 GEQP3 took 19.96 ms versus 2.28 ms for native LAPACK. That is a useful next performance target.
 
+## SVD gives us a different test of Blood
+
+Cholesky, LU and QR exposed the value of matrix multiplication. [Thin SVD](SVD.md) asks what happens when much of the work is in reductions and rotations. Our one-sided Jacobi method repeatedly reads two columns, measures their correlation, rotates the pair and rechecks their lengths. It uses local Blood kernels and no GEMM. The native comparison uses divide-and-conquer GESDD.
+
+We varied two SIMD choices independently on the same 128×128 f64 input. A temporary control build flips the rotation switch while leaving the dot-product switch alone. Each build passed 1,445 cases. Times are medians of five round medians on the same Linux host, one logical CPU and one requested library thread.
+
+| Dot products and norms | Pair rotations | ms |
+|---|---|---:|
+| Scalar | Scalar | 47.79 |
+| Scalar | Four lanes | 34.83 |
+| Four lanes | Scalar | 32.17 |
+| Four lanes | Four lanes | 22.69 |
+| Native GESDD | Vendor implementation | 2.40 |
+
+[Full timings and controls](../evidence/svd-linux-x64.json) show a 2.11× speedup over scalar Blood here. Native GESDD was still 9.44× faster. The ratio includes the algorithm difference. Both pure paths used three allocations and recorded zero buffer copies. The correlation reduction order can influence how many rotations Jacobi needs. No single instruction or compiler change explains the entire difference.
+
+**A concrete BLAS question.** Blood [0.0.28](https://github.com/anomalyco/blood/blob/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/blas/blas.blood) and the [31 December snapshot](https://github.com/anomalyco/blood/blob/28be0190c321b4931529a9ff4384b8f5f8667dcd/pkg/blas/blas.blood) expose DOT and NRM2 but lack SROT and DROT. Their interfaces are a natural place to explore safe, allocation-free rotation of two disjoint regions in one buffer. Test short vectors, tails, offsets, invalid overlap and cancellation. Our [local rotation](../lapack/src/svd_core.blood) uses a factored tangent form. A conventional BLAS rotation takes a rounded cosine and sine, so substitution needs numerical tests. We did not benchmark Blood BLAS DOT or NRM2 against the local reductions.
+
+**A useful accuracy test.** The weak column pair from QR also gives SVD a known small singular value. For the 12×12 Hilbert matrix, all f64 implementations had whole-spectrum errors below 1.1×10⁻¹⁵, yet the smallest value was off by 0.91% to 3.83%. A test suite that checks only reconstruction would miss that distinction. [Independent references](../evidence/svd-reference.json), projector comparisons for repeated values and the scaled outer products make these differences visible.
+
 ## What could be reused
 
 1. **TRSM and SYRK contracts.** Both BLAS snapshots already expose NRM2, GEMV and GEMM. We needed [local triangular solves and symmetric updates](../lapack/src/kernels.blood). The [kernel tests](../lapack/src/kernels_tests.blood) cover left and right solves, transpose, ignored diagonals, padding, zero coefficients, unused triangles and scalar tails. They can serve as acceptance criteria for upstream primitives.
@@ -34,4 +54,4 @@ Blood’s service model let the same consumer choose the portable, blocked or na
 
 ## Reproduce
 
-Start with the [platform instructions](Platforms.md). Run `python3 tools/verify.py --ci --bench --browser` and `python3 experiments/blocked/compare.py --ci --rounds 4 --browser`. The [QR guide](QR.md) documents the external NIST data and the rank cutoff. Earlier results remain in their original release files so the history can be checked independently.
+Start with the [platform instructions](Platforms.md). Run `python3 tools/verify.py --ci --bench --browser` and `python3 experiments/blocked/compare.py --ci --rounds 4 --browser`. Run `python3 tools/svd.py --isolate --rounds 5` for the SVD comparison. The [SVD guide](SVD.md) describes the high-precision check. The [QR guide](QR.md) documents the external NIST data and the rank cutoff. Earlier results remain in their original release files so the history can be checked independently.

@@ -1,0 +1,269 @@
+namespace contract
+
+@derive(std.Json)
+pub struct SvdObservation {
+    m: u64, n: u64, pad: u64, single: bool, family: u64,
+    reconstruction: f64, left: f64, right: f64, spectrum: f64, projector: f64,
+}
+
+// H = I - 2 wwᵀ/(wᵀw) is orthogonal. Generate two such bases independently
+// of the SVD, then mix a prescribed spectrum on both sides. No LAPACK calls.
+priv fn basis(n: u64,seed: u64) -> Vec<f64> {
+    let w = Vec.filled<f64>(n,0.0)
+    let mass = 0.0f64
+    for i in 0..n {
+        w[i] = ((i*seed+3)%11).to_f64()-5.5
+        mass += w[i]*w[i]
+    }
+    let a = Vec.filled<f64>(n*n,0.0)
+    for i in 0..n {
+        a[i*n+i] = 1.0
+        for j in 0..n { a[i*n+j] -= 2.0*w[i]*w[j]/mass }
+    }
+    move a
+}
+
+priv fn spectrum(k: u64,family: u64) -> Vec<f64> {
+    let d = Vec.filled<f64>(k,0.0)
+    let next = 1.0f64
+    for j in 0..k {
+        if family==0 {
+            d[j] = next
+            next *= 0.625
+        } else if family==1 {
+            d[j] = if j<2 { 2.0 } else { 1.0/j.to_f64() }
+        } else if family==2 && j<(k+1)/2 {
+            d[j] = 1.0/(1.0+j.to_f64())
+        }
+    }
+    move d
+}
+
+priv fn svd_design(m: u64,n: u64,d: [f64]) -> Vec<f64> {
+    let l = basis(m,7)
+    let r = basis(n,5)
+    let a = Vec.filled<f64>(m*n,0.0)
+    for i in 0..m {
+        for j in 0..n {
+            for z in 0..d.len() { a[i*n+j] += l[i*m+z]*d[z]*r[j*n+z] }
+        }
+    }
+    move a
+}
+
+// Compare projectors, which are invariant under any rotation or sign flip
+// in the two-dimensional leading cluster. Steps let us inspect U and VT.
+priv fn subspace(order: u64,seed: u64,a: [f64],row: u64,col: u64,limit: f64)
+    -> f64 fails { Failure } {
+    let ref = basis(order,seed)
+    let err = 0.0f64
+    for i in 0..order {
+        for j in 0..order {
+            let x = a[i*row]*a[j*row]+a[i*row+col]*a[j*row+col]
+            let y = ref[i*order]*ref[j*order]+ref[i*order+1]*ref[j*order+1]
+            err += (x-y)*(x-y)
+        }
+    }
+    checked_ratio(err,2.0,limit)?
+}
+
+// Evaluate reconstruction and both orthogonality constraints in f64,
+// including the vectors attached to zero or numerically tiny values.
+priv fn svd_errors(m: u64,n: u64,a: [f64],d: [f64],u: [f64],vt: [f64],limit: f64)
+    -> (f64,f64,f64) fails { Failure } {
+    let k = d.len()
+    let err = 0.0f64
+    let mass = 0.0f64
+    for i in 0..m {
+        for j in 0..n {
+            let x = 0.0f64
+            for r in 0..k { x += u[i*k+r]*d[r]*vt[r*n+j] }
+            let y = a[i*n+j]
+            err += (x-y)*(x-y)
+            mass += y*y
+        }
+    }
+    let le = 0.0f64
+    let re = 0.0f64
+    for i in 0..k {
+        if !d[i].is_finite() || d[i]<0.0 || (i>0 && d[i]>d[i-1]) { fail .BadFactor }
+        for j in 0..k {
+            let l = if i==j { -1.0f64 } else { 0.0f64 }
+            let r = l
+            for z in 0..m { l += u[z*k+i]*u[z*k+j] }
+            for z in 0..n { r += vt[i*n+z]*vt[j*n+z] }
+            le += l*l
+            re += r*r
+        }
+    }
+    if mass==0.0 && err!=0.0 { fail .Reconstruction }
+    (checked_ratio(err,if mass==0.0 { 1.0 } else { mass },limit)?,
+        checked_ratio(le,k.to_f64(),limit)?,checked_ratio(re,k.to_f64(),limit)?)
+}
+
+priv fn observe(m: u64,n: u64,pad: u64,single: bool,family: u64,a: [f64],
+    d: [f64],u: [f64],vt: [f64],known: [f64]) -> SvdObservation fails { Failure } {
+    let limit = qr_bound(m,n,single)
+    let (reconstruction,left,right) = svd_errors(m,n,a,d,u,vt,limit)?
+    let err = 0.0f64
+    let mass = 0.0f64
+    for r in 0..d.len() {
+        err += (known[r]-d[r])*(known[r]-d[r])
+        mass += known[r]*known[r]
+    }
+    let spectrum = checked_ratio(err,if mass==0.0 { 1.0 } else { mass },limit)?
+    let projector = 0.0f64
+    if family==1 && d.len()>=2 {
+        let l = subspace(m,7,u,d.len(),1,limit)?
+        let r = subspace(n,5,vt,1,n,limit)?
+        projector = if l>r { l } else { r }
+    }
+    SvdObservation { m,n,pad,single,family,reconstruction,left,right,spectrum,projector }
+}
+
+priv fn ssvd_case(m: u64,n: u64,pad: u64,family: u64)
+    -> SvdObservation needs { lapack.Svd } fails { Failure, lapack.Error } {
+    let k = if m<n { m } else { n }
+    let known = spectrum(k,family)
+    let input = svd_design(m,n,known)
+    let guard = std.f32.from_bits(0x7fc01031)
+    let lda = n+pad
+    let ldu = k+2*pad
+    let ldvt = n+3*pad
+    let a = Vec.filled<f32>((m-1)*lda+n,guard)
+    let d = Vec.filled<f32>(k+1,guard)
+    let u = Vec.filled<f32>((m-1)*ldu+k,guard)
+    let vt = Vec.filled<f32>((k-1)*ldvt+n,guard)
+    for i in 0..m {
+        for j in 0..n {
+            a[i*lda+j] = input[i*n+j].to_f32()
+            input[i*n+j] = a[i*lda+j].to_f64()
+        }
+    }
+    let original = a.clone()
+    lapack.Svd.sgesdd(m,n,a,lda,mut d,mut u,ldu,mut vt,ldvt)?
+    for i in 0..a.len() { if a[i].to_bits()!=original[i].to_bits() { fail .GuardChanged } }
+    if d[k].to_bits()!=guard.to_bits() { fail .GuardChanged }
+    let values: Vec<f64> = []
+    let left: Vec<f64> = []
+    let right: Vec<f64> = []
+    for i in 0..k { values.push(d[i].to_f64()) }
+    for i in 0..u.len() {
+        if i%ldu<k { left.push(u[i].to_f64()) }
+        else if u[i].to_bits()!=guard.to_bits() { fail .GuardChanged }
+    }
+    for i in 0..vt.len() {
+        if i%ldvt<n { right.push(vt[i].to_f64()) }
+        else if vt[i].to_bits()!=guard.to_bits() { fail .GuardChanged }
+    }
+    observe(m,n,pad,true,family,input,values,left,right,known)?
+}
+
+priv fn dsvd_case(m: u64,n: u64,pad: u64,family: u64)
+    -> SvdObservation needs { lapack.Svd } fails { Failure, lapack.Error } {
+    let k = if m<n { m } else { n }
+    let known = spectrum(k,family)
+    let input = svd_design(m,n,known)
+    let guard = std.f64.from_bits(0x7ff8000000001031)
+    let lda = n+pad
+    let ldu = k+2*pad
+    let ldvt = n+3*pad
+    let a = Vec.filled<f64>((m-1)*lda+n,guard)
+    let d = Vec.filled<f64>(k+1,guard)
+    let u = Vec.filled<f64>((m-1)*ldu+k,guard)
+    let vt = Vec.filled<f64>((k-1)*ldvt+n,guard)
+    for i in 0..m {
+        for j in 0..n {
+            a[i*lda+j] = input[i*n+j]
+        }
+    }
+    let original = a.clone()
+    lapack.Svd.dgesdd(m,n,a,lda,mut d,mut u,ldu,mut vt,ldvt)?
+    for i in 0..a.len() { if a[i].to_bits()!=original[i].to_bits() { fail .GuardChanged } }
+    if d[k].to_bits()!=guard.to_bits() { fail .GuardChanged }
+    let values: Vec<f64> = []
+    let left: Vec<f64> = []
+    let right: Vec<f64> = []
+    for i in 0..k { values.push(d[i]) }
+    for i in 0..u.len() {
+        if i%ldu<k { left.push(u[i]) }
+        else if u[i].to_bits()!=guard.to_bits() { fail .GuardChanged }
+    }
+    for i in 0..vt.len() {
+        if i%ldvt<n { right.push(vt[i]) }
+        else if vt[i].to_bits()!=guard.to_bits() { fail .GuardChanged }
+    }
+    observe(m,n,pad,false,family,input,values,left,right,known)?
+}
+
+priv fn spectral_cases() -> Vec<SvdObservation> needs { lapack.Svd } fails { Failure, lapack.Error } {
+    let rows: Vec<SvdObservation> = []
+    let heights = [1u64,1,9,2,5,3,4,7,8,9,15,16,17,31,13,33,32,64,65,33]
+    let widths = [1u64,7,1,2,3,5,4,7,9,8,15,16,17,13,31,32,33,64,33,65]
+    for i in 0..heights.len() {
+        for family in 0..4u64 {
+            for pad in [0u64,3] {
+                rows.push(ssvd_case(heights[i],widths[i],pad,family)?)
+                rows.push(dsvd_case(heights[i],widths[i],pad,family)?)
+            }
+        }
+    }
+    move rows
+}
+
+@derive(std.Json, Copy)
+pub struct SvdRange {
+    n: u64, seed: u64, power: i32,
+    reconstruction: f64, left: f64, right: f64, spectrum: f64,
+}
+
+@derive(std.Json)
+pub struct SvdGrids { cases: Vec<SvdObservation>, scales: Vec<SvdRange> }
+
+// In exact arithmetic the only nonzero singular value of xyᵀ is
+// ||x|| ||y||. Multiplying individual entries by a decimal scale can
+// perturb the rank. Test the spectrum normwise, with no rank decision.
+priv fn scaled_case(n: u64,seed: u64,power: i32,scale: f64)
+    -> SvdRange needs { lapack.Svd } fails { Failure, lapack.Error } {
+    let a = Vec.filled<f64>(n*n,0.0)
+    let d = Vec.filled<f64>(n,0.0)
+    let u = Vec.filled<f64>(n*n,0.0)
+    let vt = Vec.filled<f64>(n*n,0.0)
+    let xx = 0.0f64
+    let yy = 0.0f64
+    for i in 0..n {
+        let x = ((i*3+seed)%11+1).to_f64()
+        let y = ((i*5+2*seed)%13+1).to_f64()
+        xx += x*x
+        yy += y*y
+        for j in 0..n { a[i*n+j] = x*((j*5+2*seed)%13+1).to_f64()*scale }
+    }
+    let original = a.clone()
+    lapack.Svd.dgesdd(n,n,a,n,mut d,mut u,n,mut vt,n)?
+    // Remove the scale before squaring anything in the checker.
+    for j in 0..a.len() {
+        if a[j].to_bits()!=original[j].to_bits() { fail .GuardChanged }
+        a[j] /= scale
+    }
+    for j in 0..n { d[j] /= scale }
+    let limit = qr_bound(n,n,false)
+    let (reconstruction,left,right) = svd_errors(n,n,a,d,u,vt,limit)?
+    let delta = d[0]-(xx*yy).sqrt()
+    let err = delta*delta
+    for j in 1..n { err += d[j]*d[j] }
+    let spectrum = checked_ratio(err,xx*yy,limit)?
+    SvdRange { n,seed,power,reconstruction,left,right,spectrum }
+}
+
+pub fn svd_grid() -> SvdGrids needs { lapack.Svd } fails { Failure, lapack.Error } {
+    let cases = spectral_cases()?
+    let scales: Vec<SvdRange> = []
+    let powers = [-300i32,-200,-80,0,80,140,200,280,300]
+    let factors = [1e-300f64,1e-200,1e-80,1.0,1e80,1e140,1e200,1e280,1e300]
+    for n in [2u64,3,5,8,16] {
+        for i in 0..powers.len() {
+            for seed in 0..25u64 { scales.push(scaled_case(n,seed,powers[i],factors[i])?) }
+        }
+    }
+    SvdGrids { cases: move cases, scales: move scales }
+}

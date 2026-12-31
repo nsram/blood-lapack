@@ -1,0 +1,38 @@
+/// Thin real SVD. The names follow the native driver. Algorithms vary by provider.
+namespace lapack
+
+/// A = U diag(values) VT, k = min(m,n). Preserve A. Write k nonnegative
+/// values in descending order, m by k U and k by n VT, all row-major.
+/// Bases inside repeated singular subspaces and individual signs may vary.
+pub service Svd {
+    fn sgesdd(m: u64, n: u64, a: [f32], lda: u64, mut values: [f32],
+        mut u: [f32], ldu: u64, mut vt: [f32], ldvt: u64) fails { Error }
+    fn dgesdd(m: u64, n: u64, a: [f64], lda: u64, mut values: [f64],
+        mut u: [f64], ldu: u64, mut vt: [f64], ldvt: u64) fails { Error }
+}
+
+/// Cyclic one-sided Jacobi. Both precisions accumulate in f64.
+pub layer SvdRef: Svd {
+    fn sgesdd(m: u64, n: u64, a: [f32], lda: u64, mut values: [f32],
+        mut u: [f32], ldu: u64, mut vt: [f32], ldvt: u64) fails { Error } {
+        svd.sfactor(m,n,a,lda,mut values,mut u,ldu,mut vt,ldvt,false)?
+    }
+
+    fn dgesdd(m: u64, n: u64, a: [f64], lda: u64, mut values: [f64],
+        mut u: [f64], ldu: u64, mut vt: [f64], ldvt: u64) fails { Error } {
+        svd.dfactor(m,n,a,lda,mut values,mut u,ldu,mut vt,ldvt,false)?
+    }
+}
+
+/// Opt-in four-lane dot products and plane rotations with scalar tails.
+pub layer SvdSimd: Svd {
+    fn sgesdd(m: u64, n: u64, a: [f32], lda: u64, mut values: [f32],
+        mut u: [f32], ldu: u64, mut vt: [f32], ldvt: u64) fails { Error } {
+        svd.sfactor(m,n,a,lda,mut values,mut u,ldu,mut vt,ldvt,true)?
+    }
+
+    fn dgesdd(m: u64, n: u64, a: [f64], lda: u64, mut values: [f64],
+        mut u: [f64], ldu: u64, mut vt: [f64], ldvt: u64) fails { Error } {
+        svd.dfactor(m,n,a,lda,mut values,mut u,ldu,mut vt,ldvt,true)?
+    }
+}

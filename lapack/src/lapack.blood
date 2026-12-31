@@ -29,6 +29,8 @@ pub enum Error {
     NonFiniteRhs { row: u64, col: u64 },
     /// Non-finite arithmetic during factorization or solution.
     ArithmeticFailure,
+    /// The SVD iteration failed to converge. No output was committed.
+    NoConvergence,
     /// Unexpected provider status, such as a rejected native argument.
     Backend { info: i32 },
 }

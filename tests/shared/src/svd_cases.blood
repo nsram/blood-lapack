@@ -1,0 +1,103 @@
+namespace contract
+
+pub fn svd_known() needs { lapack.Svd } fails { Failure, lapack.Error } {
+    // Columns (3,4,0) and (4,-3,0) have a repeated value 5.
+    let a = [3.0f64,4.0,-71.0,4.0,-3.0,-71.0,0.0,0.0]
+    let s = [0.0f64,0.0,-5.0]
+    let u = Vec.filled<f64>(8,-8.0)
+    let vt = Vec.filled<f64>(6,-6.0)
+    lapack.Svd.dgesdd(3,2,a,3,mut s,mut u,3,mut vt,4)?
+    for j in 0..2 { close_qr(s[j],5.0,2e-14)? }
+    for i in 0..3 {
+        for j in 0..2 {
+            close_qr(u[i*3]*s[0]*vt[j]+u[i*3+1]*s[1]*vt[4+j],a[i*3+j],3e-14)?
+        }
+    }
+    if s[2]!=-5.0 || u[2]!=-8.0 || u[5]!=-8.0 || vt[2]!=-6.0 || vt[3]!=-6.0 {
+        fail .GuardChanged
+    }
+    // Wide, dependent rows. Keep both right singular vectors orthonormal.
+    let b = [1.0f32,2.0,0.0,0.0,0.0,1.0,2.0,0.0,0.0,0.0]
+    let d = [0.0f32,0.0]
+    let x = Vec.filled<f32>(4,0.0f32)
+    let y = Vec.filled<f32>(10,0.0f32)
+    lapack.Svd.sgesdd(2,5,b,5,mut d,mut x,2,mut y,5)?
+    close_qr(d[0].to_f64(),10.0f64.sqrt(),1e-6)?
+    close_qr(d[1].to_f64(),0.0,1e-6)?
+    for i in 0..2 {
+        for j in 0..2 {
+            let dot = 0.0f64
+            for t in 0..5 { dot += y[i*5+t].to_f64()*y[j*5+t].to_f64() }
+            close_qr(dot,if i==j { 1.0 } else { 0.0 },1e-6)?
+        }
+    }
+}
+
+pub fn svd_small() needs { lapack.Svd } fails { Failure, lapack.Error } {
+    // Same weak direction as the QR regression. Both Gram matrices round
+    // to a matrix of threes in their input precision. sigma_min ≈ delta.
+    let delta = 1.0f64/268435456.0
+    let a = [1.0f64,1.0-delta,1.0,1.0,1.0,1.0+delta]
+    let s = [0.0f64,0.0]
+    let u = Vec.filled<f64>(6,0.0)
+    let vt = Vec.filled<f64>(4,0.0)
+    lapack.Svd.dgesdd(3,2,a,2,mut s,mut u,2,mut vt,2)?
+    close_qr(s[0],6.0f64.sqrt(),2e-14)?
+    close_qr(s[1]/delta,1.0,1e-6)?
+    let step = 1.0f32/8192.0f32
+    let b = [1.0f32,1.0,1.0,1.0-step,1.0,1.0+step]
+    let d = [0.0f32,0.0]
+    let x = Vec.filled<f32>(4,0.0f32)
+    let y = Vec.filled<f32>(6,0.0f32)
+    lapack.Svd.sgesdd(2,3,b,3,mut d,mut x,2,mut y,3)?
+    close_qr(d[1].to_f64()/step.to_f64(),1.0,0.005)?
+}
+
+pub fn svd_edge() needs { lapack.Svd } fails { Failure, lapack.Error } {
+    let a = [0.0f64,0.0,0.0,0.0]
+    let d = [-5.0f64,-5.0]
+    let u = Vec.filled<f64>(4,-7.0)
+    let vt = Vec.filled<f64>(4,-8.0)
+    lapack.Svd.dgesdd(0,std.u64.MAX,a,0,mut d,mut u,0,mut vt,0)?
+    lapack.Svd.dgesdd(std.u64.MAX,0,a,0,mut d,mut u,0,mut vt,0)?
+    if d[0]!=-5.0 || u[0]!=-7.0 || vt[0]!=-8.0 { fail .GuardChanged }
+    lapack.Svd.dgesdd(2,2,a,2,mut d,mut u,2,mut vt,2)?
+    if d[0]!=0.0 || d[1]!=0.0 { fail .BadFactor }
+    close_qr((u[0]*u[3]-u[1]*u[2]).abs(),1.0,1e-14)?
+    close_qr((vt[0]*vt[3]-vt[1]*vt[2]).abs(),1.0,1e-14)?
+    for scale in [1e200f64,1e-200] {
+        a[0] = 3.0*scale
+        a[1] = 4.0*scale
+        lapack.Svd.dgesdd(2,2,a,2,mut d,mut u,2,mut vt,2)?
+        close_qr(d[0]/scale,5.0,2e-14)?
+        close_qr(d[1]/scale,0.0,2e-14)?
+    }
+    a[0] = std.f64.MAX
+    a[1] = std.f64.MAX
+    let before = d[0]
+    expect(try lapack.Svd.dgesdd(1,2,a,2,mut d,mut u,1,mut vt,2),lapack.Error.ArithmeticFailure)?
+    if d[0]!=before { fail .PartialValidation }
+}
+
+pub fn svd_reject() needs { lapack.Svd } fails { Failure } {
+    let a = [1.0f64,0.0,0.0,1.0]
+    let d = [-1.0f64,-1.0]
+    let tiny = [-1.0f64]
+    let u = Vec.filled<f64>(4,-2.0)
+    let v = Vec.filled<f64>(4,-3.0)
+    expect(try lapack.Svd.dgesdd(2,2,a,1,mut d,mut u,2,mut v,2),
+        lapack.Error.InvalidLeadingDim { expected: 2, actual: 1 })?
+    expect(try lapack.Svd.dgesdd(2,2,a,2,mut tiny,mut u,2,mut v,2),
+        lapack.Error.BufferTooSmall { expected: 2, actual: 1 })?
+    expect(try lapack.Svd.dgesdd(2,2,a,2,mut d,mut u,3,mut v,2),
+        lapack.Error.BufferTooSmall { expected: 5, actual: 4 })?
+    expect(try lapack.Svd.dgesdd(2,2,a,2,mut d,mut u,2,mut v,1),
+        lapack.Error.InvalidLeadingDim { expected: 2, actual: 1 })?
+    expect(try lapack.Svd.dgesdd(std.u64.MAX,2,a,2,mut d,mut u,2,mut v,2),
+        lapack.Error.DimensionOverflow)?
+    a[3] = std.f64.from_bits(0x7ff8000000000051)
+    expect(try lapack.Svd.dgesdd(2,2,a,2,mut d,mut u,2,mut v,2),
+        lapack.Error.NonFinite { row: 1, col: 1 })?
+    if d[0]!=-1.0 || d[1]!=-1.0 || tiny[0]!=-1.0 { fail .PartialValidation }
+    for i in 0..4 { if u[i]!=-2.0 || v[i]!=-3.0 { fail .PartialValidation } }
+}

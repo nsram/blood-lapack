@@ -6,7 +6,7 @@ priv fn qr_status(info: i32) fails { lapack.Error } {
 
 // Validate the floating workspace query before narrowing to LP64. For large
 // f32 lengths leave room for rounding down by half a unit in the last place.
-priv fn qr_work(size: f64,minimum: u64) -> u64 fails { lapack.Error } {
+priv fn workspace_len(size: f64,minimum: u64) -> u64 fails { lapack.Error } {
     if !size.is_finite() || size<1.0 || size>2147483519.0 { fail lapack.Error.DimensionOverflow }
     let queried = size.to_u64()
     let safe = if queried>=16777216 { queried+128 } else { queried }
@@ -46,7 +46,7 @@ pub layer QrLive: lapack.Qr needs { Sys } {
         if large { lapack.qr.sreduce_scale(n,m,mut col,m)? }
         let query = [0.0f32]
         qr_status(Sys.sgeqrf(m.to_i32(),n.to_i32(),mut col,mut tau,mut query,-1))?
-        let size = qr_work(query[0].to_f64(),n)?
+        let size = workspace_len(query[0].to_f64(),n)?
         let work = Vec.filled<f32>(size,0.0f32)
         qr_status(Sys.sgeqrf(m.to_i32(),n.to_i32(),mut col,mut tau,mut work,size.to_i32()))?
         for j in 0..lapack.qr.count(m,n) {
@@ -68,7 +68,7 @@ pub layer QrLive: lapack.Qr needs { Sys } {
         if large { lapack.qr.sreduce_scale(n,m,mut col,m)? }
         let query = [0.0f32]
         qr_status(Sys.sgeqp3(m.to_i32(),n.to_i32(),mut col,mut permutation,mut tau,mut query,-1))?
-        let size = qr_work(query[0].to_f64(),3*n+1)?
+        let size = workspace_len(query[0].to_f64(),3*n+1)?
         let work = Vec.filled<f32>(size,0.0f32)
         qr_status(Sys.sgeqp3(m.to_i32(),n.to_i32(),mut col,mut permutation,mut tau,mut work,size.to_i32()))?
         for j in 0..lapack.qr.count(m,n) {
@@ -100,7 +100,7 @@ pub layer QrLive: lapack.Qr needs { Sys } {
         let col = stails(m,n,k,a,lda,tau)
         let query = [0.0f32]
         qr_status(Sys.sorgqr(m.to_i32(),n.to_i32(),k.to_i32(),mut col,tau,mut query,-1))?
-        let size = qr_work(query[0].to_f64(),n)?
+        let size = workspace_len(query[0].to_f64(),n)?
         let work = Vec.filled<f32>(size,0.0f32)
         qr_status(Sys.sorgqr(m.to_i32(),n.to_i32(),k.to_i32(),mut col,tau,mut work,size.to_i32()))?
         lapack.qr.sfinite(n,m,col,m)?
@@ -120,7 +120,7 @@ pub layer QrLive: lapack.Qr needs { Sys } {
         if large { lapack.qr.sreduce_scale(n,m,mut col,m)? }
         let query = [0.0f32]
         qr_status(Sys.sormqr(right,trans,m.to_i32(),n.to_i32(),k.to_i32(),vectors,tau,mut col,mut query,-1))?
-        let size = qr_work(query[0].to_f64(),width)?
+        let size = workspace_len(query[0].to_f64(),width)?
         let work = Vec.filled<f32>(size,0.0f32)
         qr_status(Sys.sormqr(right,trans,m.to_i32(),n.to_i32(),k.to_i32(),vectors,tau,mut col,mut work,size.to_i32()))?
         lapack.qr.sfinite(n,m,col,m)?
@@ -135,7 +135,7 @@ pub layer QrLive: lapack.Qr needs { Sys } {
         if large { lapack.qr.dreduce_scale(n,m,mut col,m)? }
         let query = [0.0f64]
         qr_status(Sys.dgeqrf(m.to_i32(),n.to_i32(),mut col,mut tau,mut query,-1))?
-        let size = qr_work(query[0],n)?
+        let size = workspace_len(query[0],n)?
         let work = Vec.filled<f64>(size,0.0)
         qr_status(Sys.dgeqrf(m.to_i32(),n.to_i32(),mut col,mut tau,mut work,size.to_i32()))?
         for j in 0..lapack.qr.count(m,n) {
@@ -157,7 +157,7 @@ pub layer QrLive: lapack.Qr needs { Sys } {
         if large { lapack.qr.dreduce_scale(n,m,mut col,m)? }
         let query = [0.0f64]
         qr_status(Sys.dgeqp3(m.to_i32(),n.to_i32(),mut col,mut permutation,mut tau,mut query,-1))?
-        let size = qr_work(query[0],3*n+1)?
+        let size = workspace_len(query[0],3*n+1)?
         let work = Vec.filled<f64>(size,0.0)
         qr_status(Sys.dgeqp3(m.to_i32(),n.to_i32(),mut col,mut permutation,mut tau,mut work,size.to_i32()))?
         for j in 0..lapack.qr.count(m,n) {
@@ -189,7 +189,7 @@ pub layer QrLive: lapack.Qr needs { Sys } {
         let col = dtails(m,n,k,a,lda,tau)
         let query = [0.0f64]
         qr_status(Sys.dorgqr(m.to_i32(),n.to_i32(),k.to_i32(),mut col,tau,mut query,-1))?
-        let size = qr_work(query[0],n)?
+        let size = workspace_len(query[0],n)?
         let work = Vec.filled<f64>(size,0.0)
         qr_status(Sys.dorgqr(m.to_i32(),n.to_i32(),k.to_i32(),mut col,tau,mut work,size.to_i32()))?
         lapack.qr.dfinite(n,m,col,m)?
@@ -209,7 +209,7 @@ pub layer QrLive: lapack.Qr needs { Sys } {
         if large { lapack.qr.dreduce_scale(n,m,mut col,m)? }
         let query = [0.0f64]
         qr_status(Sys.dormqr(right,trans,m.to_i32(),n.to_i32(),k.to_i32(),vectors,tau,mut col,mut query,-1))?
-        let size = qr_work(query[0],width)?
+        let size = workspace_len(query[0],width)?
         let work = Vec.filled<f64>(size,0.0)
         qr_status(Sys.dormqr(right,trans,m.to_i32(),n.to_i32(),k.to_i32(),vectors,tau,mut col,mut work,size.to_i32()))?
         lapack.qr.dfinite(n,m,col,m)?

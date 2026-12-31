@@ -1,0 +1,77 @@
+namespace lapack.native
+
+priv fn svd_status(info: i32) fails { lapack.Error } {
+    if info>0 { fail lapack.Error.NoConvergence }
+    if info<0 { fail lapack.Error.Backend { info } }
+}
+
+// JOBZ='S' requires 4*k*k + 7*k real and 8*k integer entries.
+// 23169 is the largest k whose real workspace still fits LP64.
+priv fn svd_minimum(k: u64) -> u64 fails { lapack.Error } {
+    if k>23169 { fail lapack.Error.DimensionOverflow }
+    4*k*k+7*k
+}
+
+/// Column-major JOBZ='S'. Commit the thin factors only after validating
+/// INFO, the singular spectrum and both sets of vectors.
+pub layer SvdLive: lapack.Svd needs { Sys } {
+    fn sgesdd(m: u64, n: u64, a: [f32], lda: u64, mut values: [f32],
+        mut u: [f32], ldu: u64, mut vt: [f32], ldvt: u64) fails { lapack.Error } {
+        if m==0 || n==0 { return }
+        lapack.svd.scheck(m,n,a,lda,values.len(),ldu,u.len(),ldvt,vt.len())?
+        let k = lapack.qr.count(m,n)
+        let minimum = svd_minimum(k)?
+        let col = spack(m,n,a,lda)
+        let d = Vec.filled<f32>(k,0.0f32)
+        let left = Vec.filled<f32>(m*k,0.0f32)
+        let right = Vec.filled<f32>(k*n,0.0f32)
+        let iw = Vec.filled<i32>(8*k,0)
+        let query = [0.0f32]
+        svd_status(Sys.sgesdd(m.to_i32(),n.to_i32(),mut col,mut d,mut left,mut right,
+            mut query,-1,mut iw))?
+        let size = workspace_len(query[0].to_f64(),minimum)?
+        let work = Vec.filled<f32>(size,0.0f32)
+        svd_status(Sys.sgesdd(m.to_i32(),n.to_i32(),mut col,mut d,mut left,mut right,
+            mut work,size.to_i32(),mut iw))?
+        for j in 0..k {
+            if !d[j].is_finite() || d[j]<0.0 || (j>0 && d[j]>d[j-1]) {
+                fail lapack.Error.ArithmeticFailure
+            }
+        }
+        lapack.qr.sfinite(k,m,left,m)?
+        lapack.qr.sfinite(n,k,right,k)?
+        for j in 0..k { values[j] = d[j] }
+        sunpack(m,k,left,mut u,ldu)
+        sunpack(k,n,right,mut vt,ldvt)
+    }
+
+    fn dgesdd(m: u64, n: u64, a: [f64], lda: u64, mut values: [f64],
+        mut u: [f64], ldu: u64, mut vt: [f64], ldvt: u64) fails { lapack.Error } {
+        if m==0 || n==0 { return }
+        lapack.svd.dcheck(m,n,a,lda,values.len(),ldu,u.len(),ldvt,vt.len())?
+        let k = lapack.qr.count(m,n)
+        let minimum = svd_minimum(k)?
+        let col = dpack(m,n,a,lda)
+        let d = Vec.filled<f64>(k,0.0)
+        let left = Vec.filled<f64>(m*k,0.0)
+        let right = Vec.filled<f64>(k*n,0.0)
+        let iw = Vec.filled<i32>(8*k,0)
+        let query = [0.0f64]
+        svd_status(Sys.dgesdd(m.to_i32(),n.to_i32(),mut col,mut d,mut left,mut right,
+            mut query,-1,mut iw))?
+        let size = workspace_len(query[0],minimum)?
+        let work = Vec.filled<f64>(size,0.0)
+        svd_status(Sys.dgesdd(m.to_i32(),n.to_i32(),mut col,mut d,mut left,mut right,
+            mut work,size.to_i32(),mut iw))?
+        for j in 0..k {
+            if !d[j].is_finite() || d[j]<0.0 || (j>0 && d[j]>d[j-1]) {
+                fail lapack.Error.ArithmeticFailure
+            }
+        }
+        lapack.qr.dfinite(k,m,left,m)?
+        lapack.qr.dfinite(n,k,right,k)?
+        for j in 0..k { values[j] = d[j] }
+        dunpack(m,k,left,mut u,ldu)
+        dunpack(k,n,right,mut vt,ldvt)
+    }
+}

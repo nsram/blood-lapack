@@ -1,14 +1,15 @@
 # blood-lapack
 
-**Cholesky, LU, QR and least squares for Blood 0.0.28** · Package version 0.4.0
+**Cholesky, LU, QR, least squares and thin SVD for Blood 0.0.28** · Package version 0.5.0
 
-Factor a real matrix in place or solve a system with one or more right-hand sides. Both precisions use row-major slices with optional row padding. Choose a pure Blood provider or the host's numerical library at the application boundary, following [Blood's BLAS design](https://github.com/anomalyco/blood/tree/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/blas).
+Factor a real matrix, compute its singular values and vectors, or solve a system with one or more right-hand sides. Both precisions use row-major slices with optional row padding. Choose a pure Blood provider or the host's numerical library at the application boundary, following [Blood's BLAS design](https://github.com/anomalyco/blood/tree/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/blas).
 
 | Problem | Service | Factor | Solve from a factor | Factor and solve |
 |---|---|---|---|---|
 | Symmetric positive definite | `lapack.Lapack` | `spotrf`, `dpotrf` | `spotrs`, `dpotrs` | Call POTRF then POTRS |
 | [General real matrix](docs/LU.md) | `lapack.Lu` | `sgetrf`, `dgetrf` | `sgetrs`, `dgetrs` | `sgesv`, `dgesv` |
 | [Rectangular or rank-deficient](docs/QR.md) | `lapack.Qr` | GEQRF or pivoted GEQP3 | ORGQR forms Q, ORMQR applies it | `sleast_squares`, `dleast_squares` |
+| [Thin singular value decomposition](docs/SVD.md) | `lapack.Svd` | `sgesdd`, `dgesdd` | Returns U, singular values and Vᵀ | — |
 
 GETRF accepts square, tall and wide matrices. LU solves require a square system. GETRS supports both A and Aᵀ. The `s` prefix selects f32 and `d` selects f64.
 
@@ -26,11 +27,12 @@ Each job installs the checksum-pinned Blood 0.0.28 release, checks architecture 
 
 Each job checks the following.
 
-- Type and ownership checks, lint, 23 portable VM tests, 60 native release tests and two examples. Linux also repeats the native suite with both heap guard modes.
+- Type and ownership checks, lint, 31 portable VM tests, 75 native release tests and two examples. Linux also repeats the native suite with both heap guard modes.
 - 744 Cholesky factorizations per provider across 31 orders, three seeds, two strides, both triangles and both precisions. CI checks the complete case grid and compares each relative Frobenius residual against `50 × n × machine epsilon`.
 - 336 Cholesky solve checks per provider across 14 sizes, both precisions and triangles, two strides and 1, 3 or 8 right-hand sides. Check the known solution, reconstruct B and verify read-only factors and untouched padding.
 - 648 LU records per provider. They cover 108 GETRF reconstructions, 180 GETRS solves for A, 180 for Aᵀ and 180 GESV calls. The grid checks pivot ranges, solution errors and residuals, including on padded buffers.
 - 328 QR checks and 224 least-squares cases per provider. The grids check column permutations, reconstruction, orthogonality, applying Q on either side, numerical rank, residual stationarity and minimum-norm solutions.
+- 320 known-spectrum SVD cases and 1,125 scaled f64 cases for each of scalar Blood, SIMD Blood and native GESDD. Compare reconstruction, orthogonality, spectra and repeated-value subspaces. Measure both precisions at 16×16, 64×64, 128×128, 128×32 and 32×128.
 - Both precisions at orders 64, 256 and 512 for lower POTRF, GETRF, GETRS for A and Aᵀ, GESV and GEQRF. Pivoted GEQP3 uses 64, 128 and 256. Each provider, size and precision runs in a fresh process with three warmups and 11 samples. One numerical library thread is requested. Performance is reported without a fixed speed threshold.
 
 ### Reading the results
@@ -46,15 +48,18 @@ Open the workflow summary for pass counts, worst and median reconstruction error
 | `lu.csv` | 1,296 LU observations with routine, dimensions, RHS count, padding, pivoted reconstruction or solve residual, solution error and tolerance |
 | `qr.csv` | 656 QR records with shape, pivoting, dependence, precision, stride and four errors |
 | `fits.csv` | 448 fits with rank, solution error and stationarity |
+| `svd.csv` | 960 thin SVD checks for geometric, repeated, rank-deficient and zero spectra |
+| `svd-range.csv` | 3,375 f64 checks with scale factors from 10⁻³⁰⁰ to 10³⁰⁰ |
+| `svd-timings.csv`, `svd-samples.csv` | 30 SVD configurations and 330 timed calls, including allocation and memory statistics |
 | `timings.csv` | 84 benchmark configurations with mean, median, standard deviation, quartiles, range, approximate GFLOP/s, speedup, numerical error, peak RSS, Blood allocation counts, bytes and copies |
-| `samples.csv` | All 924 timed calls in nanoseconds |
+| `samples.csv` | 924 timed calls for Cholesky, LU and QR in nanoseconds |
 | `commands.log` | Command output, exit status and elapsed time for verification steps |
 
-Speedup is the ratio of pure Blood to native median time on the same runner. Peak RSS includes the process, matrix setup and loaded libraries up to the final measured call. The counters cover Blood allocations only. Compare the raw samples before attributing a difference to the implementation. Hosted runners can vary across runs. An unavailable memory reading appears as `n/a`.
+The SVD ratios divide the two named median times on the same runner. Other speedups divide pure Blood time by native time. Peak RSS includes the process, matrix setup and loaded libraries up to the final measured call. The counters cover Blood allocations only. Compare the raw samples before attributing a difference to the implementation. Hosted runners can vary across runs. An unavailable memory reading appears as `n/a`.
 
 ### Validation status
 
-Version 0.4.0 was tested on Linux x86-64 with OpenBLAS and reference LAPACK. The pure QR builds also ran in Chromium via WebAssembly. Native Windows x64 and Apple Silicon execution is pending for this version. See [QR tests, NIST results and timings](docs/QR.md), [Blood integration notes](docs/Blood.md), [LU tests and measurements](docs/LU.md), [0.2.0 Cholesky measurements](experiments/blocked/README.md) and [0.1.0 validation notes](docs/Validation.md).
+Version 0.5.0 was tested on Linux x86-64 with OpenBLAS and reference LAPACK. Both pure SVD builds also ran in Chromium via WebAssembly. Native Windows x64 and Apple Silicon execution is pending for this version. See [SVD accuracy, independent references and performance](docs/SVD.md), [QR tests, NIST results and timings](docs/QR.md), [Blood integration notes](docs/Blood.md), [LU tests and measurements](docs/LU.md), [0.2.0 Cholesky measurements](experiments/blocked/README.md) and [0.1.0 validation notes](docs/Validation.md).
 
 [Platform setup](docs/Platforms.md) · [Reference implementation](lapack/src/ref.blood) · [Native bridge](lapack/native/bridge.c)
 
@@ -71,9 +76,11 @@ blood run checks_portable.sweep.main --release
 blood run checks_portable.solve.main --release
 blood run checks_portable.lu.main --release
 blood run checks_portable.qr.main --release
+blood run checks_portable.svd.main --release
+blood run checks_portable.svd_simd.main --release
 ```
 
-The example prints `L = [[2.0, 0], [1.0, 3.0]]`. The sweep prints JSON for 744 factorization checks. The solve program prints 336 Cholesky observations. The LU program prints 648 observations. The QR program emits 328 factorization and 224 fit records. On a machine with the [native dependencies](docs/Platforms.md) installed, run both providers together.
+The example prints `L = [[2.0, 0], [1.0, 3.0]]`. The sweep prints JSON for 744 factorization checks. The solve program prints 336 Cholesky observations. The LU program prints 648 observations. The QR program emits 328 factorization and 224 fit records. Each SVD program emits 1,445 records. On a machine with the [native dependencies](docs/Platforms.md) installed, run both providers together.
 
 ```bash
 blood run examples_accelerated.main --release
@@ -82,6 +89,7 @@ blood run checks_accelerated.sweep.main --release
 blood run checks_accelerated.solve.main --release
 blood run checks_accelerated.lu.main --release
 blood run checks_accelerated.qr.main --release
+blood run checks_accelerated.svd.main --release
 ```
 
 The optional runner builds the examples, checks test counts, verifies the sweeps and writes a JSON report to standard output. It uses Python 3 for orchestration. All matrix generation, factorization, reconstruction and timing loops run in Blood or the selected native LAPACK provider.
@@ -91,7 +99,22 @@ python3 tools/verify.py --portable-only
 python3 tools/verify.py --guards --bench
 ```
 
-Add `--browser` for the portable WebAssembly checks. Add `--gnu-time /usr/bin/time` with `--bench` on Linux to collect a second peak RSS measurement from GNU time. To reproduce the Actions checks on a suitably configured host, run `python3 tools/verify.py --ci`. It writes to `ci-results/`. Test executables live in a temporary directory.
+Add `--browser` for the portable WebAssembly checks. Add `--gnu-time /usr/bin/time` with `--bench` on Linux to collect a second peak RSS measurement from GNU time for Cholesky, LU and QR. To reproduce the Actions checks on a suitably configured host, run `python3 tools/verify.py --ci`. It writes to `ci-results/`. Test executables live in a temporary directory.
+
+## Compute a thin SVD
+
+```blood
+let a = [3.0f64,0.0,4.0,0.0,0.0,2.0]
+let values = [0.0f64,0.0]
+let u = Vec.filled<f64>(6,0.0)
+let vt = Vec.filled<f64>(4,0.0)
+provide { lapack.SvdRef } {
+    lapack.Svd.dgesdd(3,2,a,2,mut values,mut u,2,mut vt,2)?
+}
+// values ≈ [5, 2]. A stays unchanged. U is 3×2 and VT is 2×2.
+```
+
+Select `lapack.SvdSimd` for explicit four-lane operations or `lapack.native.Sys, lapack.native.SvdLive` for the system library. The [SVD guide](docs/SVD.md) explains how to interpret small singular values.
 
 ## Fit a line with QR
 
@@ -141,7 +164,7 @@ For the accelerated version change the provider to `provide { lapack.native.Sys,
 
 The factor is read-only. A nonpositive diagonal yields `InvalidFactor` with a one-based index. `NonFiniteRhs` uses zero-based coordinates. Layout and input checks precede writes. A numerical failure can leave B partially updated. The pure implementation uses two triangular solves. Native LAPACK receives a transposed view of the factor and a packed column-major RHS when necessary. A contiguous single RHS needs no packing.
 
-**Upgrading.** From 0.3.0, existing provider interfaces stay unchanged. Exhaustive error matches need `InvalidQrShape`, `NonFiniteTau` and `InvalidTolerance`. From 0.2.0, existing Cholesky providers keep their interface. Exhaustive matches on `lapack.Error` need `Singular` and `InvalidPivot`. From 0.1.0, custom Cholesky providers also need both POTRS methods and matches need `InvalidFactor` and `NonFiniteRhs`.
+**Upgrading.** From 0.4.0, the SVD service is independent of existing providers. Exhaustive matches on `lapack.Error` need `NoConvergence`. From 0.3.0, existing provider interfaces stay unchanged. Exhaustive error matches need `InvalidQrShape`, `NonFiniteTau` and `InvalidTolerance`. From 0.2.0, existing Cholesky providers keep their interface. Exhaustive matches on `lapack.Error` need `Singular` and `InvalidPivot`. From 0.1.0, custom Cholesky providers also need both POTRS methods and matches need `InvalidFactor` and `NonFiniteRhs`.
 
 ## Cholesky storage and errors
 
@@ -163,6 +186,6 @@ The factor is read-only. A nonpositive diagonal yields `InvalidFactor` with a on
 | `tools` | Optional test orchestration and in-browser execution |
 | `experiments/blocked` | Opt-in blocked Cholesky, LU and QR, benchmark script and Linux measurements |
 
-This release covers real Cholesky, partial-pivoting LU, QR and least squares. SVD, condition estimates, a GELSY-compatible rank policy and iterative refinement remain outside its scope. For least squares, forming normal equations and then applying Cholesky can square the condition number.
+This release covers real Cholesky, partial-pivoting LU, QR, least squares and thin SVD. Full singular-vector bases, eigenproblems, condition estimates, a GELSY-compatible rank policy and iterative refinement remain outside its scope. For least squares, forming normal equations and then applying Cholesky can square the condition number.
 
 This source archive includes no vendor binaries, SDK headers or upstream datasets. No distribution license has been selected for the new code.

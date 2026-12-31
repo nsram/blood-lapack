@@ -1,0 +1,285 @@
+/// One-sided Jacobi on h by k, h >= k. Each column occupies a contiguous
+/// row of scratch. The second matrix accumulates the same plane rotations.
+namespace lapack.svd
+
+priv fn dot(a: [f64],x: u64,y: u64,n: u64,vector: bool) -> f64 {
+    let j = 0u64
+    let sum = 0.0f64
+    if vector {
+        let lanes = std.simd.f64x4.splat(0.0f64)
+        while j+4<=n {
+            let l = std.simd.f64x4.load_slice(a,x+j)
+            let r = std.simd.f64x4.load_slice(a,y+j)
+            lanes = lanes + l*r
+            j += 4
+        }
+        let v = std.simd.f64x4.to_array(lanes)
+        sum = (v[0]+v[1])+(v[2]+v[3])
+    }
+    for i in j..n { sum += a[x+i]*a[y+i] }
+    sum
+}
+
+// Squaring finite inputs can overflow or erase a nonzero column entirely.
+// Retry outside the normal range with ratios bounded by one.
+priv fn norm(a: [f64],x: u64,n: u64,vector: bool) -> f64 fails { lapack.Error } {
+    let ss = dot(a,x,x,n,vector)
+    if ss.is_finite() && ss>1e-280 { return ss.sqrt() }
+    let peak = 0.0f64
+    for i in 0..n {
+        let v = a[x+i].abs()
+        if !v.is_finite() { fail lapack.Error.ArithmeticFailure }
+        if v>peak { peak = v }
+    }
+    if peak==0.0 { return 0.0 }
+    let scaled = 0.0f64
+    for i in 0..n {
+        let v = a[x+i]/peak
+        scaled += v*v
+    }
+    let length = peak*scaled.sqrt()
+    if !length.is_finite() { fail lapack.Error.ArithmeticFailure }
+    length
+}
+
+priv fn cosine(b: [f64],x: u64,y: u64,n: u64,nx: f64,ny: f64,vector: bool) -> f64 {
+    let product = nx*ny
+    if product.is_finite() && product>1e-280 {
+        return dot(b,x,y,n,vector)/product
+    }
+    let sum = 0.0f64
+    for i in 0..n { sum += (b[x+i]/nx)*(b[y+i]/ny) }
+    sum
+}
+
+// x and y are disjoint rows of the same mutable slice. Read both before
+// either store. Factor out c before subtracting so proportional columns
+// can cancel exactly even when c*t rounds. The tail has zero to three lanes.
+priv fn rotate(mut a: [f64],x: u64,y: u64,n: u64,c: f64,t: f64,vector: bool) {
+    let j = 0u64
+    if vector {
+        let cv = std.simd.f64x4.splat(c)
+        let tv = std.simd.f64x4.splat(t)
+        while j+4<=n {
+            let l = std.simd.f64x4.load_slice(a,x+j)
+            let r = std.simd.f64x4.load_slice(a,y+j)
+            std.simd.f64x4.store_slice(cv*(l-tv*r),mut a,x+j)
+            std.simd.f64x4.store_slice(cv*(tv*l+r),mut a,y+j)
+            j += 4
+        }
+    }
+    for i in j..n {
+        let l = a[x+i]
+        let r = a[y+i]
+        a[x+i] = c*(l-t*r)
+        a[y+i] = c*(t*l+r)
+    }
+}
+
+// Solve the two-column problem in units of the larger column norm. This
+// avoids squaring large norms or subtracting two nearly equal squares.
+priv fn tangent(nx: f64,ny: f64,rho: f64) -> f64 {
+    if nx==ny { return if rho<0.0 { -1.0 } else { 1.0 } }
+    let ratio = if nx>ny { ny/nx } else { nx/ny }
+    let diff = (1.0-ratio)*(1.0+ratio)
+    let cross = (2.0*ratio)*rho
+    let t = cross/(diff+(diff*diff+cross*cross).sqrt())
+    if nx>ny { -t } else { t }
+}
+
+// A cancellation remainder may be a handful of subnormal ulps, too
+// coarse to normalize or rotate reliably. Deflate only a newly computed
+// column in this range, never a normal value relative to the largest one.
+priv fn after_rotation(mut b: [f64],at: u64,h: u64,vector: bool) -> f64 fails { lapack.Error } {
+    let length = norm(b,at,h,vector)?
+    if length>=2.2250738585072014e-308 { return length }
+    for i in 0..h { b[at+i] = 0.0 }
+    0.0
+}
+
+priv fn sweep(h: u64,k: u64,mut b: [f64],mut v: [f64],mut d: [f64],
+    vector: bool,limit: u64) fails { lapack.Error } {
+    let tolerance = 4.440892098500626e-16*h.to_f64().sqrt()
+    for j in 0..k {
+        v[j*k+j] = 1.0
+        d[j] = norm(b,j*h,h,vector)?
+    }
+    for _ in 0..limit {
+        let changed = false
+        for p in 0..k {
+            for q in (p+1)..k {
+                let nx = d[p]
+                let ny = d[q]
+                if nx==0.0 || ny==0.0 { continue }
+                let rho = cosine(b,p*h,q*h,h,nx,ny,vector)
+                if rho.abs()<=tolerance { continue }
+                let t = tangent(nx,ny,rho)
+                if t==0.0 || !t.is_finite() { fail lapack.Error.ArithmeticFailure }
+                let c = 1.0/(1.0+t*t).sqrt()
+                rotate(mut b,p*h,q*h,h,c,t,vector)
+                rotate(mut v,p*k,q*k,k,c,t,vector)
+                // Re-evaluate lengths after cancellation, never subtract energies.
+                d[p] = after_rotation(mut b,p*h,h,vector)?
+                d[q] = after_rotation(mut b,q*h,h,vector)?
+                changed = true
+            }
+        }
+        if !changed { return }
+    }
+    fail lapack.Error.NoConvergence
+}
+
+// For exact zeros complete the thin basis. Choose a coordinate with the
+// largest remaining projection, then orthogonalize twice. No rank cutoff.
+priv fn complete(h: u64,j: u64,mut b: [f64]) fails { lapack.Error } {
+    let best = 2.0f64
+    let seed = 0u64
+    for i in 0..h {
+        let mass = 0.0f64
+        for r in 0..j { mass += b[r*h+i]*b[r*h+i] }
+        if mass<best {
+            best = mass
+            seed = i
+        }
+    }
+    b[j*h+seed] = 1.0
+    for _ in 0..2 {
+        for r in 0..j {
+            let proj = dot(b,j*h,r*h,h,false)
+            for i in 0..h { b[j*h+i] -= proj*b[r*h+i] }
+        }
+    }
+    let len = norm(b,j*h,h,false)?
+    if len==0.0 { fail lapack.Error.ArithmeticFailure }
+    for i in 0..h { b[j*h+i] /= len }
+}
+
+priv fn swap_rows(mut a: [f64],p: u64,q: u64,n: u64) {
+    for i in 0..n {
+        let temp = a[p*n+i]
+        a[p*n+i] = a[q*n+i]
+        a[q*n+i] = temp
+    }
+}
+
+priv fn jacobi(h: u64,k: u64,mut b: [f64],mut v: [f64],mut d: [f64],vector: bool)
+    fails { lapack.Error } {
+    // Keep cancellation remainders near the same exponent at every input
+    // scale. Aim for a peak in [1/2,1) with a normal power of two. Clamp
+    // the exponent at the ends of the binary64 range.
+    let peak = 0.0f64
+    for value in b { if value.abs()>peak { peak = value.abs() } }
+    let exponent = peak.to_bits() >> 52u64
+    let field = if exponent>=2045 { 1u64 } else { 2045u64-exponent }
+    let scale = std.f64.from_bits(field << 52u64)
+    if scale<1.0 {
+        // Never erase a tiny, independent direction to normalize a large
+        // one. Mixed data can stay unscaled when rotations have headroom.
+        for value in b {
+            if (value*scale)/scale!=value {
+                if peak>1e290 { fail lapack.Error.ArithmeticFailure }
+                scale = 1.0
+                break
+            }
+        }
+    }
+    if scale!=1.0 { for i in 0..b.len() { b[i] *= scale } }
+    sweep(h,k,mut b,mut v,mut d,vector,64)?
+    for j in 0..k {
+        let at = j
+        for r in (j+1)..k { if d[r]>d[at] { at = r } }
+        if at!=j {
+            let temp = d[j]
+            d[j] = d[at]
+            d[at] = temp
+            swap_rows(mut b,j,at,h)
+            swap_rows(mut v,j,at,k)
+        }
+        if d[j]==0.0 { complete(h,j,mut b)? }
+        else if d[j]<2.2250738585072014e-308 {
+            // A previously orthogonal subnormal column was never rotated.
+            // Recompute its direction without dividing by a rounded norm.
+            for i in 0..h { b[j*h+i] *= 1.3407807929942597e154 }
+            let len = norm(b,j*h,h,vector)?
+            for i in 0..h { b[j*h+i] /= len }
+        } else { for i in 0..h { b[j*h+i] /= d[j] } }
+        d[j] /= scale
+        if !d[j].is_finite() { fail lapack.Error.ArithmeticFailure }
+    }
+}
+
+priv fn spans(m: u64,n: u64,lda: u64,na: u64,ns: u64,ldu: u64,nu: u64,
+    ldvt: u64,nvt: u64) fails { lapack.Error } {
+    let k = lapack.qr.count(m,n)
+    lapack.kernels.span(m,n,lda,na)?
+    lapack.qr.space(k,ns)?
+    lapack.kernels.span(m,k,ldu,nu)?
+    lapack.kernels.span(k,n,ldvt,nvt)?
+}
+
+pub fn scheck(m: u64,n: u64,a: [f32],lda: u64,ns: u64,ldu: u64,nu: u64,
+    ldvt: u64,nvt: u64) fails { lapack.Error } {
+    spans(m,n,lda,a.len(),ns,ldu,nu,ldvt,nvt)?
+    for i in 0..m {
+        for j in 0..n {
+            if !a[i*lda+j].is_finite() { fail lapack.Error.NonFinite { row: i, col: j } }
+        }
+    }
+}
+
+pub fn sfactor(m: u64,n: u64,a: [f32],lda: u64,mut values: [f32],
+    mut u: [f32],ldu: u64,mut vt: [f32],ldvt: u64,vector: bool) fails { lapack.Error } {
+    if m==0 || n==0 { return }
+    scheck(m,n,a,lda,values.len(),ldu,u.len(),ldvt,vt.len())?
+    let k = lapack.qr.count(m,n)
+    let h = if m>=n { m } else { n }
+    let b = Vec.filled<f64>(m*n,0.0)
+    let v = Vec.filled<f64>(k*k,0.0)
+    let d = Vec.filled<f64>(k,0.0)
+    for i in 0..m {
+        for j in 0..n {
+            let at = if m>=n { j*h+i } else { i*h+j }
+            b[at] = a[i*lda+j].to_f64()
+        }
+    }
+    jacobi(h,k,mut b,mut v,mut d,vector)?
+    if !d[0].to_f32().is_finite() { fail lapack.Error.ArithmeticFailure }
+    for j in 0..k {
+        values[j] = d[j].to_f32()
+        for i in 0..m { u[i*ldu+j] = if m>=n { b[j*h+i].to_f32() } else { v[j*k+i].to_f32() } }
+        for i in 0..n { vt[j*ldvt+i] = if m>=n { v[j*k+i].to_f32() } else { b[j*h+i].to_f32() } }
+    }
+}
+
+pub fn dcheck(m: u64,n: u64,a: [f64],lda: u64,ns: u64,ldu: u64,nu: u64,
+    ldvt: u64,nvt: u64) fails { lapack.Error } {
+    spans(m,n,lda,a.len(),ns,ldu,nu,ldvt,nvt)?
+    for i in 0..m {
+        for j in 0..n {
+            if !a[i*lda+j].is_finite() { fail lapack.Error.NonFinite { row: i, col: j } }
+        }
+    }
+}
+
+pub fn dfactor(m: u64,n: u64,a: [f64],lda: u64,mut values: [f64],
+    mut u: [f64],ldu: u64,mut vt: [f64],ldvt: u64,vector: bool) fails { lapack.Error } {
+    if m==0 || n==0 { return }
+    dcheck(m,n,a,lda,values.len(),ldu,u.len(),ldvt,vt.len())?
+    let k = lapack.qr.count(m,n)
+    let h = if m>=n { m } else { n }
+    let b = Vec.filled<f64>(m*n,0.0)
+    let v = Vec.filled<f64>(k*k,0.0)
+    let d = Vec.filled<f64>(k,0.0)
+    for i in 0..m {
+        for j in 0..n {
+            let at = if m>=n { j*h+i } else { i*h+j }
+            b[at] = a[i*lda+j]
+        }
+    }
+    jacobi(h,k,mut b,mut v,mut d,vector)?
+    for j in 0..k {
+        values[j] = d[j]
+        for i in 0..m { u[i*ldu+j] = if m>=n { b[j*h+i] } else { v[j*k+i] } }
+        for i in 0..n { vt[j*ldvt+i] = if m>=n { v[j*k+i] } else { b[j*h+i] } }
+    }
+}
