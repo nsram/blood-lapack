@@ -14,9 +14,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BLOOD = os.getenv("BLOOD", "blood")
-PORTABLE_TESTS = 10
-WORKSPACE_TESTS = 33
-KERNEL_TESTS = 6
+PORTABLE_TESTS = 15
+WORKSPACE_TESTS = 44
+KERNEL_TESTS = 7
 PRECISIONS = {"f32": 2**-23, "f64": 2**-52}
 ORDERS = (1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 23, 31, 32, 33, 47, 63, 64,
           65, 95, 96, 97, 127, 128, 129, 191, 192, 193, 255, 256, 257)
@@ -107,13 +107,43 @@ def solve_result(rows):
     return summary
 
 
-def benchmark(exe, time_program, *, upper=False, nrhs=0):
+LU_ROUTINES = ("getrf", "getrs", "getrsT", "gesv")
+
+
+def lu_result(rows):
+    orders = (1, 2, 3, 7, 15, 16, 17, 31, 32, 33, 63, 64, 65, 97, 129)
+    rect = {(1, 37), (3, 7), (15, 18), (17, 33), (31, 48), (65, 97)}
+    shapes = {(n, n) for n in orders} | rect | {(n, m) for m, n in rect}
+    base = {(m, n, 0, 0) for m, n in shapes}
+    base.update((n, n, op, r) for n in orders for op in (1, 2, 3) for r in (1, 3, 8))
+    expected = {(*case, pad, single) for case in base for pad in (0, 3) for single in (True, False)}
+    actual = {(c["m"], c["n"], c["op"], c["nrhs"], c["pad"], c["single"]) for c in rows}
+    if len(rows) != len(expected) or actual != expected:
+        raise ValueError("Incomplete or duplicate LU grid")
+    summary = {"observations": len(rows), "cases": rows}
+    for op, routine in enumerate(LU_ROUTINES):
+        stats = summary[routine] = {}
+        for typ, eps in PRECISIONS.items():
+            group = [c for c in rows if c["op"] == op and c["single"] == (typ == "f32")]
+            stats[typ] = {"count": len(group)}
+            for metric in ("residual", "forward") if op else ("residual",):
+                if not all(0 <= c[metric] <= 50*max(c["m"], c["n"])*eps for c in group):
+                    raise ValueError(f"Out-of-tolerance {typ} {routine} {metric}")
+                stats[typ][metric] = max(c[metric] for c in group)
+    return summary
+
+
+def benchmark(exe, time_program, *, upper=False, nrhs=0, lu_op=None):
+    if lu_op is not None:
+        nrhs = 8 if lu_op else 0
     records = []
     for typ, eps in PRECISIONS.items():
         for n in (64, 256, 512):
             rss = exe.with_suffix(".rss")
             prefix = [time_program, "-f", "%M", "-o", rss] if time_program else []
             extra = ["upper" if upper else "lower", str(nrhs)] if upper or nrhs else []
+            if lu_op is not None:
+                extra = [str(lu_op)]
             rec = json.loads(run(*prefix, exe, typ, str(n), *extra)[0])
             times = rec["times_ns"]
             if (rec["n"] != n or rec["single"] != (typ == "f32") or len(times) != 11
@@ -123,7 +153,10 @@ def benchmark(exe, time_program, *, upper=False, nrhs=0):
                 raise ValueError(f"Bad timing record {rec}")
             quartiles = statistics.quantiles(times, n=4, method="inclusive")
             flops = 2*n*n*nrhs if nrhs else n**3/3
-            rec.update(precision=typ, median_ns=statistics.median(times),
+            if lu_op in (0, 3):
+                flops = 2*n**3/3 + 2*n*n*nrhs
+            routine = LU_ROUTINES[lu_op] if lu_op is not None else ("potrs" if nrhs else "potrf")
+            rec.update(precision=typ, routine=routine, median_ns=statistics.median(times),
                        min_ns=min(times), max_ns=max(times), mean_ns=statistics.mean(times),
                        stdev_ns=statistics.stdev(times), q1_ns=quartiles[0], q3_ns=quartiles[2],
                        warmups=3, samples=len(times), gflops=flops / statistics.median(times))
@@ -192,17 +225,26 @@ def verify(args, tmp, result):
         if CI or platform.system() == "Linux":
             data["solve_libraries"] = libraries(solves, kind)
         data["solve"] = solve_result(json.loads(run(solves)[0]))
+        lu = build(tmp, f"checks_{kind}.lu.main", "lu-" + kind)
+        if CI or platform.system() == "Linux":
+            data["lu_libraries"] = libraries(lu, kind)
+        data["lu"] = lu_result(json.loads(run(lu)[0]))
         if not CI:
             data["solve"].pop("cases")
+            data["lu"].pop("cases")
     if args.browser:
         contract = build(tmp, "checks_portable.main", "contract", True)
         sweep = build(tmp, "checks_portable.sweep.main", "sweep", True)
-        lines = run(sys.executable, ROOT / "tools" / "browser.py", contract, sweep)[0]
+        lu = build(tmp, "checks_portable.lu.main", "lu", True)
+        lines = run(sys.executable, ROOT / "tools" / "browser.py", contract, sweep, "--lu", lu)[0]
         result["browser"] = [json.loads(line) for line in lines.splitlines()]
     if args.bench or CI:
         for kind in kinds:
             exe = build(tmp, f"checks_{kind}.timing.main", "timing-" + kind)
-            result[kind]["timing"] = benchmark(exe, args.gnu_time)
+            timings = result[kind]["timing"] = benchmark(exe, args.gnu_time)
+            lu = build(tmp, f"checks_{kind}.lu_timing.main", "lu-timing-" + kind)
+            for op in range(len(LU_ROUTINES)):
+                timings["sizes"].extend(benchmark(lu, args.gnu_time, lu_op=op)["sizes"])
         if len(kinds) == 2:
             for ref, live in zip(*(result[k]["timing"]["sizes"] for k in kinds)):
                 live["speedup_vs_portable"] = ref["median_ns"] / live["median_ns"]
@@ -213,7 +255,7 @@ if __name__ == "__main__":
     parser.add_argument("--portable-only", action="store_true", help="skip FFI builds and tests")
     parser.add_argument("--guards", action="store_true", help="run both native heap guards")
     parser.add_argument("--browser", action="store_true", help="requires wasm-ld, Playwright and Chromium")
-    parser.add_argument("--bench", action="store_true", help="time lower SPOTRF and DPOTRF")
+    parser.add_argument("--bench", action="store_true", help="time lower POTRF and the LU routines")
     parser.add_argument("--gnu-time", help="path to GNU time for optional Linux peak RSS cross-check")
     parser.add_argument("--ci", action="store_true", help="require the CI backend and record full statistics")
     opts = parser.parse_args()

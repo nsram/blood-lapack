@@ -35,12 +35,15 @@ JS = r"""async ({binary, sweep}) => {
     return sweep ? JSON.parse(decode(stdout)) : decode(stdout).trim();
 }"""
 
-def run(browser, path, sweep):
+def run(browser, path, sweep, validator=None):
     raw = path.read_bytes()
     page = browser.new_page()
     result = page.evaluate(JS, {"binary": base64.b64encode(raw).decode(), "sweep": sweep})
     page.close()
-    if sweep:
+    if validator:
+        result = validator(result)
+        result.pop("cases")
+    elif sweep:
         if result["factorizations"] != 744 or max(result["worst_fraction_f32"], result["worst_fraction_f64"]) > 1:
             raise RuntimeError(result)
     elif result != "PASS portable contract":
@@ -51,10 +54,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("contract", type=Path)
     parser.add_argument("sweep", type=Path, nargs="?")
+    parser.add_argument("--lu", type=Path)
     args = parser.parse_args()
     with sync_playwright() as pw:
         chromium = pw.chromium.launch(headless=True, executable_path=os.environ.get("CHROMIUM_BIN"))
         run(chromium, args.contract, False)
         if args.sweep:
             run(chromium, args.sweep, True)
+        if args.lu:
+            import verify
+            run(chromium, args.lu, True, verify.lu_result)
         chromium.close()

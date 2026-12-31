@@ -1,0 +1,21 @@
+namespace checks_portable
+
+test "LU solves normal and transpose with noncommuting row swaps" {
+    provide { lapack.LuRef } { contract.lu_swaps()? }
+}
+
+test "LU rejects bad pivots, spans and nonfinite inputs before writes" {
+    provide { lapack.LuRef } { contract.lu_invalid()? }
+}
+
+test "LU completes singular panels and reports the first zero pivot" {
+    provide { lapack.LuRef } { contract.lu_singular()? }
+}
+
+test "LU handles subnormal pivots, tiny nonzero diagonals and overflow" {
+    provide { lapack.LuRef } { contract.lu_scale()? }
+}
+
+test "Empty LU operations and factor-only GESV" {
+    provide { lapack.LuRef } { contract.lu_empty()? }
+}

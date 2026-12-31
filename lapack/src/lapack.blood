@@ -1,4 +1,4 @@
-/// In-place real Cholesky. Both providers use row-major element strides.
+/// Shared real LAPACK types and the row-major Cholesky service.
 namespace lapack
 
 @derive(std.Eq, std.Hash, std.Show, Copy)
@@ -18,6 +18,10 @@ pub enum Error {
     NotPositiveDefinite { minor: u64 },
     /// A supplied Cholesky factor must have a positive diagonal (one-based).
     InvalidFactor { diagonal: u64 },
+    /// One-based index of the first zero diagonal in U.
+    Singular { pivot: u64 },
+    /// One-based factorization step and supplied LAPACK pivot.
+    InvalidPivot { step: u64, value: i32 },
     /// Zero-based location in the right-hand side.
     NonFiniteRhs { row: u64, col: u64 },
     /// Non-finite arithmetic during factorization or solution.

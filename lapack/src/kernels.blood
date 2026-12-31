@@ -64,7 +64,7 @@ pub fn strsm(side: Side, triangle: lapack.Triangle, op: Op, diag: Diagonal,
     }
     // Adjacent right-hand sides are independent. Each lane follows the
     // scalar subtraction order, including on transposed upper factors.
-    let vector_cols = if left && diag == .NonUnit && alpha == 1.0f32 {
+    let vector_cols = if left && alpha == 1.0f32 {
         (count/4)*4
     } else { 0u64 }
     if vector_cols > 0 {
@@ -72,7 +72,9 @@ pub fn strsm(side: Side, triangle: lapack.Triangle, op: Op, diag: Diagonal,
             let i = if forward { step } else { order-1-step }
             let lo = if forward { 0u64 } else { i+1 }
             let hi = if forward { i } else { order }
-            let divisor = std.simd.f64x4.splat(a[i*(lda+1)].to_f64())
+            // The diagonal of a packed L belongs to U and must be ignored.
+            let d = if diag == .Unit { 1.0f64 } else { a[i*(lda+1)].to_f64() }
+            let divisor = std.simd.f64x4.splat(d)
             let col = 0u64
             while col+8 <= vector_cols {
                 let at = i*ldb+col
@@ -207,7 +209,7 @@ pub fn dtrsm(side: Side, triangle: lapack.Triangle, op: Op, diag: Diagonal,
     }
     // Adjacent right-hand sides are independent. Each lane follows the
     // scalar subtraction order, including on transposed upper factors.
-    let vector_cols = if left && diag == .NonUnit && alpha == 1.0 {
+    let vector_cols = if left && alpha == 1.0 {
         (count/4)*4
     } else { 0u64 }
     if vector_cols > 0 {
@@ -215,7 +217,9 @@ pub fn dtrsm(side: Side, triangle: lapack.Triangle, op: Op, diag: Diagonal,
             let i = if forward { step } else { order-1-step }
             let lo = if forward { 0u64 } else { i+1 }
             let hi = if forward { i } else { order }
-            let divisor = std.simd.f64x4.splat(a[i*(lda+1)])
+            // The diagonal of a packed L belongs to U and must be ignored.
+            let d = if diag == .Unit { 1.0f64 } else { a[i*(lda+1)] }
+            let divisor = std.simd.f64x4.splat(d)
             let col = 0u64
             while col+8 <= vector_cols {
                 let at = i*ldb+col

@@ -1,0 +1,210 @@
+namespace contract
+
+/// op 0 checks GETRF, 1 and 2 solve with A and A^T, 3 checks GESV.
+@derive(std.Json, Copy)
+pub struct LuObservation {
+    m: u64, n: u64, nrhs: u64, pad: u64, single: bool, op: u64,
+    residual: f64, forward: f64,
+}
+
+/// A row rotation forces partial pivoting across panels. The square system
+/// before rotation is strictly diagonally dominant and nonsymmetric.
+priv fn lu_design(m: u64, n: u64) -> Vec<f64> {
+    let input = Vec.filled<f64>(m*n,0.0)
+    let state = 7661u64
+    for i in 0..m {
+        for j in 0..n {
+            state = (48271*state)%2147483647
+            let v = (state%257).to_f64()/256.0-0.5
+            if j==(i+1)%m { v += 1.0+n.to_f64()/2.0 }
+            input[i*n+j] = v
+        }
+    }
+    move input
+}
+
+/// Rebuild P from the ordered swaps and independently multiply the
+/// trapezoidal factors. P here maps the original input to the pivoted rows.
+priv fn lu_reconstruction(m: u64,n: u64,input: [f64],a: [f64],ld: u64,piv: [i32],single: bool)
+    -> f64 fails { Failure } {
+    let perm = Vec.filled<u64>(m,0)
+    for i in 0..m { perm[i] = i }
+    let rank = if m<n { m } else { n }
+    for k in 0..rank {
+        if piv[k]<(k+1).to_i32() || piv[k]>m.to_i32() { fail .BadFactor }
+        let row = piv[k].to_u64()-1
+        let tmp = perm[k]
+        perm[k] = perm[row]
+        perm[row] = tmp
+    }
+    let err = 0.0f64
+    let mass = 0.0f64
+    for i in 0..m {
+        for j in 0..n {
+            let end = if i<j { i } else { j }
+            let value = 0.0f64
+            for k in 0..=end {
+                let l = if k==i { 1.0f64 } else { a[i*ld+k] }
+                value += l*a[k*ld+j]
+            }
+            let want = input[perm[i]*n+j]
+            let diff = value-want
+            err += diff*diff
+            mass += want*want
+        }
+    }
+    let residual = (err/mass).sqrt()
+    let eps = if single { 1.1920928955078125e-7f64 } else { 2.220446049250313e-16f64 }
+    let order = if m>n { m } else { n }
+    if !residual.is_finite() || residual>50.0*order.to_f64()*eps { fail .Reconstruction }
+    residual
+}
+
+priv fn slu_one(m: u64,n: u64,r: u64,pad: u64,op: u64)
+    -> LuObservation needs { lapack.Lu } fails { lapack.Error, Failure } {
+    let input = lu_design(m,n)
+    let ld = n+pad
+    let ldb = r+pad
+    let rank = if m<n { m } else { n }
+    let guard = std.f32.from_bits(0x7fc01031)
+    let a = Vec.filled<f32>((m-1)*ld+n,guard)
+    let piv = Vec.filled<i32>(rank+1,-1)
+    for i in 0..m {
+        for j in 0..n { a[i*ld+j] = input[i*n+j].to_f32() }
+    }
+    if op!=3 { lapack.Lu.sgetrf(m,n,mut a,ld,mut piv)? }
+    let residual = 0.0f64
+    let forward = 0.0f64
+    if op!=0 {
+        let system = input.clone()
+        if op==2 {
+            for i in 0..n {
+                for j in 0..n { system[i*n+j] = input[j*n+i] }
+            }
+        }
+        let b = right_sides(system,n,r,ldb)
+        let x = Vec.filled<f32>(b.len(),guard)
+        for at in 0..b.len() {
+            if at%ldb<r {
+                x[at] = b[at].to_f32()
+                if x[at].to_f64()!=b[at] { fail .BadFactor }
+            }
+        }
+        if op==3 {
+            lapack.Lu.sgesv(n,r,mut a,ld,mut piv,mut x,ldb)?
+        } else {
+            let original = a.clone()
+            let swaps = piv.clone()
+            let trans: lapack.Transpose = if op==2 { .Trans } else { .NoTrans }
+            lapack.Lu.sgetrs(trans,n,r,a,ld,piv,mut x,ldb)?
+            for at in 0..a.len() {
+                if a[at].to_bits()!=original[at].to_bits() { fail .GuardChanged }
+            }
+            for k in 0..piv.len() { if piv[k]!=swaps[k] { fail .GuardChanged } }
+        }
+        let values: Vec<f64> = []
+        for at in 0..x.len() {
+            if at%ldb>=r && x[at].to_bits()!=guard.to_bits() { fail .GuardChanged }
+            values.push(x[at].to_f64())
+        }
+        let (back,err) = errors(system,b,values,n,r,ldb,true)?
+        residual = back
+        forward = err
+    }
+    let packed: Vec<f64> = []
+    for at in 0..a.len() {
+        if at%ld>=n && a[at].to_bits()!=guard.to_bits() { fail .GuardChanged }
+        packed.push(a[at].to_f64())
+    }
+    if piv[rank]!=-1 { fail .GuardChanged }
+    let factor_error = lu_reconstruction(m,n,input,packed,ld,piv,true)?
+    if op==0 { residual = factor_error }
+    LuObservation { m, n, nrhs: r, pad, single: true, op, residual, forward }
+}
+
+priv fn dlu_one(m: u64,n: u64,r: u64,pad: u64,op: u64)
+    -> LuObservation needs { lapack.Lu } fails { lapack.Error, Failure } {
+    let input = lu_design(m,n)
+    let ld = n+pad
+    let ldb = r+pad
+    let rank = if m<n { m } else { n }
+    let guard = std.f64.from_bits(0x7ff8000000001031)
+    let a = Vec.filled<f64>((m-1)*ld+n,guard)
+    let piv = Vec.filled<i32>(rank+1,-1)
+    for i in 0..m {
+        for j in 0..n { a[i*ld+j] = input[i*n+j] }
+    }
+    if op!=3 { lapack.Lu.dgetrf(m,n,mut a,ld,mut piv)? }
+    let residual = 0.0f64
+    let forward = 0.0f64
+    if op!=0 {
+        let system = input.clone()
+        if op==2 {
+            for i in 0..n {
+                for j in 0..n { system[i*n+j] = input[j*n+i] }
+            }
+        }
+        let b = right_sides(system,n,r,ldb)
+        let x = Vec.filled<f64>(b.len(),guard)
+        for at in 0..b.len() {
+            if at%ldb<r {
+                x[at] = b[at]
+                if x[at]!=b[at] { fail .BadFactor }
+            }
+        }
+        if op==3 {
+            lapack.Lu.dgesv(n,r,mut a,ld,mut piv,mut x,ldb)?
+        } else {
+            let original = a.clone()
+            let swaps = piv.clone()
+            let trans: lapack.Transpose = if op==2 { .Trans } else { .NoTrans }
+            lapack.Lu.dgetrs(trans,n,r,a,ld,piv,mut x,ldb)?
+            for at in 0..a.len() {
+                if a[at].to_bits()!=original[at].to_bits() { fail .GuardChanged }
+            }
+            for k in 0..piv.len() { if piv[k]!=swaps[k] { fail .GuardChanged } }
+        }
+        let values: Vec<f64> = []
+        for at in 0..x.len() {
+            if at%ldb>=r && x[at].to_bits()!=guard.to_bits() { fail .GuardChanged }
+            values.push(x[at])
+        }
+        let (back,err) = errors(system,b,values,n,r,ldb,false)?
+        residual = back
+        forward = err
+    }
+    let packed: Vec<f64> = []
+    for at in 0..a.len() {
+        if at%ld>=n && a[at].to_bits()!=guard.to_bits() { fail .GuardChanged }
+        packed.push(a[at])
+    }
+    if piv[rank]!=-1 { fail .GuardChanged }
+    let factor_error = lu_reconstruction(m,n,input,packed,ld,piv,false)?
+    if op==0 { residual = factor_error }
+    LuObservation { m, n, nrhs: r, pad, single: false, op, residual, forward }
+}
+
+pub fn lu_grid() -> Vec<LuObservation> needs { lapack.Lu } fails { lapack.Error, Failure } {
+    let rows: Vec<LuObservation> = []
+    let short = [1u64,3,15,17,31,65]
+    let long = [37u64,7,18,33,48,97]
+    for pad in [0u64,3] {
+        for k in 0..6 {
+            rows.push(slu_one(short[k],long[k],0,pad,0)?)
+            rows.push(dlu_one(short[k],long[k],0,pad,0)?)
+            rows.push(slu_one(long[k],short[k],0,pad,0)?)
+            rows.push(dlu_one(long[k],short[k],0,pad,0)?)
+        }
+        for n in [1u64,2,3,7,15,16,17,31,32,33,63,64,65,97,129] {
+            rows.push(slu_one(n,n,0,pad,0)?)
+            rows.push(dlu_one(n,n,0,pad,0)?)
+            for r in [1u64,3,8] {
+                for op in [1u64,2,3] {
+                    rows.push(slu_one(n,n,r,pad,op)?)
+                    rows.push(dlu_one(n,n,r,pad,op)?)
+                }
+            }
+        }
+    }
+    move rows
+}

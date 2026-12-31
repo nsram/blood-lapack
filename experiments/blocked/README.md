@@ -1,6 +1,8 @@
-# Blocked Cholesky in blood-lapack 0.2.0
+# Blocked Cholesky and LU in blood-lapack 0.3.0
 
-**The blocked factorization is opt-in.** Use [the scalar and native providers](../../README.md) for the public API. This experiment compares the effects of two Blood GEMM implementations on the same blocked algorithm. The workspace and all staged builds use Blood **0.0.28**.
+**Both blocked factorizations are opt-in.** Use [the scalar and native providers](../../README.md) for the public API. This experiment compares the effects of two Blood GEMM implementations on each blocked algorithm. The workspace and all staged builds use Blood **0.0.28**.
+
+[The LU guide](../../docs/LU.md) covers the pivoted algorithm, tests and timings. The original manual workflow retains its **Cholesky experiment** name. It now runs both families. The Cholesky results at the end of this page are archived 0.2.0 measurements.
 
 ## Run
 
@@ -22,14 +24,14 @@ The [runner](compare.py) downloads only `package.blood`, `blas.blood` and `ref.b
 
 | Label | Factorization | Solve |
 |---|---|---|
-| portable | Original scalar `lapack.Ref` | Pure Blood, two triangular solves |
+| portable | Scalar `lapack.Ref` and `lapack.LuRef` | Pure Blood, two triangular solves |
 | release | Blocked, [Blood v0.0.28 BLAS](https://github.com/anomalyco/blood/blob/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/blas/ref.blood#L439-L508) | Same pure solver |
 | upstream | Blocked, [SIMD BLAS](https://github.com/anomalyco/blood/blob/83a3253396092ecf9540ce71c9060b8f1b73ec12/pkg/blas/ref.blood#L249-L624) | Same pure solver |
-| accelerated | Native POTRF | Native POTRS |
+| accelerated | Native POTRF and GETRF | Native POTRS, GETRS and GESV |
 
 The three pure BLAS source files at [the later upstream revision](https://github.com/anomalyco/blood/tree/63337b0ed738b3994f517d223381f075566e3833/pkg/blas) matched the upstream pin byte for byte. Both [service revisions](https://github.com/anomalyco/blood/blob/83a3253396092ecf9540ce71c9060b8f1b73ec12/pkg/blas/blas.blood#L33-L125) provide SGEMM and DGEMM. Neither exposes SYRK or TRSM. Those kernels live in [lapack.kernels](../../lapack/src/kernels.blood), an internal module whose interface can change.
 
-## Computation
+## Cholesky computation
 
 For n ≤ 16, the [blocked layer](src/blocked.blood) delegates to the scalar factorization. At larger orders, the original validators check the entire input before writing. A logical lower view handles either triangle without reading the opposite half. Each panel has up to 16 columns.
 
@@ -41,7 +43,7 @@ The original factorization and the two blocked versions round differently. The s
 
 The separate POTRS operation accepts either factor orientation. For groups of four or eight RHS columns, pure STRSM widens f32 values to f64 SIMD lanes before multiplying and rounds each solved value once. A [regression test](../../lapack/src/kernels_tests.blood) checks the exact 2⁻⁴⁶ residual in 1 − (1 + 2⁻²³)(1 − 2⁻²³). Scalar tails handle irregular RHS counts.
 
-## Evidence on Linux x86-64
+## Cholesky evidence on Linux x86-64 for 0.2.0
 
 The [measurement file](linux-x64.json) preserves all 6,336 timed calls, summary values, test counts, linked numerical libraries and toolchain identifiers from four rotating rounds. It omits the per-case grids and redundant process statistics retained in CI artifacts. This run used an AMD EPYC 9V74, Clang 19.1.7 and Blood 0.0.28. Debian LAPACKE 3.12.1-6 and OpenBLAS pthread 0.3.29+ds-3 were extracted locally. The installed-package query returned `unavailable`. Package metadata and `ldd` identified the libraries.
 

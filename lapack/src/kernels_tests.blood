@@ -170,3 +170,30 @@ test "STRSM keeps the f64 cancellation residual across vectors and a scalar tail
         assert b[r]==-91.0f32 && b[r+1]==-91.0f32
     }
 }
+
+test "unit TRSM ignores diagonal NaNs for two vectors, four lanes and a tail" {
+    let nan = std.f64.from_bits(0x7ff8000000000123)
+    let a = [nan,nan,2.0f64,nan]
+    let s = [nan.to_f32(),nan.to_f32(),2.0f32,nan.to_f32()]
+    let r = 13u64
+    let ld = r+2
+    for op in [Op.NoTrans,Op.Trans] {
+        let first = if op==.NoTrans { 0u64 } else { ld }
+        let second = ld-first
+        let x = Vec.filled<f64>(ld+r,-77.0)
+        let y = Vec.filled<f32>(ld+r,-77.0f32)
+        for j in 0..r {
+            x[first+j] = (j+1).to_f64()
+            x[second+j] = 2.0*x[first+j]-3.0
+            y[first+j] = x[first+j].to_f32()
+            y[second+j] = x[second+j].to_f32()
+        }
+        dtrsm(.Left,.Lower,op,.Unit,2,r,1.0,a,2,mut x,ld)?
+        strsm(.Left,.Lower,op,.Unit,2,r,1.0f32,s,2,mut y,ld)?
+        for j in 0..r {
+            assert x[first+j]==(j+1).to_f64() && y[first+j]==x[first+j].to_f32()
+            assert x[second+j]==-3.0 && y[second+j]==-3.0f32
+        }
+        assert x[r]==-77.0 && x[r+1]==-77.0 && y[r]==-77.0f32 && y[r+1]==-77.0f32
+    }
+}

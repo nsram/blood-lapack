@@ -1,0 +1,122 @@
+/// Right-looking LU with whole-row pivoting and disjoint BLAS operands.
+namespace lapack.blocked
+
+priv fn slu(m: u64,n: u64,mut a: [f32],ld: u64,mut piv: [i32])
+    needs { blas.Blas } fails { lapack.Error } {
+    if m==0 || n==0 { return }
+    lapack.lu.scheck_input(m,n,a,ld,piv.len())?
+    let rank = lapack.lu.rank_bound(m,n)
+    if rank<=WIDTH {
+        lapack.lu.spanel(m,n,0,rank,n,mut a,ld,mut piv)?
+    } else {
+        // Each panel reuses these buffers. Dimensions are bounded by m*n.
+        let left = Vec.filled<f32>(m*WIDTH,0.0f32)
+        let right = Vec.filled<f32>(n*WIDTH,0.0f32)
+        let start = 0u64
+        while start<rank {
+            let w = if rank-start<WIDTH { rank-start } else { WIDTH }
+            let end = start+w
+            lapack.lu.spanel(m,n,start,end,end,mut a,ld,mut piv)?
+            if end<n {
+                // Solve L11 U12 = A12. A final wide panel still needs TRSM.
+                let cols = n-end
+                for i in 0..w {
+                    for j in 0..cols { right[i*cols+j] = a[(start+i)*ld+end+j] }
+                }
+                lapack.kernels.strsm(.Left,.Lower,.NoTrans,.Unit,w,cols,1.0f32,
+                    a[start*ld+start..],ld,mut right,cols)?
+                for i in 0..w {
+                    for j in 0..cols { a[(start+i)*ld+end+j] = right[i*cols+j] }
+                }
+                if end<m {
+                    // A22 -= L21 U12. Contiguous U12 selects the SIMD GEMM path.
+                    for i in 0..(m-end) {
+                        for j in 0..w { left[i*w+j] = a[(end+i)*ld+start+j] }
+                    }
+                    blas.Blas.sgemm(.NoTrans,.NoTrans,m-end,cols,w,-1.0f32,
+                        left,w,right,cols,1.0f32,mut a[end*ld+end..],ld) catch { e => fail translate(e) }
+                }
+            }
+            start = end
+        }
+    }
+    lapack.lu.sfinish(m,n,a,ld,piv)?
+}
+
+priv fn dlu(m: u64,n: u64,mut a: [f64],ld: u64,mut piv: [i32])
+    needs { blas.Blas } fails { lapack.Error } {
+    if m==0 || n==0 { return }
+    lapack.lu.dcheck_input(m,n,a,ld,piv.len())?
+    let rank = lapack.lu.rank_bound(m,n)
+    if rank<=WIDTH {
+        lapack.lu.dpanel(m,n,0,rank,n,mut a,ld,mut piv)?
+    } else {
+        // Each panel reuses these buffers. Dimensions are bounded by m*n.
+        let left = Vec.filled<f64>(m*WIDTH,0.0)
+        let right = Vec.filled<f64>(n*WIDTH,0.0)
+        let start = 0u64
+        while start<rank {
+            let w = if rank-start<WIDTH { rank-start } else { WIDTH }
+            let end = start+w
+            lapack.lu.dpanel(m,n,start,end,end,mut a,ld,mut piv)?
+            if end<n {
+                // Solve L11 U12 = A12. A final wide panel still needs TRSM.
+                let cols = n-end
+                for i in 0..w {
+                    for j in 0..cols { right[i*cols+j] = a[(start+i)*ld+end+j] }
+                }
+                lapack.kernels.dtrsm(.Left,.Lower,.NoTrans,.Unit,w,cols,1.0,
+                    a[start*ld+start..],ld,mut right,cols)?
+                for i in 0..w {
+                    for j in 0..cols { a[(start+i)*ld+end+j] = right[i*cols+j] }
+                }
+                if end<m {
+                    // A22 -= L21 U12. Contiguous U12 selects the SIMD GEMM path.
+                    for i in 0..(m-end) {
+                        for j in 0..w { left[i*w+j] = a[(end+i)*ld+start+j] }
+                    }
+                    blas.Blas.dgemm(.NoTrans,.NoTrans,m-end,cols,w,-1.0,
+                        left,w,right,cols,1.0,mut a[end*ld+end..],ld) catch { e => fail translate(e) }
+                }
+            }
+            start = end
+        }
+    }
+    lapack.lu.dfinish(m,n,a,ld,piv)?
+}
+
+pub layer LuBlocked: lapack.Lu needs { blas.Blas } {
+    fn sgetrf(m: u64, n: u64, mut a: [f32], lda: u64, mut piv: [i32]) fails { lapack.Error } {
+        slu(m,n,mut a,lda,mut piv)?
+    }
+
+    fn sgetrs(op: lapack.Transpose, n: u64, nrhs: u64, a: [f32], lda: u64,
+        piv: [i32], mut b: [f32], ldb: u64) fails { lapack.Error } {
+        lapack.lu.ssolve(op,n,nrhs,a,lda,piv,mut b,ldb)?
+    }
+
+    fn sgesv(n: u64, nrhs: u64, mut a: [f32], lda: u64, mut piv: [i32],
+        mut b: [f32], ldb: u64) fails { lapack.Error } {
+        if n==0 { return }
+        lapack.lu.scheck_rhs(n,nrhs,b,ldb)?
+        slu(n,n,mut a,lda,mut piv)?
+        lapack.lu.ssubstitute(.NoTrans,n,nrhs,a,lda,piv,mut b,ldb)?
+    }
+
+    fn dgetrf(m: u64, n: u64, mut a: [f64], lda: u64, mut piv: [i32]) fails { lapack.Error } {
+        dlu(m,n,mut a,lda,mut piv)?
+    }
+
+    fn dgetrs(op: lapack.Transpose, n: u64, nrhs: u64, a: [f64], lda: u64,
+        piv: [i32], mut b: [f64], ldb: u64) fails { lapack.Error } {
+        lapack.lu.dsolve(op,n,nrhs,a,lda,piv,mut b,ldb)?
+    }
+
+    fn dgesv(n: u64, nrhs: u64, mut a: [f64], lda: u64, mut piv: [i32],
+        mut b: [f64], ldb: u64) fails { lapack.Error } {
+        if n==0 { return }
+        lapack.lu.dcheck_rhs(n,nrhs,b,ldb)?
+        dlu(n,n,mut a,lda,mut piv)?
+        lapack.lu.dsubstitute(.NoTrans,n,nrhs,a,lda,piv,mut b,ldb)?
+    }
+}

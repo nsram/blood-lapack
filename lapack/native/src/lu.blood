@@ -1,0 +1,245 @@
+namespace lapack.native
+
+priv fn lu_info(info: i32, limit: u64) fails { lapack.Error } {
+    if info==0 { return }
+    if info>0 && info.to_u64()<=limit {
+        fail lapack.Error.Singular { pivot: info.to_u64() }
+    }
+    fail lapack.Error.Backend { info }
+}
+
+// Some OpenBLAS builds leave multipliers unscaled for a subnormal
+// pivot and return INFO=0. Retry from untouched inputs using the vendor
+// routine at a safe scale. Refuse if that scaling would overflow.
+// Raising a minimum subnormal by 2^23 makes it normal. Scaling all
+// entries changes U and the RHS by the same factor. L is dimensionless.
+priv const S_SCALE: f32 = 8388608.0f32
+
+priv fn stiny(m: u64,n: u64,col: [f32]) -> bool {
+    let least = std.f32.from_bits(0x00800000)
+    let r = lapack.lu.rank_bound(m,n)
+    for i in 0..r {
+        let d = col[i*(m+1)].abs()
+        if d>0.0f32 && d<least { return true }
+    }
+    false
+}
+
+priv fn sraise(mut buf: [f32],rows: u64,cols: u64,upper_only: bool) fails { lapack.Error } {
+    for j in 0..cols {
+        let end = if upper_only && j<rows { j+1 } else { rows }
+        for i in 0..end {
+            let at = j*rows+i
+            buf[at] *= S_SCALE
+            if !buf[at].is_finite() { fail lapack.Error.ArithmeticFailure }
+        }
+    }
+}
+
+priv fn srestore(m: u64,n: u64,mut col: [f32]) fails { lapack.Error } {
+    if stiny(m,n,col) { fail lapack.Error.ArithmeticFailure }
+    for j in 0..n {
+        let end = if j<m { j+1 } else { m }
+        for i in 0..end {
+            let at = j*m+i
+            let x = col[at]
+            col[at] = x / S_SCALE
+            if i==j && x!=0.0f32 && col[at]==0.0f32 { fail lapack.Error.ArithmeticFailure }
+        }
+    }
+}
+
+// Raising a minimum subnormal by 2^52 makes it normal. Scaling all
+// entries changes U and the RHS by the same factor. L is dimensionless.
+priv const D_SCALE: f64 = 4503599627370496.0f64
+
+priv fn dtiny(m: u64,n: u64,col: [f64]) -> bool {
+    let least = std.f64.from_bits(0x0010000000000000)
+    let r = lapack.lu.rank_bound(m,n)
+    for i in 0..r {
+        let d = col[i*(m+1)].abs()
+        if d>0.0 && d<least { return true }
+    }
+    false
+}
+
+priv fn draise(mut buf: [f64],rows: u64,cols: u64,upper_only: bool) fails { lapack.Error } {
+    for j in 0..cols {
+        let end = if upper_only && j<rows { j+1 } else { rows }
+        for i in 0..end {
+            let at = j*rows+i
+            buf[at] *= D_SCALE
+            if !buf[at].is_finite() { fail lapack.Error.ArithmeticFailure }
+        }
+    }
+}
+
+priv fn drestore(m: u64,n: u64,mut col: [f64]) fails { lapack.Error } {
+    if dtiny(m,n,col) { fail lapack.Error.ArithmeticFailure }
+    for j in 0..n {
+        let end = if j<m { j+1 } else { m }
+        for i in 0..end {
+            let at = j*m+i
+            let x = col[at]
+            col[at] = x / D_SCALE
+            if i==j && x!=0.0 && col[at]==0.0 { fail lapack.Error.ArithmeticFailure }
+        }
+    }
+}
+
+// These helpers run only after both dimensions and the padded span have
+// been checked. Avoid touching padding, including on a short last row.
+priv fn spack(m: u64,n: u64,a: [f32],ld: u64) -> Vec<f32> {
+    let col = Vec.filled<f32>(m*n,0.0f32)
+    for j in 0..n { for i in 0..m { col[j*m+i] = a[i*ld+j] } }
+    move col
+}
+
+priv fn sunpack(m: u64,n: u64,col: [f32],mut a: [f32],ld: u64) {
+    for j in 0..n { for i in 0..m { a[i*ld+j] = col[j*m+i] } }
+}
+
+priv fn sfactor(m: u64,n: u64,mut a: [f32],lda: u64,mut piv: [i32]) needs { Sys } fails { lapack.Error } {
+    if m==0 || n==0 { return }
+    lapack.lu.scheck_input(m,n,a,lda,piv.len())?
+    let col = spack(m,n,a,lda)
+    let info = Sys.sgetrf(m.to_i32(),n.to_i32(),mut col,mut piv)
+    if info>=0 && stiny(m,n,col) {
+        col = spack(m,n,a,lda)
+        sraise(mut col,m,n,false)?
+        info = Sys.sgetrf(m.to_i32(),n.to_i32(),mut col,mut piv)
+        srestore(m,n,mut col)?
+    }
+    sunpack(m,n,col,mut a,lda)
+    lu_info(info,lapack.lu.rank_bound(m,n))?
+    lapack.lu.sfinish(m,n,a,lda,piv)?
+}
+
+priv fn dpack(m: u64,n: u64,a: [f64],ld: u64) -> Vec<f64> {
+    let col = Vec.filled<f64>(m*n,0.0)
+    for j in 0..n { for i in 0..m { col[j*m+i] = a[i*ld+j] } }
+    move col
+}
+
+priv fn dunpack(m: u64,n: u64,col: [f64],mut a: [f64],ld: u64) {
+    for j in 0..n { for i in 0..m { a[i*ld+j] = col[j*m+i] } }
+}
+
+priv fn dfactor(m: u64,n: u64,mut a: [f64],lda: u64,mut piv: [i32]) needs { Sys } fails { lapack.Error } {
+    if m==0 || n==0 { return }
+    lapack.lu.dcheck_input(m,n,a,lda,piv.len())?
+    let col = dpack(m,n,a,lda)
+    let info = Sys.dgetrf(m.to_i32(),n.to_i32(),mut col,mut piv)
+    if info>=0 && dtiny(m,n,col) {
+        col = dpack(m,n,a,lda)
+        draise(mut col,m,n,false)?
+        info = Sys.dgetrf(m.to_i32(),n.to_i32(),mut col,mut piv)
+        drestore(m,n,mut col)?
+    }
+    dunpack(m,n,col,mut a,lda)
+    lu_info(info,lapack.lu.rank_bound(m,n))?
+    lapack.lu.dfinish(m,n,a,lda,piv)?
+}
+
+/// Use vendor GETRF, GETRS and GESV with no fallback to the scalar solver.
+pub layer LuLive: lapack.Lu needs { Sys } {
+    fn sgetrf(m: u64, n: u64, mut a: [f32], lda: u64, mut piv: [i32]) fails { lapack.Error } {
+        sfactor(m,n,mut a,lda,mut piv)?
+    }
+
+    fn sgetrs(op: lapack.Transpose, n: u64, nrhs: u64, a: [f32], lda: u64,
+        piv: [i32], mut b: [f32], ldb: u64) fails { lapack.Error } {
+        if n==0 || nrhs==0 { return }
+        lapack.lu.scheck_input(n,n,a,lda,piv.len())?
+        lapack.lu.scheck_rhs(n,nrhs,b,ldb)?
+        lapack.lu.sfinish(n,n,a,lda,piv)?
+        let col = spack(n,n,a,lda)
+        let rhs = spack(n,nrhs,b,ldb)
+        if stiny(n,n,col) {
+            sraise(mut col,n,n,true)?
+            sraise(mut rhs,n,nrhs,false)?
+        }
+        let trans = if op==.Trans { 1i32 } else { 0i32 }
+        let info = Sys.sgetrs(trans,n.to_i32(),nrhs.to_i32(),col,piv,mut rhs)
+        if info!=0 { fail lapack.Error.Backend { info } }
+        for x in rhs { if !x.is_finite() { fail lapack.Error.ArithmeticFailure } }
+        sunpack(n,nrhs,rhs,mut b,ldb)
+    }
+
+    fn sgesv(n: u64, nrhs: u64, mut a: [f32], lda: u64, mut piv: [i32],
+        mut b: [f32], ldb: u64) fails { lapack.Error } {
+        if n==0 { return }
+        if nrhs==0 {
+            sfactor(n,n,mut a,lda,mut piv)?
+            return
+        }
+        lapack.lu.scheck_rhs(n,nrhs,b,ldb)?
+        lapack.lu.scheck_input(n,n,a,lda,piv.len())?
+        let col = spack(n,n,a,lda)
+        let rhs = spack(n,nrhs,b,ldb)
+        let info = Sys.sgesv(n.to_i32(),nrhs.to_i32(),mut col,mut piv,mut rhs)
+        if info>=0 && stiny(n,n,col) {
+            col = spack(n,n,a,lda)
+            rhs = spack(n,nrhs,b,ldb)
+            sraise(mut col,n,n,false)?
+            sraise(mut rhs,n,nrhs,false)?
+            info = Sys.sgesv(n.to_i32(),nrhs.to_i32(),mut col,mut piv,mut rhs)
+            srestore(n,n,mut col)?
+        }
+        sunpack(n,n,col,mut a,lda)
+        lu_info(info,n)?
+        lapack.lu.sfinish(n,n,a,lda,piv)?
+        for x in rhs { if !x.is_finite() { fail lapack.Error.ArithmeticFailure } }
+        sunpack(n,nrhs,rhs,mut b,ldb)
+    }
+
+    fn dgetrf(m: u64, n: u64, mut a: [f64], lda: u64, mut piv: [i32]) fails { lapack.Error } {
+        dfactor(m,n,mut a,lda,mut piv)?
+    }
+
+    fn dgetrs(op: lapack.Transpose, n: u64, nrhs: u64, a: [f64], lda: u64,
+        piv: [i32], mut b: [f64], ldb: u64) fails { lapack.Error } {
+        if n==0 || nrhs==0 { return }
+        lapack.lu.dcheck_input(n,n,a,lda,piv.len())?
+        lapack.lu.dcheck_rhs(n,nrhs,b,ldb)?
+        lapack.lu.dfinish(n,n,a,lda,piv)?
+        let col = dpack(n,n,a,lda)
+        let rhs = dpack(n,nrhs,b,ldb)
+        if dtiny(n,n,col) {
+            draise(mut col,n,n,true)?
+            draise(mut rhs,n,nrhs,false)?
+        }
+        let trans = if op==.Trans { 1i32 } else { 0i32 }
+        let info = Sys.dgetrs(trans,n.to_i32(),nrhs.to_i32(),col,piv,mut rhs)
+        if info!=0 { fail lapack.Error.Backend { info } }
+        for x in rhs { if !x.is_finite() { fail lapack.Error.ArithmeticFailure } }
+        dunpack(n,nrhs,rhs,mut b,ldb)
+    }
+
+    fn dgesv(n: u64, nrhs: u64, mut a: [f64], lda: u64, mut piv: [i32],
+        mut b: [f64], ldb: u64) fails { lapack.Error } {
+        if n==0 { return }
+        if nrhs==0 {
+            dfactor(n,n,mut a,lda,mut piv)?
+            return
+        }
+        lapack.lu.dcheck_rhs(n,nrhs,b,ldb)?
+        lapack.lu.dcheck_input(n,n,a,lda,piv.len())?
+        let col = dpack(n,n,a,lda)
+        let rhs = dpack(n,nrhs,b,ldb)
+        let info = Sys.dgesv(n.to_i32(),nrhs.to_i32(),mut col,mut piv,mut rhs)
+        if info>=0 && dtiny(n,n,col) {
+            col = dpack(n,n,a,lda)
+            rhs = dpack(n,nrhs,b,ldb)
+            draise(mut col,n,n,false)?
+            draise(mut rhs,n,nrhs,false)?
+            info = Sys.dgesv(n.to_i32(),nrhs.to_i32(),mut col,mut piv,mut rhs)
+            drestore(n,n,mut col)?
+        }
+        dunpack(n,n,col,mut a,lda)
+        lu_info(info,n)?
+        lapack.lu.dfinish(n,n,a,lda,piv)?
+        for x in rhs { if !x.is_finite() { fail lapack.Error.ArithmeticFailure } }
+        dunpack(n,nrhs,rhs,mut b,ldb)
+    }
+}

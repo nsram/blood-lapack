@@ -51,6 +51,32 @@ def mib(v):
     return f"{v / 1048576:.2f}" if v else "n/a"
 
 
+def routine_label(routine):
+    return "GETRSᵀ" if routine == "getrsT" else routine.upper()
+
+
+def lu_summary(out, md, providers):
+    md.extend(["", "### LU accuracy", "",
+               "| Build | Routine | Type | Cases | Worst residual | Worst solution error |",
+               "|---|---|---|---:|---:|---:|"])
+    rows = []
+    routines = ("getrf", "getrs", "getrsT", "gesv")
+    for label, data in providers.items():
+        lu = data.get("lu", {})
+        for routine in routines:
+            for typ, stats in lu.get(routine, {}).items():
+                forward = f"{stats['forward']:.3e}" if "forward" in stats else "—"
+                md.append(f"| {label} | {routine_label(routine)} | {typ} | {stats['count']} | "
+                          f"{stats['residual']:.3e} | {forward} |")
+        for row in lu.get("cases", []):
+            eps = 2**-23 if row["single"] else 2**-52
+            rows.append(dict(provider=label, routine=routines[row["op"]], **row,
+                             tolerance=50*max(row["m"], row["n"])*eps))
+    md.extend(["", "GETRF checks the pivoted reconstruction. GETRSᵀ solves the transposed system. "
+               "LU tolerances are 50 × max(m, n) × machine epsilon."])
+    write_csv(out / "lu.csv", rows)
+
+
 def save(out, result):
     (out / "results.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     env = result.get("environment", {})
@@ -102,24 +128,26 @@ def save(out, result):
                 solution_rows.extend(dict(provider=kind, precision=typ, **r, tolerance=50*r["n"]*eps)
                                      for r in cases)
     write_csv(out / "solves.csv", solution_rows)
-    md.extend(["", "Relative Frobenius errors use a limit of 50 × n × machine epsilon.", "",
+    md.extend(["", "Cholesky errors use a limit of 50 × n × machine epsilon."])
+    lu_summary(out, md, {k: result[k] for k in ("portable", "accelerated") if k in result})
+    md.extend(["",
                "### Single-thread benchmark", "",
-               "| Precision | n | Blood ms | Native ms | Speedup | Blood / native peak MiB | "
+               "| Routine | Precision | n | Blood ms | Native ms | Speedup | Blood / native peak MiB | "
                "Max Blood allocations / copies across providers |",
-               "|---|---:|---:|---:|---:|---:|---:|"])
+               "|---|---|---:|---:|---:|---:|---:|---:|"])
     rows = {k: result.get(k, {}).get("timing", {}).get("sizes", []) for k in ("portable", "accelerated")}
     for kind, records in rows.items():
         for r in records:
             item = {k:v for k,v in r.items() if k not in ("times_ns", "speedup_vs_portable")}
             timings.append(dict(provider=kind, **item, speedup_vs_portable=r.get("speedup_vs_portable", 1)))
             for index, ns in enumerate(r["times_ns"], 1):
-                samples.append(dict(provider=kind, precision=r["precision"], n=r["n"], trial=index, ns=ns))
+                samples.append(dict(provider=kind, routine=r["routine"], precision=r["precision"], n=r["n"], trial=index, ns=ns))
     for a, b in zip(rows["portable"], rows["accelerated"]):
-        md.append(f"| {a['precision']} | {a['n']} | {a['median_ns']/1e6:.5f} | {b['median_ns']/1e6:.5f} | "
+        md.append(f"| {routine_label(a['routine'])} | {a['precision']} | {a['n']} | {a['median_ns']/1e6:.5f} | {b['median_ns']/1e6:.5f} | "
                   f"{b['speedup_vs_portable']:.2f}× | {mib(a['peak_rss_bytes'])} / {mib(b['peak_rss_bytes'])} | "
                   f"{max(a['max_blood_allocs'], b['max_blood_allocs'])} / "
                   f"{max(a['max_buffer_copies'], b['max_buffer_copies'])} |")
-    md.extend(["", "Medians of 11 measurements after 3 warmups. Speedup divides portable time by native time. "
+    md.extend(["", "LU solves use eight RHS columns. Medians of 11 measurements after 3 warmups. Speedup divides portable time by native time. "
                "Peaks cover the benchmark process through the last timed call. "
                "Blood counters exclude vendor allocations. Timing is informational.", "",
                "The artifact includes JSON, per-case errors, benchmark distributions, raw samples and logs.", ""])

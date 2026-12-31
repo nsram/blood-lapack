@@ -1,6 +1,6 @@
 namespace lapack.native
 
-/// Only Live may invoke these functions. Sys is visible for effect wiring.
+/// Live and LuLive use these private bindings. Sys is visible for effect wiring.
 pub extern service Sys {
     priv fn spotrf(lower: i32, n: i32, @ptr mut a: [f32], ld: i32) -> i32 = "blapack_spotrf";
     priv fn dpotrf(lower: i32, n: i32, @ptr mut a: [f64], ld: i32) -> i32 = "blapack_dpotrf";
@@ -8,4 +8,14 @@ pub extern service Sys {
         @ptr mut rhs: [f32]) -> i32 = "blapack_spotrs";
     priv fn dpotrs(lower: i32, n: i32, nrhs: i32, @ptr a: [f64], lda: i32,
         @ptr mut rhs: [f64]) -> i32 = "blapack_dpotrs";
+    priv fn sgetrf(m: i32, n: i32, @ptr mut a: [f32], @ptr mut piv: [i32]) -> i32 = "blapack_sgetrf";
+    priv fn sgetrs(trans: i32, n: i32, r: i32, @ptr a: [f32], @ptr piv: [i32],
+        @ptr mut b: [f32]) -> i32 = "blapack_sgetrs";
+    priv fn sgesv(n: i32, r: i32, @ptr mut a: [f32], @ptr mut piv: [i32],
+        @ptr mut b: [f32]) -> i32 = "blapack_sgesv";
+    priv fn dgetrf(m: i32, n: i32, @ptr mut a: [f64], @ptr mut piv: [i32]) -> i32 = "blapack_dgetrf";
+    priv fn dgetrs(trans: i32, n: i32, r: i32, @ptr a: [f64], @ptr piv: [i32],
+        @ptr mut b: [f64]) -> i32 = "blapack_dgetrs";
+    priv fn dgesv(n: i32, r: i32, @ptr mut a: [f64], @ptr mut piv: [i32],
+        @ptr mut b: [f64]) -> i32 = "blapack_dgesv";
 }

@@ -1,0 +1,220 @@
+/// Shared row-major validation, panel factorization and triangular solves.
+namespace lapack.lu
+
+pub fn rank_bound(m: u64, n: u64) -> u64 {
+    if m<n { m } else { n }
+}
+
+priv fn pivot_space(size: u64, len: u64) fails { lapack.Error } {
+    if len < size { fail lapack.Error.BufferTooSmall { expected: size, actual: len } }
+}
+
+pub fn scheck_input(m: u64,n: u64,a: [f32],lda: u64,npiv: u64) fails { lapack.Error } {
+    if m==0 || n==0 { return }
+    lapack.kernels.span(m,n,lda,a.len())?
+    pivot_space(rank_bound(m,n),npiv)?
+    for i in 0..m {
+        for j in 0..n {
+            if !a[i*lda+j].is_finite() { fail lapack.Error.NonFinite { row: i, col: j } }
+        }
+    }
+}
+
+pub fn scheck_rhs(n: u64,r: u64,b: [f32],ldb: u64) fails { lapack.Error } {
+    if n==0 || r==0 { return }
+    lapack.kernels.span(n,r,ldb,b.len())?
+    for i in 0..n {
+        for j in 0..r {
+            if !b[i*ldb+j].is_finite() { fail lapack.Error.NonFiniteRhs { row: i, col: j } }
+        }
+    }
+}
+
+/// Check every pivot before any swaps or FFI. Call only with checked spans.
+pub fn sfinish(m: u64,n: u64,a: [f32],lda: u64,piv: [i32]) fails { lapack.Error } {
+    let r = rank_bound(m,n)
+    for i in 0..r {
+        if piv[i] < (i+1).to_i32() || piv[i] > m.to_i32() {
+            fail lapack.Error.InvalidPivot { step: i+1, value: piv[i] }
+        }
+    }
+    for i in 0..m {
+        for j in 0..n { if !a[i*lda+j].is_finite() { fail lapack.Error.ArithmeticFailure } }
+    }
+    for i in 0..r {
+        if a[i*(lda+1)]==0.0f32 { fail lapack.Error.Singular { pivot: i+1 } }
+    }
+}
+
+priv fn sswap(cols: u64,mut a: [f32],ld: u64,i: u64,j: u64) {
+    if i == j { return }
+    for k in 0..cols {
+        let tmp = a[i*ld+k]
+        a[i*ld+k] = a[j*ld+k]
+        a[j*ld+k] = tmp
+    }
+}
+
+/// Apply whole-row swaps, including previous L columns and trailing columns.
+/// Update only through stop. The blocked caller handles the rest using BLAS.
+pub fn spanel(m: u64,n: u64,start: u64,end: u64,stop: u64,
+    mut a: [f32],ld: u64,mut piv: [i32]) fails { lapack.Error } {
+    for j in start..end {
+        let best = j
+        let largest = 0.0f32
+        for i in j..m {
+            let v = a[i*ld+j].abs()
+            if !v.is_finite() { fail lapack.Error.ArithmeticFailure }
+            if v>largest {
+                largest = v
+                best = i
+            }
+        }
+        piv[j] = (best+1).to_i32()
+        // Leave a zero column in place and complete subsequent pivots.
+        if largest!=0.0f32 {
+            sswap(n,mut a,ld,j,best)
+            let pivot = a[j*ld+j]
+            for i in (j+1)..m {
+                // Direct division also handles a subnormal pivot with an
+                // unrepresentable reciprocal.
+                let factor = a[i*ld+j]/pivot
+                a[i*ld+j] = factor
+                for k in (j+1)..stop {
+                    a[i*ld+k] -= factor*a[j*ld+k]
+                }
+            }
+        }
+    }
+}
+
+pub fn ssolve(op: lapack.Transpose,n: u64,r: u64,a: [f32],lda: u64,
+    piv: [i32],mut b: [f32],ldb: u64) fails { lapack.Error } {
+    if n==0 || r==0 { return }
+    scheck_input(n,n,a,lda,piv.len())?
+    scheck_rhs(n,r,b,ldb)?
+    sfinish(n,n,a,lda,piv)?
+    ssubstitute(op,n,r,a,lda,piv,mut b,ldb)?
+}
+
+pub fn ssubstitute(op: lapack.Transpose,n: u64,r: u64,a: [f32],lda: u64,
+    piv: [i32],mut b: [f32],ldb: u64) fails { lapack.Error } {
+    if n==0 || r==0 { return }
+    if op==.NoTrans {
+        for i in 0..n { sswap(r,mut b,ldb,i,piv[i].to_u64()-1) }
+        lapack.kernels.strsm(.Left,.Lower,.NoTrans,.Unit,n,r,1.0f32,a,lda,mut b,ldb)?
+        lapack.kernels.strsm(.Left,.Upper,.NoTrans,.NonUnit,n,r,1.0f32,a,lda,mut b,ldb)?
+    } else {
+        lapack.kernels.strsm(.Left,.Upper,.Trans,.NonUnit,n,r,1.0f32,a,lda,mut b,ldb)?
+        lapack.kernels.strsm(.Left,.Lower,.Trans,.Unit,n,r,1.0f32,a,lda,mut b,ldb)?
+        for step in 0..n {
+            let i = n-step-1
+            sswap(r,mut b,ldb,i,piv[i].to_u64()-1)
+        }
+    }
+}
+
+pub fn dcheck_input(m: u64,n: u64,a: [f64],lda: u64,npiv: u64) fails { lapack.Error } {
+    if m==0 || n==0 { return }
+    lapack.kernels.span(m,n,lda,a.len())?
+    pivot_space(rank_bound(m,n),npiv)?
+    for i in 0..m {
+        for j in 0..n {
+            if !a[i*lda+j].is_finite() { fail lapack.Error.NonFinite { row: i, col: j } }
+        }
+    }
+}
+
+pub fn dcheck_rhs(n: u64,r: u64,b: [f64],ldb: u64) fails { lapack.Error } {
+    if n==0 || r==0 { return }
+    lapack.kernels.span(n,r,ldb,b.len())?
+    for i in 0..n {
+        for j in 0..r {
+            if !b[i*ldb+j].is_finite() { fail lapack.Error.NonFiniteRhs { row: i, col: j } }
+        }
+    }
+}
+
+/// Check every pivot before any swaps or FFI. Call only with checked spans.
+pub fn dfinish(m: u64,n: u64,a: [f64],lda: u64,piv: [i32]) fails { lapack.Error } {
+    let r = rank_bound(m,n)
+    for i in 0..r {
+        if piv[i] < (i+1).to_i32() || piv[i] > m.to_i32() {
+            fail lapack.Error.InvalidPivot { step: i+1, value: piv[i] }
+        }
+    }
+    for i in 0..m {
+        for j in 0..n { if !a[i*lda+j].is_finite() { fail lapack.Error.ArithmeticFailure } }
+    }
+    for i in 0..r {
+        if a[i*(lda+1)]==0.0 { fail lapack.Error.Singular { pivot: i+1 } }
+    }
+}
+
+priv fn dswap(cols: u64,mut a: [f64],ld: u64,i: u64,j: u64) {
+    if i == j { return }
+    for k in 0..cols {
+        let tmp = a[i*ld+k]
+        a[i*ld+k] = a[j*ld+k]
+        a[j*ld+k] = tmp
+    }
+}
+
+/// Apply whole-row swaps, including previous L columns and trailing columns.
+/// Update only through stop. The blocked caller handles the rest using BLAS.
+pub fn dpanel(m: u64,n: u64,start: u64,end: u64,stop: u64,
+    mut a: [f64],ld: u64,mut piv: [i32]) fails { lapack.Error } {
+    for j in start..end {
+        let best = j
+        let largest = 0.0
+        for i in j..m {
+            let v = a[i*ld+j].abs()
+            if !v.is_finite() { fail lapack.Error.ArithmeticFailure }
+            if v>largest {
+                largest = v
+                best = i
+            }
+        }
+        piv[j] = (best+1).to_i32()
+        // Leave a zero column in place and complete subsequent pivots.
+        if largest!=0.0 {
+            dswap(n,mut a,ld,j,best)
+            let pivot = a[j*ld+j]
+            for i in (j+1)..m {
+                // Direct division also handles a subnormal pivot with an
+                // unrepresentable reciprocal.
+                let factor = a[i*ld+j]/pivot
+                a[i*ld+j] = factor
+                for k in (j+1)..stop {
+                    a[i*ld+k] -= factor*a[j*ld+k]
+                }
+            }
+        }
+    }
+}
+
+pub fn dsolve(op: lapack.Transpose,n: u64,r: u64,a: [f64],lda: u64,
+    piv: [i32],mut b: [f64],ldb: u64) fails { lapack.Error } {
+    if n==0 || r==0 { return }
+    dcheck_input(n,n,a,lda,piv.len())?
+    dcheck_rhs(n,r,b,ldb)?
+    dfinish(n,n,a,lda,piv)?
+    dsubstitute(op,n,r,a,lda,piv,mut b,ldb)?
+}
+
+pub fn dsubstitute(op: lapack.Transpose,n: u64,r: u64,a: [f64],lda: u64,
+    piv: [i32],mut b: [f64],ldb: u64) fails { lapack.Error } {
+    if n==0 || r==0 { return }
+    if op==.NoTrans {
+        for i in 0..n { dswap(r,mut b,ldb,i,piv[i].to_u64()-1) }
+        lapack.kernels.dtrsm(.Left,.Lower,.NoTrans,.Unit,n,r,1.0f64,a,lda,mut b,ldb)?
+        lapack.kernels.dtrsm(.Left,.Upper,.NoTrans,.NonUnit,n,r,1.0f64,a,lda,mut b,ldb)?
+    } else {
+        lapack.kernels.dtrsm(.Left,.Upper,.Trans,.NonUnit,n,r,1.0f64,a,lda,mut b,ldb)?
+        lapack.kernels.dtrsm(.Left,.Lower,.Trans,.Unit,n,r,1.0f64,a,lda,mut b,ldb)?
+        for step in 0..n {
+            let i = n-step-1
+            dswap(r,mut b,ldb,i,piv[i].to_u64()-1)
+        }
+    }
+}

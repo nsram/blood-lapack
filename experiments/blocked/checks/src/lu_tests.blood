@@ -1,0 +1,21 @@
+namespace checks_blocked
+
+test "LU solves normal and transpose with noncommuting row swaps" {
+    provide { blas.Ref, lapack.blocked.LuBlocked } { contract.lu_swaps()? }
+}
+
+test "LU rejects bad pivots, spans and nonfinite inputs before writes" {
+    provide { blas.Ref, lapack.blocked.LuBlocked } { contract.lu_invalid()? }
+}
+
+test "LU completes singular panels and reports the first zero pivot" {
+    provide { blas.Ref, lapack.blocked.LuBlocked } { contract.lu_singular()? }
+}
+
+test "LU handles subnormal pivots, tiny nonzero diagonals and overflow" {
+    provide { blas.Ref, lapack.blocked.LuBlocked } { contract.lu_scale()? }
+}
+
+test "Empty LU operations and factor-only GESV" {
+    provide { blas.Ref, lapack.blocked.LuBlocked } { contract.lu_empty()? }
+}

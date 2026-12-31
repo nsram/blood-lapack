@@ -1,0 +1,86 @@
+namespace contract
+
+/// op 0 GETRF, 1 GETRS, 2 transposed GETRS, 3 GESV. For GETRS only,
+/// reuse the packed factor. Inputs and pivot storage precede the timer.
+pub fn measure_lu(n: u64, single: bool, op: u64) -> Timing
+    needs { lapack.Lu } fails { Failure, lapack.Error } {
+    if n==0 || n>1024 || op>3 { fail .BadFactor }
+    let input = lu_design(n,n)
+    let system = input.clone()
+    if op==2 {
+        for i in 0..n {
+            for j in 0..n { system[i*n+j] = input[j*n+i] }
+        }
+    }
+    let trans: lapack.Transpose = if op==2 { .Trans } else { .NoTrans }
+    let r = if op==0 { 0u64 } else { 8u64 }
+    let reuse = op==1 || op==2
+    let rhs = if op!=0 { right_sides(system,n,r,r) } else { [] }
+    let a: Vec<f64> = if single { [] } else { input.clone() }
+    let c: Vec<f32> = []
+    let y: Vec<f32> = []
+    let piv = Vec.filled<i32>(n,0)
+    if single {
+        for v in input { c.push(v.to_f32()) }
+        for v in rhs { y.push(v.to_f32()) }
+        if reuse { lapack.Lu.sgetrf(n,n,mut c,n,mut piv)? }
+    } else if reuse {
+        lapack.Lu.dgetrf(n,n,mut a,n,mut piv)?
+    }
+    let times_ns = Vec.with_capacity<u64>(11)
+    let relative_error = 0.0f64
+    let max_blood_allocs = 0u64
+    let max_blood_bytes = 0u64
+    let max_buffer_copies = 0u64
+    let peak_rss_bytes = 0u64
+    for trial in 0..14 {
+        let d: Vec<f64> = if reuse { [] } else { a.clone() }
+        let s: Vec<f32> = if reuse { [] } else { c.clone() }
+        let x: Vec<f64> = if single { [] } else { rhs.clone() }
+        let z = y.clone()
+        let before = std.perf.heap_allocs()
+        let bytes = std.perf.heap_bytes()
+        let copies = std.perf.buffer_copies()
+        let start = std.perf.now_ns()
+        if single {
+            if reuse { lapack.Lu.sgetrs(trans,n,r,c,n,piv,mut z,r)? }
+            else if op==0 { lapack.Lu.sgetrf(n,n,mut s,n,mut piv)? }
+            else { lapack.Lu.sgesv(n,r,mut s,n,mut piv,mut z,r)? }
+        } else {
+            if reuse { lapack.Lu.dgetrs(trans,n,r,a,n,piv,mut x,r)? }
+            else if op==0 { lapack.Lu.dgetrf(n,n,mut d,n,mut piv)? }
+            else { lapack.Lu.dgesv(n,r,mut d,n,mut piv,mut x,r)? }
+        }
+        let elapsed = std.perf.now_ns()-start
+        let allocated = std.perf.heap_allocs()-before
+        let allocated_bytes = std.perf.heap_bytes()-bytes
+        let copied = std.perf.buffer_copies()-copies
+        let last = if op==0 {
+            if single { s[n*n-1].to_f64() } else { d[n*n-1] }
+        } else {
+            if single { z[n*r-1].to_f64() } else { x[n*r-1] }
+        }
+        if !last.is_finite() { fail .BadFactor }
+        if trial>=3 {
+            times_ns.push(elapsed)
+            if allocated>max_blood_allocs { max_blood_allocs = allocated }
+            if allocated_bytes>max_blood_bytes { max_blood_bytes = allocated_bytes }
+            if copied>max_buffer_copies { max_buffer_copies = copied }
+        }
+        if trial==13 {
+            if std.perf.peak_rss_bytes() is .Some(peak) { peak_rss_bytes = peak }
+            if single {
+                for v in s { d.push(v.to_f64()) }
+                for v in z { x.push(v.to_f64()) }
+            }
+            if !reuse { relative_error = lu_reconstruction(n,n,input,d,n,piv,single)? }
+            if op!=0 {
+                let (back,forward) = errors(system,rhs,x,n,r,r,single)?
+                if back>relative_error { relative_error = back }
+                if forward>relative_error { relative_error = forward }
+            }
+        }
+    }
+    Timing { single, n, nrhs: r, upper: false, times_ns: move times_ns, max_blood_allocs,
+             max_blood_bytes, max_buffer_copies, peak_rss_bytes, relative_error }
+}

@@ -1,14 +1,14 @@
-"""Job summary and row-oriented evidence for the optional Cholesky experiment."""
+"""Job summary and row-oriented evidence for the optional Cholesky and LU experiment."""
 import os
 import platform
 
-from ci_report import mib, write_csv
+from ci_report import lu_summary, mib, routine_label, write_csv
 
 
 def publish(out, results):
     env = results.get("environment", {})
     names = list(results.get("providers", {}))
-    lines = [f"## Cholesky experiment · {platform.system()} {platform.machine()} · {results['status']}", "",
+    lines = [f"## Cholesky and LU experiment · {platform.system()} {platform.machine()} · {results['status']}", "",
              f"{results.get('blood', 'Blood')} · {env.get('cpu', '')} · "
              f"{env.get('logical_cpus', '?')} logical CPUs · {results['elapsed_seconds']:.1f} s", "",
              f"{env.get('clang', '')} · " + " ".join(env.get("provider", "").split())
@@ -50,7 +50,7 @@ def publish(out, results):
                               max(m["max_blood_allocs"] for m in flat),
                               max(m["max_blood_bytes"] for m in flat),
                               max(m["max_buffer_copies"] for m in flat)))
-    lines.extend(["", "### Worst relative errors", "",
+    lines.extend(["", "### Worst Cholesky relative errors", "",
                   "| Build | Type | Reconstruction | Solve residual | Solution error |",
                   "|---|---|---:|---:|---:|"])
     for label, data in results.get("providers", {}).items():
@@ -58,21 +58,22 @@ def publish(out, results):
             lines.append(f"| {label} | {typ} | {data['sweep']['worst_'+typ]:.3e} | "
                          f"{data['solve']['worst_residual_'+typ]:.3e} | "
                          f"{data['solve']['worst_forward_'+typ]:.3e} |")
+    lu_summary(out, lines, results.get("providers", {}))
     if results.get("summary"):
         lines.extend(["", "### Median milliseconds", "",
-                      "| Routine | Triangle | Type | n | " + " | ".join(names)
+                      "| Routine | Layout | Type | n | " + " | ".join(names)
                       + " | Scalar / upstream | Upstream / native |",
                       "|---|---|---|---:|" + "---:|" * (len(names)+2)])
         for key, row in results["summary"].items():
             routine, side, typ, n = key.split("-")
             values = " | ".join(f"{row[name]['median_ns']/1e6:.5f}" for name in names)
             ratio = row["upstream"]["median_ns"]/row["accelerated"]["median_ns"]
-            routine = routine.replace("potrs", "POTRS × ").upper()
+            routine = routine_label(routine.replace("potrs", "POTRS × "))
             lines.append(f"| {routine} | {side} | {typ} | {n} | {values} | "
                          f"{row['upstream']['speedup_vs_ref']:.2f}× | {ratio:.2f}× |")
         lines.extend(["", f"{results['rounds']} rotating rounds. Each process measures 11 calls "
-                      "after three warmups. POTRS reuses the factor. All pure builds share the same "
-                      "solver. Timings are informational.", "",
+                      "after three warmups. POTRS and GETRS reuse the factor. LU solves use eight RHS columns. "
+                      "Timings are informational.", "",
                       "| Build | Peak MiB | Allocations | Blood bytes | Buffer copies |",
                       "|---|---:|---:|---:|---:|"])
         for name, peak, allocations, size, copies in providers:

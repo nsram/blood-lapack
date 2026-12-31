@@ -1,0 +1,141 @@
+namespace contract
+
+/// A non-symmetric system whose two swaps do not commute. A reversed
+/// permutation in the normal solve or a forward one in the transpose fails.
+pub fn lu_swaps() needs { lapack.Lu } fails { lapack.Error, Failure } {
+    let a = [0.0f64,1.0,2.0,-99.0,2.0,0.0,1.0,-99.0,1.0,4.0,0.0]
+    let piv = [-1i32,-1,-1,71]
+    lapack.Lu.dgetrf(3,3,mut a,4,mut piv)?
+    if piv[0]!=2 || piv[1]!=3 || piv[2]!=3 || piv[3]!=71 { fail .BadFactor }
+    let packed = [2.0f64,0.0,1.0,-99.0,0.5,4.0,-0.5,-99.0,0.0,0.25,2.125]
+    let b = [4.0f64,-1.0,-77.0,5.0,3.0,-77.0,-7.0,6.0]
+    let c = [-1.0f64,1.0,-77.0,13.0,-2.0,-77.0,0.0,5.0]
+    lapack.Lu.dgetrs(.NoTrans,3,2,a,4,piv,mut b,3)?
+    lapack.Lu.dgetrs(.Trans,3,2,a,4,piv,mut c,3)?
+    let want = [1.0f64,2.0,-77.0,-2.0,1.0,-77.0,3.0,-1.0]
+    for i in 0..11u64 { if a[i]!=packed[i] { fail .GuardChanged } }
+    for i in 0..8u64 {
+        if (b[i]-want[i]).abs()>1e-13 || (c[i]-want[i]).abs()>1e-13 { fail .BadFactor }
+    }
+    let f = [0.0f32,1.0,2.0,2.0,0.0,1.0,1.0,4.0,0.0]
+    let rhs = [4.0f32,5.0,-7.0]
+    lapack.Lu.sgesv(3,1,mut f,3,mut piv,mut rhs,1)?
+    if (rhs[0]-1.0f32).abs()>1e-5f32 || (rhs[1]+2.0f32).abs()>1e-5f32 ||
+        (rhs[2]-3.0f32).abs()>1e-5f32 || piv[3]!=71 { fail .BadFactor }
+}
+
+pub fn lu_invalid() needs { lapack.Lu } fails { Failure, lapack.Error } {
+    let a = [2.0f64,0.0,1.0,4.0]
+    let b = [1.0f64,2.0]
+    let short = [1i32]
+    let piv = [91i32,92]
+    expect(try lapack.Lu.dgetrf(2,2,mut a,2,mut short),
+        lapack.Error.BufferTooSmall { expected: 2, actual: 1 })?
+    expect(try lapack.Lu.dgetrf(2,2,mut a,1,mut piv),
+        lapack.Error.InvalidLeadingDim { expected: 2, actual: 1 })?
+    expect(try lapack.Lu.dgetrf(2,2,mut a,3,mut piv),
+        lapack.Error.BufferTooSmall { expected: 5, actual: 4 })?
+    expect(try lapack.Lu.dgetrf(std.u64.MAX,1,mut a,1,mut piv),
+        lapack.Error.DimensionOverflow)?
+    expect(try lapack.Lu.dgesv(2,1,mut a,2,mut piv,mut b,2),
+        lapack.Error.BufferTooSmall { expected: 3, actual: 2 })?
+    let nan = std.f64.from_bits(0x7ff8000000001055)
+    b[1] = nan
+    expect(try lapack.Lu.dgesv(2,1,mut a,2,mut piv,mut b,1),
+        lapack.Error.NonFiniteRhs { row: 1, col: 0 })?
+    if b[1].to_bits()!=nan.to_bits() { fail .GuardChanged }
+    b[1] = 2.0
+    a[3] = nan
+    expect(try lapack.Lu.dgesv(2,1,mut a,2,mut piv,mut b,1),
+        lapack.Error.NonFinite { row: 1, col: 1 })?
+    if short[0]!=1 || piv[0]!=91 || piv[1]!=92 || a[2]!=1.0 || a[3].to_bits()!=nan.to_bits() {
+        fail .PartialValidation
+    }
+    a[3] = 4.0
+    piv[0] = 2
+    for bad in [-1i32,0,1,3] {
+        piv[1] = bad
+        expect(try lapack.Lu.dgetrs(.NoTrans,2,1,a,2,piv,mut b,1),
+            lapack.Error.InvalidPivot { step: 2, value: bad })?
+    }
+    piv[1] = 2
+    a[3] = 0.0
+    expect(try lapack.Lu.dgetrs(.Trans,2,1,a,2,piv,mut b,1),
+        lapack.Error.Singular { pivot: 2 })?
+    if b[0]!=1.0 || b[1]!=2.0 { fail .PartialValidation }
+    // Exercise a real backend even if all earlier errors were caught before FFI.
+    a[3] = 4.0
+    lapack.Lu.dgetrf(2,2,mut a,2,mut piv)?
+}
+
+pub fn lu_singular() needs { lapack.Lu } fails { Failure } {
+    let n = 35u64
+    for step in [1u64,16,17,34,35] {
+        let a = Vec.filled<f64>(n*n,0.0)
+        let s = Vec.filled<f32>(n*n,0.0f32)
+        let piv = Vec.filled<i32>(n,-1)
+        let rhs = Vec.filled<f64>(n,7.0)
+        for k in 0..n {
+            if k+1!=step && k!=n-1 {
+                a[k*(n+1)] = 2.0
+                s[k*(n+1)] = 2.0f32
+            }
+        }
+        let err = lapack.Error.Singular { pivot: step }
+        expect(try lapack.Lu.dgesv(n,1,mut a,n,mut piv,mut rhs,1),err)?
+        for k in 0..n {
+            if rhs[k]!=7.0 || piv[k]!=(k+1).to_i32() { fail .BadFactor }
+            piv[k] = -1
+        }
+        expect(try lapack.Lu.sgetrf(n,n,mut s,n,mut piv),err)?
+        for k in 0..n { if piv[k]!=(k+1).to_i32() { fail .BadFactor } }
+    }
+}
+
+pub fn lu_scale() needs { lapack.Lu } fails { lapack.Error, Failure } {
+    let piv = [0i32,0]
+    // A reciprocal would overflow. Direct division gives an exact multiplier.
+    let d = [std.f64.from_bits(2),std.f64.from_bits(1)]
+    let s = [std.f32.from_bits(2),std.f32.from_bits(1)]
+    lapack.Lu.dgetrf(2,1,mut d,1,mut piv)?
+    lapack.Lu.sgetrf(2,1,mut s,1,mut piv)?
+    if d[1]!=0.5 || s[1]!=0.5f32 { fail .BadFactor }
+    let t = std.f64.from_bits(2)
+    let tiny = [t,0.0,std.f64.from_bits(1),t]
+    let z = [t,t]
+    lapack.Lu.dgesv(2,1,mut tiny,2,mut piv,mut z,1)?
+    if tiny[2]!=0.5 || tiny[3]!=t || z[0]!=1.0 || z[1]!=0.5 { fail .BadFactor }
+    z[0] = t
+    z[1] = t
+    lapack.Lu.dgetrs(.Trans,2,1,tiny,2,piv,mut z,1)?
+    if z[0]!=0.5 || z[1]!=1.0 { fail .BadFactor }
+    let u = std.f32.from_bits(2)
+    let small = [u,0.0f32,std.f32.from_bits(1),u]
+    let y = [u,u]
+    lapack.Lu.sgesv(2,1,mut small,2,mut piv,mut y,1)?
+    if small[2]!=0.5f32 || small[3]!=u || y[0]!=1.0f32 || y[1]!=0.5f32 { fail .BadFactor }
+    y[0] = u
+    y[1] = u
+    lapack.Lu.sgetrs(.Trans,2,1,small,2,piv,mut y,1)?
+    if y[0]!=0.5f32 || y[1]!=1.0f32 { fail .BadFactor }
+    let a = [1.0f64,1.0,1.0,std.f64.from_bits(0x3ff0000000000001)]
+    lapack.Lu.dgetrf(2,2,mut a,2,mut piv)?
+    if a[3]!=2.220446049250313e-16f64 { fail .BadFactor }
+    let huge = std.f32.from_bits(0x7f7fffff)
+    let over = [1.0f32,huge,1.0,-huge]
+    expect(try lapack.Lu.sgetrf(2,2,mut over,2,mut piv),lapack.Error.ArithmeticFailure)?
+}
+
+pub fn lu_empty() needs { lapack.Lu } fails { lapack.Error, Failure } {
+    let a: Vec<f64> = []
+    let b: Vec<f64> = []
+    let piv: Vec<i32> = []
+    lapack.Lu.dgetrf(0,7,mut a,0,mut piv)?
+    lapack.Lu.dgetrf(7,0,mut a,0,mut piv)?
+    lapack.Lu.dgetrs(.Trans,3,0,a,0,piv,mut b,0)?
+    lapack.Lu.dgesv(0,3,mut a,0,mut piv,mut b,0)?
+    let x = [1.0f64,2.0,2.0,1.0]
+    let p = [0i32,0]
+    lapack.Lu.dgesv(2,0,mut x,2,mut p,mut b,0)?
+    if p[0]!=2 || x[3]!=1.5 { fail .BadFactor }
+}
