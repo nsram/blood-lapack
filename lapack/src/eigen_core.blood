@@ -1,0 +1,160 @@
+/// A symmetric Jacobi step only needs one copy of each off-diagonal pair.
+/// Store the lower triangle row by row, including the diagonal. Eigenvectors
+/// accumulate as rows of Qᵀ, so an entire vector pair is contiguous.
+namespace lapack.eigen
+
+@derive(std.Eq, Copy)
+pub enum Job { Values, Vectors }
+
+@inline(always)
+priv fn start(i: u64) -> u64 { i*(i+1)/2 }
+
+// For G = c [[1,t],[-t,1]], choose |t| <= 1 so (Gᵀ A G)[p,q] vanishes.
+// Divide by the larger magnitude before squaring. Equal diagonals require
+// a 45 degree rotation even for a negative off-diagonal entry.
+priv fn tangent(diff: f64,off: f64) -> f64 {
+    let gap = diff.abs()
+    let cross = 2.0*off.abs()
+    let mag = 0.0f64
+    if gap>cross {
+        let r = cross/gap
+        mag = r/(1.0+(1.0+r*r).sqrt())
+    } else {
+        let r = gap/cross
+        mag = 1.0/(r+(1.0+r*r).sqrt())
+    }
+    if (diff<0.0)!=(off<0.0) { -mag } else { mag }
+}
+
+@inline(always)
+priv fn pair(mut b: [f64],x: u64,y: u64,c: f64,t: f64) {
+    let left = b[x]
+    let right = b[y]
+    b[x] = c*(left-t*right)
+    b[y] = c*(t*left+right)
+}
+
+priv fn sweep(n: u64,mut b: [f64],mut qt: [f64],simd: bool,limit: u64)
+    fails { lapack.Error } {
+    let vectors = qt.len()!=0
+    if vectors { for j in 0..n { qt[j*n+j] = 1.0 } }
+    for _ in 0..limit {
+        let changed = false
+        for p in 0..n {
+            let rp = start(p)
+            for q in (p+1)..n {
+                let rq = start(q)
+                let off = b[rq+p]
+                if off==0.0 { continue }
+                let x = b[rp+p]
+                let y = b[rq+q]
+                let size = if x.abs()>y.abs() { x.abs() } else { y.abs() }
+                // The maximum gives only a cheap screen. A small coupling
+                // to a zero diagonal can determine a tiny signed eigenvalue.
+                // Skip only below epsilon times the geometric mean.
+                if off.abs()<=2.220446049250313e-16*size {
+                    let local = x.abs().sqrt()*y.abs().sqrt()
+                    if off.abs()<=2.220446049250313e-16*local { continue }
+                }
+                let t = tangent(y-x,off)
+                let c = 1.0/(1.0+t*t).sqrt()
+                b[rp+p] = x-t*off
+                b[rq+q] = y+t*off
+                b[rq+p] = 0.0
+                // k<p uses two contiguous prefixes. The middle and final
+                // regions contain strided entries of one or both columns.
+                lapack.jacobi.rotate(mut b,rp,rq,p,c,t,simd)
+                for k in (p+1)..q { pair(mut b,start(k)+p,rq+k,c,t) }
+                for k in (q+1)..n { pair(mut b,start(k)+p,start(k)+q,c,t) }
+                if vectors { lapack.jacobi.rotate(mut qt,p*n,q*n,n,c,t,simd) }
+                changed = true
+            }
+        }
+        if !changed { return }
+    }
+    fail lapack.Error.NoConvergence
+}
+
+priv fn solve(n: u64,mut b: [f64],mut qt: [f64],simd: bool) fails { lapack.Error } {
+    let scale = lapack.jacobi.rescale(mut b)?
+    sweep(n,mut b,mut qt,simd,64)?
+    // Unscale once, then sort signed eigenvalues and their corresponding rows.
+    for j in 0..n {
+        let index = start(j)+j
+        b[index] /= scale
+        if !b[index].is_finite() { fail lapack.Error.ArithmeticFailure }
+    }
+    for j in 0..n {
+        let pos = j
+        for k in (j+1)..n {
+            if b[start(k)+k]<b[start(pos)+pos] { pos = k }
+        }
+        if pos!=j {
+            let temp = b[start(j)+j]
+            b[start(j)+j] = b[start(pos)+pos]
+            b[start(pos)+pos] = temp
+            if qt.len()!=0 {
+                for i in 0..n {
+                    let v = qt[j*n+i]
+                    qt[j*n+i] = qt[pos*n+i]
+                    qt[pos*n+i] = v
+                }
+            }
+        }
+    }
+}
+
+pub fn scheck(triangle: lapack.Triangle,n: u64,a: [f32],lda: u64,nvalues: u64,
+    ldq: u64,nq: u64,job: Job) fails { lapack.Error } {
+    lapack.validate_s(triangle,n,a,lda)?
+    lapack.qr.space(n,nvalues)?
+    if job==.Vectors { lapack.kernels.span(n,n,ldq,nq)? }
+}
+
+pub fn sdecompose(triangle: lapack.Triangle,n: u64,a: [f32],lda: u64,mut values: [f32],
+    mut q: [f32],ldq: u64,job: Job,simd: bool) fails { lapack.Error } {
+    if n==0 { return }
+    scheck(triangle,n,a,lda,values.len(),ldq,q.len(),job)?
+    let b = Vec.filled<f64>(start(n),0.0)
+    for i in 0..n {
+        for j in 0..(i+1) {
+            let at = if triangle==.Lower { i*lda+j } else { j*lda+i }
+            b[start(i)+j] = a[at].to_f64()
+        }
+    }
+    let qt = Vec.filled<f64>(if job==.Vectors { n*n } else { 0 },0.0)
+    solve(n,mut b,mut qt,simd)?
+    for j in 0..n {
+        if !b[start(j)+j].to_f32().is_finite() { fail lapack.Error.ArithmeticFailure }
+    }
+    for j in 0..n {
+        values[j] = b[start(j)+j].to_f32()
+        if job==.Vectors { for i in 0..n { q[i*ldq+j] = qt[j*n+i].to_f32() } }
+    }
+}
+
+pub fn dcheck(triangle: lapack.Triangle,n: u64,a: [f64],lda: u64,nvalues: u64,
+    ldq: u64,nq: u64,job: Job) fails { lapack.Error } {
+    lapack.validate_d(triangle,n,a,lda)?
+    lapack.qr.space(n,nvalues)?
+    if job==.Vectors { lapack.kernels.span(n,n,ldq,nq)? }
+}
+
+pub fn ddecompose(triangle: lapack.Triangle,n: u64,a: [f64],lda: u64,mut values: [f64],
+    mut q: [f64],ldq: u64,job: Job,simd: bool) fails { lapack.Error } {
+    if n==0 { return }
+    dcheck(triangle,n,a,lda,values.len(),ldq,q.len(),job)?
+    let b = Vec.filled<f64>(start(n),0.0)
+    for i in 0..n {
+        for j in 0..(i+1) {
+            let at = if triangle==.Lower { i*lda+j } else { j*lda+i }
+            b[start(i)+j] = a[at]
+        }
+    }
+    let qt = Vec.filled<f64>(if job==.Vectors { n*n } else { 0 },0.0)
+    solve(n,mut b,mut qt,simd)?
+    for j in 0..n {
+        values[j] = b[start(j)+j]
+        if job==.Vectors { for i in 0..n { q[i*ldq+j] = qt[j*n+i] } }
+    }
+}

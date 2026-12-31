@@ -1,0 +1,107 @@
+namespace lapack.native
+
+// SYEVD JOBZ='V' needs 1+6*n+2*n*n real and 3+5*n integer entries.
+// Check before the query, since the provider may use signed LP64 arithmetic.
+priv fn eigen_minima(n: u64,job: lapack.eigen.Job) -> (u64,u64) fails { lapack.Error } {
+    if n<=1 { return (1,1) }
+    if n>46340 { fail lapack.Error.DimensionOverflow }
+    if job==.Values { return (2*n+1,1) }
+    if n>32766 { fail lapack.Error.DimensionOverflow }
+    (1+6*n+2*n*n,3+5*n)
+}
+
+priv fn integer_len(query: i32,minimum: u64) -> u64 fails { lapack.Error } {
+    if query<1 { fail lapack.Error.DimensionOverflow }
+    if query.to_u64()<minimum { minimum } else { query.to_u64() }
+}
+
+priv fn ssymmetric(triangle: lapack.Triangle,n: u64,a: [f32],lda: u64,mut values: [f32],
+    mut q: [f32],ldq: u64,job: lapack.eigen.Job) needs { Sys } fails { lapack.Error } {
+    if n==0 { return }
+    lapack.eigen.scheck(triangle,n,a,lda,values.len(),ldq,q.len(),job)?
+    let (minimum,imin) = eigen_minima(n,job)?
+    let vectors = if job==.Vectors { 1i32 } else { 0i32 }
+    let col = Vec.filled<f32>(n*n,0.0f32)
+    for j in 0..n {
+        for i in j..n {
+            let at = if triangle==.Lower { i*lda+j } else { j*lda+i }
+            col[j*n+i] = a[at]
+        }
+    }
+    let d = Vec.filled<f32>(n,0.0f32)
+    let query = [0.0f32]
+    let iq = [0i32]
+    spectral_status(Sys.ssyevd(vectors,n.to_i32(),mut col,mut d,mut query,-1,mut iq,-1))?
+    let size = workspace_len(query[0].to_f64(),minimum)?
+    let isize = integer_len(iq[0],imin)?
+    let work = Vec.filled<f32>(size,0.0f32)
+    let iw = Vec.filled<i32>(isize,0)
+    spectral_status(Sys.ssyevd(vectors,n.to_i32(),mut col,mut d,
+        mut work,size.to_i32(),mut iw,isize.to_i32()))?
+    for i in 0..n {
+        if !d[i].is_finite() || (i>0 && d[i]<d[i-1]) { fail lapack.Error.ArithmeticFailure }
+    }
+    if job==.Vectors {
+        lapack.qr.sfinite(n,n,col,n)?
+        sunpack(n,n,col,mut q,ldq)
+    }
+    for i in 0..n { values[i] = d[i] }
+}
+
+priv fn dsymmetric(triangle: lapack.Triangle,n: u64,a: [f64],lda: u64,mut values: [f64],
+    mut q: [f64],ldq: u64,job: lapack.eigen.Job) needs { Sys } fails { lapack.Error } {
+    if n==0 { return }
+    lapack.eigen.dcheck(triangle,n,a,lda,values.len(),ldq,q.len(),job)?
+    let (minimum,imin) = eigen_minima(n,job)?
+    let vectors = if job==.Vectors { 1i32 } else { 0i32 }
+    let col = Vec.filled<f64>(n*n,0.0)
+    for j in 0..n {
+        for i in j..n {
+            let at = if triangle==.Lower { i*lda+j } else { j*lda+i }
+            col[j*n+i] = a[at]
+        }
+    }
+    let d = Vec.filled<f64>(n,0.0)
+    let query = [0.0f64]
+    let iq = [0i32]
+    spectral_status(Sys.dsyevd(vectors,n.to_i32(),mut col,mut d,mut query,-1,mut iq,-1))?
+    let size = workspace_len(query[0],minimum)?
+    let isize = integer_len(iq[0],imin)?
+    let work = Vec.filled<f64>(size,0.0)
+    let iw = Vec.filled<i32>(isize,0)
+    spectral_status(Sys.dsyevd(vectors,n.to_i32(),mut col,mut d,
+        mut work,size.to_i32(),mut iw,isize.to_i32()))?
+    for i in 0..n {
+        if !d[i].is_finite() || (i>0 && d[i]<d[i-1]) { fail lapack.Error.ArithmeticFailure }
+    }
+    if job==.Vectors {
+        lapack.qr.dfinite(n,n,col,n)?
+        dunpack(n,n,col,mut q,ldq)
+    }
+    for i in 0..n { values[i] = d[i] }
+}
+
+/// Column-major SYEVD. Native input is private scratch for both jobs.
+pub layer EigenLive: lapack.Eigen needs { Sys } {
+    fn ssyevd(triangle: lapack.Triangle, n: u64, a: [f32], lda: u64,
+        mut values: [f32], mut q: [f32], ldq: u64) fails { lapack.Error } {
+        ssymmetric(triangle,n,a,lda,mut values,mut q,ldq,.Vectors)?
+    }
+
+    fn ssyevd_values(triangle: lapack.Triangle, n: u64, a: [f32], lda: u64,
+        mut values: [f32]) fails { lapack.Error } {
+        let empty: Vec<f32> = []
+        ssymmetric(triangle,n,a,lda,mut values,mut empty,0,.Values)?
+    }
+
+    fn dsyevd(triangle: lapack.Triangle, n: u64, a: [f64], lda: u64,
+        mut values: [f64], mut q: [f64], ldq: u64) fails { lapack.Error } {
+        dsymmetric(triangle,n,a,lda,mut values,mut q,ldq,.Vectors)?
+    }
+
+    fn dsyevd_values(triangle: lapack.Triangle, n: u64, a: [f64], lda: u64,
+        mut values: [f64]) fails { lapack.Error } {
+        let empty: Vec<f64> = []
+        dsymmetric(triangle,n,a,lda,mut values,mut empty,0,.Values)?
+    }
+}

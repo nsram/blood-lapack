@@ -1,0 +1,200 @@
+namespace contract
+
+@derive(std.Json)
+pub struct EigenObservation {
+    n: u64, family: u64, power: i32, upper: bool, pad: u64, single: bool,
+    residual: f64, reconstruction: f64, orthogonality: f64,
+    spectrum: f64, values_only: f64, projector: f64,
+}
+
+// Ordered spectra. Rounding the entries of the synthesized matrix can
+// perturb a multiple or zero eigenvalue, so compare the spectrum normwise.
+priv fn eigen_spectrum(n: u64,family: u64) -> Vec<f64> {
+    let d = Vec.filled<f64>(n,0.0)
+    let step = 1.0f64
+    for i in 0..n {
+        if family==0 { d[i] = 4.0*i.to_f64()/n.to_f64()-1.75 }
+        else if family==1 { d[i] = if i<2 { -3.0 } else { 1.0+i.to_f64()/n.to_f64() } }
+        else if family==2 && i+1==n { d[i] = 2.0 }
+        else if family==4 { d[i] = 1.0+i.to_f64()*1e-6 }
+        else if family==5 {
+            d[n-1-i] = step
+            step *= 0.5
+        }
+        // Family 3 is identically zero.
+    }
+    move d
+}
+
+// Independent orthogonal similarity H D Hᵀ. Copy the symmetric half exactly.
+priv fn eigen_matrix(n: u64,d: [f64]) -> Vec<f64> {
+    let h = basis(n,7)
+    similarity(n,d,h)
+}
+
+priv fn similarity(n: u64,d: [f64],h: [f64]) -> Vec<f64> {
+    let a = Vec.filled<f64>(n*n,0.0)
+    for i in 0..n {
+        for j in 0..(i+1) {
+            let v = 0.0f64
+            for k in 0..n { v += h[i*n+k]*d[k]*h[j*n+k] }
+            a[i*n+j] = v
+            a[j*n+i] = v
+        }
+    }
+    move a
+}
+
+priv fn eigen_ratio(err: f64,mass: f64,limit: f64) -> f64 fails { Failure } {
+    if mass==0.0 && err!=0.0 { fail .Reconstruction }
+    checked_ratio(err,if mass==0.0 { 1.0 } else { mass },limit)?
+}
+
+priv fn spectrum_error(d: [f64],known: [f64],limit: f64) -> f64 fails { Failure } {
+    let err = 0.0f64
+    let mass = 0.0f64
+    for i in 0..d.len() {
+        if !d[i].is_finite() || (i>0 && d[i]<d[i-1]) { fail .BadFactor }
+        let diff = d[i]-known[i]
+        err += diff*diff
+        mass += known[i]*known[i]
+    }
+    eigen_ratio(err,mass,limit)?
+}
+
+// Independently evaluate A Q - Q D, A - Q D Qᵀ and Qᵀ Q - I in f64.
+priv fn eigen_errors(n: u64,a: [f64],d: [f64],q: [f64],limit: f64)
+    -> (f64,f64,f64) fails { Failure } {
+    let mass = 0.0f64
+    let residual = 0.0f64
+    let reconstruction = 0.0f64
+    let orth = 0.0f64
+    for i in 0..n {
+        for j in 0..n {
+            let r = -q[i*n+j]*d[j]
+            let x = -a[i*n+j]
+            let dot = if i==j { -1.0f64 } else { 0.0f64 }
+            for k in 0..n {
+                r += a[i*n+k]*q[k*n+j]
+                x += q[i*n+k]*d[k]*q[j*n+k]
+                dot += q[k*n+i]*q[k*n+j]
+            }
+            residual += r*r
+            reconstruction += x*x
+            orth += dot*dot
+            mass += a[i*n+j]*a[i*n+j]
+        }
+    }
+    (eigen_ratio(residual,mass,limit)?,eigen_ratio(reconstruction,mass,limit)?,
+        checked_ratio(orth,n.to_f64(),limit)?)
+}
+
+priv fn seigen_case(n: u64,family: u64,upper: bool,pad: u64,power: i32,scale: f64)
+    -> EigenObservation needs { lapack.Eigen } fails { Failure, lapack.Error } {
+    let known = eigen_spectrum(n,family)
+    let input = eigen_matrix(n,known)
+    let triangle: lapack.Triangle = if upper { .Upper } else { .Lower }
+    let guard = std.f32.from_bits(0x7fc01031)
+    let lda = n+pad
+    let ldq = n+2*pad
+    let a = Vec.filled<f32>((n-1)*lda+n,guard)
+    let q = Vec.filled<f32>((n-1)*ldq+n,guard)
+    let w = Vec.filled<f32>(n+1,guard)
+    let v = Vec.filled<f32>(n+1,guard)
+    for i in 0..n {
+        for j in 0..n {
+            let value = (input[i*n+j]*scale).to_f32()
+            if (upper && i<=j) || (!upper && i>=j) { a[i*lda+j] = value }
+            input[i*n+j] = value.to_f64()/scale
+        }
+    }
+    let original = a.clone()
+    lapack.Eigen.ssyevd(triangle,n,a,lda,mut w,mut q,ldq)?
+    for i in 0..a.len() { if a[i].to_bits()!=original[i].to_bits() { fail .GuardChanged } }
+    lapack.Eigen.ssyevd_values(triangle,n,a,lda,mut v)?
+    for i in 0..a.len() { if a[i].to_bits()!=original[i].to_bits() { fail .GuardChanged } }
+    if w[n].to_bits()!=guard.to_bits() || v[n].to_bits()!=guard.to_bits() { fail .GuardChanged }
+    let d: Vec<f64> = []
+    let vals: Vec<f64> = []
+    let vectors: Vec<f64> = []
+    for i in 0..n {
+        d.push(w[i].to_f64()/scale)
+        vals.push(v[i].to_f64()/scale)
+    }
+    for i in 0..q.len() {
+        if i%ldq<n { vectors.push(q[i].to_f64()) }
+        else if q[i].to_bits()!=guard.to_bits() { fail .GuardChanged }
+    }
+    let limit = qr_bound(n,n,true)
+    let spectrum = spectrum_error(d,known,limit)?
+    let values_only = spectrum_error(vals,known,limit)?
+    let (residual,reconstruction,orthogonality) = eigen_errors(n,input,d,vectors,limit)?
+    let projector = if family==1 && n>=2 { subspace(n,7,vectors,n,1,limit)? } else { 0.0 }
+    EigenObservation { n,family,power,upper,pad,single: true,residual,reconstruction,
+        orthogonality,spectrum,values_only,projector }
+}
+
+priv fn deigen_case(n: u64,family: u64,upper: bool,pad: u64,power: i32,scale: f64)
+    -> EigenObservation needs { lapack.Eigen } fails { Failure, lapack.Error } {
+    let known = eigen_spectrum(n,family)
+    let input = eigen_matrix(n,known)
+    let triangle: lapack.Triangle = if upper { .Upper } else { .Lower }
+    let guard = std.f64.from_bits(0x7ff8000000001031)
+    let lda = n+pad
+    let ldq = n+2*pad
+    let a = Vec.filled<f64>((n-1)*lda+n,guard)
+    let q = Vec.filled<f64>((n-1)*ldq+n,guard)
+    let w = Vec.filled<f64>(n+1,guard)
+    let v = Vec.filled<f64>(n+1,guard)
+    for i in 0..n {
+        for j in 0..n {
+            let value = (input[i*n+j]*scale)
+            if (upper && i<=j) || (!upper && i>=j) { a[i*lda+j] = value }
+            input[i*n+j] = value/scale
+        }
+    }
+    let original = a.clone()
+    lapack.Eigen.dsyevd(triangle,n,a,lda,mut w,mut q,ldq)?
+    for i in 0..a.len() { if a[i].to_bits()!=original[i].to_bits() { fail .GuardChanged } }
+    lapack.Eigen.dsyevd_values(triangle,n,a,lda,mut v)?
+    for i in 0..a.len() { if a[i].to_bits()!=original[i].to_bits() { fail .GuardChanged } }
+    if w[n].to_bits()!=guard.to_bits() || v[n].to_bits()!=guard.to_bits() { fail .GuardChanged }
+    let d: Vec<f64> = []
+    let vals: Vec<f64> = []
+    let vectors: Vec<f64> = []
+    for i in 0..n {
+        d.push(w[i]/scale)
+        vals.push(v[i]/scale)
+    }
+    for i in 0..q.len() {
+        if i%ldq<n { vectors.push(q[i]) }
+        else if q[i].to_bits()!=guard.to_bits() { fail .GuardChanged }
+    }
+    let limit = qr_bound(n,n,false)
+    let spectrum = spectrum_error(d,known,limit)?
+    let values_only = spectrum_error(vals,known,limit)?
+    let (residual,reconstruction,orthogonality) = eigen_errors(n,input,d,vectors,limit)?
+    let projector = if family==1 && n>=2 { subspace(n,7,vectors,n,1,limit)? } else { 0.0 }
+    EigenObservation { n,family,power,upper,pad,single: false,residual,reconstruction,
+        orthogonality,spectrum,values_only,projector }
+}
+
+pub fn eigen_grid() -> Vec<EigenObservation> needs { lapack.Eigen } fails { Failure, lapack.Error } {
+    let rows: Vec<EigenObservation> = []
+    let sizes = [1u64,2,3,4,5,7,8,9,15,16,17,25,31,32,33,48,64,65]
+    for n in sizes {
+        for upper in [false,true] {
+            for pad in [0u64,3] {
+                for family in 0..6u64 {
+                    rows.push(seigen_case(n,family,upper,pad,0,1.0)?)
+                    rows.push(deigen_case(n,family,upper,pad,0,1.0)?)
+                }
+                rows.push(seigen_case(n,0,upper,pad,-30,1e-30)?)
+                rows.push(seigen_case(n,0,upper,pad,30,1e30)?)
+                rows.push(deigen_case(n,0,upper,pad,-300,1e-300)?)
+                rows.push(deigen_case(n,0,upper,pad,300,1e300)?)
+            }
+        }
+    }
+    move rows
+}

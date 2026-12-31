@@ -1,0 +1,17 @@
+namespace lapack.native
+
+test "SYEVD checks both LP64 work arrays and preserves Windows backend loading" {
+    let a = [1.0f64]
+    let d = [0.0f64]
+    provide { Sys, EigenLive } { lapack.Eigen.dsyevd_values(.Lower,1,a,1,mut d)? }
+    assert d[0]==1.0
+    let (real,ints) = eigen_minima(32766,.Vectors)?
+    assert real==2147418109 && ints==163833
+    let (small,one) = eigen_minima(46340,.Values)?
+    assert small==92681 && one==1
+    let too_big = try eigen_minima(32767,.Vectors)
+    assert too_big == .Err(lapack.Error.DimensionOverflow)
+    let negative = try integer_len(-1,1)
+    assert negative == .Err(lapack.Error.DimensionOverflow)
+    assert integer_len(5,13)?==13
+}

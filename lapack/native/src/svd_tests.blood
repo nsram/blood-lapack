@@ -10,8 +10,8 @@ test "GESDD uses LP64 workspace limits and distinct failure statuses" {
         lapack.Svd.dgesdd(1,1,a,1,mut d,mut u,1,mut vt,1)?
     }
     assert d[0]==3.0 && u[0]*vt[0]==-1.0
-    let positive = try svd_status(2)
-    let negative = try svd_status(-7)
+    let positive = try spectral_status(2)
+    let negative = try spectral_status(-7)
     assert positive == .Err(lapack.Error.NoConvergence)
     assert negative == .Err(lapack.Error.Backend { info: -7 })
     assert svd_minimum(23169)? == 2147372427

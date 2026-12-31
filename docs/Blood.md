@@ -1,8 +1,8 @@
 # What blood-lapack has taught us about Blood
 
-Working notes for the Blood maintainers · 31 December 2026 · through blood-lapack 0.5.0
+Working notes for the Blood maintainers · 31 December 2026 · through blood-lapack 0.6.0
 
-Can a single improvement to Blood BLAS speed up several independent algorithms? We tested that question by keeping the compiler, standard library and panel code fixed while changing the GEMM implementation. The SVD experiment then isolates two other operations, paired rotations and vector reductions.
+Can a single improvement to Blood BLAS speed up several independent algorithms? We tested that question by keeping the compiler, standard library and panel code fixed while changing the GEMM implementation. The SVD experiment then isolates two other operations, paired rotations and vector reductions. The symmetric eigensolver tests how much the same rotation helps when the data layout changes.
 
 ## One kernel, three algorithms
 
@@ -40,9 +40,24 @@ We varied two SIMD choices independently on the same 128×128 f64 input. A tempo
 
 [Full timings and controls](../evidence/svd-linux-x64.json) show a 2.11× speedup over scalar Blood here. Native GESDD was still 9.44× faster. The ratio includes the algorithm difference. Both pure paths used three allocations and recorded zero buffer copies. The correlation reduction order can influence how many rotations Jacobi needs. No single instruction or compiler change explains the entire difference.
 
-**A concrete BLAS question.** Blood [0.0.28](https://github.com/anomalyco/blood/blob/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/blas/blas.blood) and the [31 December snapshot](https://github.com/anomalyco/blood/blob/28be0190c321b4931529a9ff4384b8f5f8667dcd/pkg/blas/blas.blood) expose DOT and NRM2 but lack SROT and DROT. Their interfaces are a natural place to explore safe, allocation-free rotation of two disjoint regions in one buffer. Test short vectors, tails, offsets, invalid overlap and cancellation. Our [local rotation](../lapack/src/svd_core.blood) uses a factored tangent form. A conventional BLAS rotation takes a rounded cosine and sine, so substitution needs numerical tests. We did not benchmark Blood BLAS DOT or NRM2 against the local reductions.
+**A concrete BLAS question.** Blood [0.0.28](https://github.com/anomalyco/blood/blob/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/blas/blas.blood) and the [31 December snapshot](https://github.com/anomalyco/blood/blob/28be0190c321b4931529a9ff4384b8f5f8667dcd/pkg/blas/blas.blood) expose DOT and NRM2 but lack SROT and DROT. Their interfaces are a natural place to explore safe, allocation-free rotation of two disjoint regions in one buffer. Test short vectors, tails, offsets, invalid overlap and cancellation. Our [local rotation](../lapack/src/jacobi.blood) uses a factored tangent form. A conventional BLAS rotation takes a rounded cosine and sine, so substitution needs numerical tests. We did not benchmark Blood BLAS DOT or NRM2 against the local reductions.
 
 **A useful accuracy test.** The weak column pair from QR also gives SVD a known small singular value. For the 12×12 Hilbert matrix, all f64 implementations had whole-spectrum errors below 1.1×10⁻¹⁵, yet the smallest value was off by 0.91% to 3.83%. A test suite that checks only reconstruction would miss that distinction. [Independent references](../evidence/svd-reference.json), projector comparisons for repeated values and the scaled outer products make these differences visible.
+
+## A second consumer for plane rotations
+
+Can the same rotation kernel help with a different matrix layout? In 0.6.0 we moved the SVD rotation and power-of-two scaling into [shared Blood code](../lapack/src/jacobi.blood) and used it for [symmetric eigenproblems](Eigen.md). Repeating the five SVD grid summaries and the independent reference checks reproduced the previous accuracy results. The [0.5.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53025511082) passed on Linux, Windows and Apple Silicon before this release.
+
+| Eigenproblem at n = 128, f64 | Scalar ms | SIMD ms | Native ms | Scalar / SIMD |
+|---|---:|---:|---:|---:|
+| Eigenvalues only | 12.51 | 10.83 | 0.61 | 1.16× |
+| Eigenvalues and eigenvectors | 26.03 | 13.91 | 1.37 | 1.87× |
+
+[Six rounds](../evidence/eigen-linux-x64.json) suggest where contiguous access matters. Each Jacobi step can rotate two complete eigenvectors as adjacent runs of elements. Within a packed triangle, only a prefix is contiguous and the remaining entries are strided. Omitting eigenvectors removes a large part of the vectorizable work. At n = 128 the f32 values-only speedup was effectively zero. Native SYEVD still has a large algorithmic advantage at these sizes.
+
+The two pure builds returned identical bits for 24,984 tested output elements on Linux and independently in Chromium. This is worth measuring across compiler releases. The [diagnostic](../checks/portable/src/eigen_compare.blood) reports changes without failing a mathematically valid basis choice. The [current BLAS snapshot](https://github.com/anomalyco/blood/blob/dc3735e35d25b3339aa3eaf8be991cc98073883e/pkg/blas/blas.blood) still has no SROT or DROT. Its manifest, interface and reference implementation matched the newer BLAS pin byte for byte.
+
+A [two-by-two regression](Eigen.md#the-small-eigenvalue-that-a-residual-missed) also exposed a mistake in our own convergence test. An off-diagonal entry below machine epsilon carried the entire negative eigenvalue. Switching to a threshold based on the geometric mean recovered its sign and magnitude. The example gives maintainers a small consumer test for future rotations, including their behavior near zero. It provides no evidence of a compiler defect.
 
 ## What could be reused
 
@@ -54,4 +69,4 @@ Blood’s service model let the same consumer choose the portable, blocked or na
 
 ## Reproduce
 
-Start with the [platform instructions](Platforms.md). Run `python3 tools/verify.py --ci --bench --browser` and `python3 experiments/blocked/compare.py --ci --rounds 4 --browser`. Run `python3 tools/svd.py --isolate --rounds 5` for the SVD comparison. The [SVD guide](SVD.md) describes the high-precision check. The [QR guide](QR.md) documents the external NIST data and the rank cutoff. Earlier results remain in their original release files so the history can be checked independently.
+Start with the [platform instructions](Platforms.md). Run `python3 tools/verify.py --ci --bench --browser` and `python3 experiments/blocked/compare.py --ci --rounds 4 --browser`. Run `python3 tools/svd.py --isolate --rounds 5` for the SVD comparison and `python3 tools/eigen.py --rounds 6` for symmetric eigenproblems. The [SVD guide](SVD.md) describes the high-precision check. The [QR guide](QR.md) documents the external NIST data and the rank cutoff. Earlier results remain in their original release files so the history can be checked independently.

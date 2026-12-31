@@ -57,6 +57,8 @@ if __name__ == "__main__":
     parser.add_argument("--lu", type=Path)
     parser.add_argument("--qr", type=Path)
     parser.add_argument("--svd", type=Path, nargs="+")
+    parser.add_argument("--eigen", type=Path, nargs="+")
+    parser.add_argument("--eigen-compare", type=Path)
     args = parser.parse_args()
     with sync_playwright() as pw:
         chromium = pw.chromium.launch(headless=True, executable_path=os.environ.get("CHROMIUM_BIN"))
@@ -73,4 +75,11 @@ if __name__ == "__main__":
             import svd
             for path in args.svd:
                 run(chromium, path, True, svd.validate)
+        if args.eigen:
+            import eigen
+            for path in args.eigen:
+                run(chromium, path, True, eigen.validate)
+        if args.eigen_compare:
+            import eigen
+            run(chromium, args.eigen_compare, True, eigen.comparison)
         chromium.close()

@@ -1,6 +1,6 @@
 namespace lapack.native
 
-/// Live, LuLive, QrLive and SvdLive use these private bindings. Sys is visible for effect wiring.
+/// Live, LuLive, QrLive, SvdLive and EigenLive use these private bindings. Sys is visible for effect wiring.
 pub extern service Sys {
     priv fn spotrf(lower: i32, n: i32, @ptr mut a: [f32], ld: i32) -> i32 = "blapack_spotrf";
     priv fn dpotrf(lower: i32, n: i32, @ptr mut a: [f64], ld: i32) -> i32 = "blapack_dpotrf";
@@ -40,4 +40,10 @@ pub extern service Sys {
     priv fn dgesdd(m: i32, n: i32, @ptr mut a: [f64], @ptr mut values: [f64],
         @ptr mut u: [f64], @ptr mut vt: [f64], @ptr mut work: [f64], lwork: i32,
         @ptr mut iwork: [i32]) -> i32 = "blapack_dgesdd";
+    priv fn ssyevd(vectors: i32, n: i32, @ptr mut a: [f32], @ptr mut values: [f32],
+        @ptr mut work: [f32], lwork: i32, @ptr mut iwork: [i32],
+        liwork: i32) -> i32 = "blapack_ssyevd";
+    priv fn dsyevd(vectors: i32, n: i32, @ptr mut a: [f64], @ptr mut values: [f64],
+        @ptr mut work: [f64], lwork: i32, @ptr mut iwork: [i32],
+        liwork: i32) -> i32 = "blapack_dsyevd";
 }

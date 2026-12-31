@@ -1,0 +1,77 @@
+/// Same input and compiler, two layers. Bit differences are diagnostic only.
+/// Signs and bases of repeated eigenvalues may legitimately differ.
+namespace checks_portable
+
+@derive(std.Json, Copy)
+priv struct EigenComparison {
+    single: bool, n: u64, upper: bool, values: u64, vectors: u64, values_only: u64,
+}
+
+priv fn scompare(n: u64,upper: bool) -> EigenComparison fails { lapack.Error } {
+    let triangle: lapack.Triangle = if upper { .Upper } else { .Lower }
+    let a = Vec.filled<f32>(n*n,0.0f32)
+    let seed = 113u64
+    for i in 0..n {
+        for j in 0..(i+1) {
+            seed = (seed*48271)%2147483647
+            let value = ((seed%257).to_f64()/128.0-1.0).to_f32()
+            a[i*n+j] = value
+            a[j*n+i] = value
+        }
+    }
+    let w = Vec.filled<f32>(n,0.0f32)
+    let d = Vec.filled<f32>(n,0.0f32)
+    let q = Vec.filled<f32>(n*n,0.0f32)
+    let v = Vec.filled<f32>(n*n,0.0f32)
+    provide { lapack.EigenRef } { lapack.Eigen.ssyevd(triangle,n,a,n,mut w,mut q,n)? }
+    provide { lapack.EigenSimd } { lapack.Eigen.ssyevd(triangle,n,a,n,mut d,mut v,n)? }
+    let values = 0u64
+    let vectors = 0u64
+    let values_only = 0u64
+    for i in 0..n { if w[i].to_bits()!=d[i].to_bits() { values += 1 } }
+    for i in 0..(n*n) { if q[i].to_bits()!=v[i].to_bits() { vectors += 1 } }
+    provide { lapack.EigenRef } { lapack.Eigen.ssyevd_values(triangle,n,a,n,mut w)? }
+    provide { lapack.EigenSimd } { lapack.Eigen.ssyevd_values(triangle,n,a,n,mut d)? }
+    for i in 0..n { if w[i].to_bits()!=d[i].to_bits() { values_only += 1 } }
+    EigenComparison { single: true,n,upper,values,vectors,values_only }
+}
+
+priv fn dcompare(n: u64,upper: bool) -> EigenComparison fails { lapack.Error } {
+    let triangle: lapack.Triangle = if upper { .Upper } else { .Lower }
+    let a = Vec.filled<f64>(n*n,0.0)
+    let seed = 113u64
+    for i in 0..n {
+        for j in 0..(i+1) {
+            seed = (seed*48271)%2147483647
+            let value = ((seed%257).to_f64()/128.0-1.0)
+            a[i*n+j] = value
+            a[j*n+i] = value
+        }
+    }
+    let w = Vec.filled<f64>(n,0.0)
+    let d = Vec.filled<f64>(n,0.0)
+    let q = Vec.filled<f64>(n*n,0.0)
+    let v = Vec.filled<f64>(n*n,0.0)
+    provide { lapack.EigenRef } { lapack.Eigen.dsyevd(triangle,n,a,n,mut w,mut q,n)? }
+    provide { lapack.EigenSimd } { lapack.Eigen.dsyevd(triangle,n,a,n,mut d,mut v,n)? }
+    let values = 0u64
+    let vectors = 0u64
+    let values_only = 0u64
+    for i in 0..n { if w[i].to_bits()!=d[i].to_bits() { values += 1 } }
+    for i in 0..(n*n) { if q[i].to_bits()!=v[i].to_bits() { vectors += 1 } }
+    provide { lapack.EigenRef } { lapack.Eigen.dsyevd_values(triangle,n,a,n,mut w)? }
+    provide { lapack.EigenSimd } { lapack.Eigen.dsyevd_values(triangle,n,a,n,mut d)? }
+    for i in 0..n { if w[i].to_bits()!=d[i].to_bits() { values_only += 1 } }
+    EigenComparison { single: false,n,upper,values,vectors,values_only }
+}
+
+pub fn checks_portable.eigen_compare.main() fails { lapack.Error, std.sys.IoError } {
+    let rows: Vec<EigenComparison> = []
+    for n in [1u64,4,5,7,16,17,33,65] {
+        for upper in [false,true] {
+            rows.push(scompare(n,upper)?)
+            rows.push(dcompare(n,upper)?)
+        }
+    }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(rows)}\n")? }
+}

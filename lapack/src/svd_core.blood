@@ -52,30 +52,6 @@ priv fn cosine(b: [f64],x: u64,y: u64,n: u64,nx: f64,ny: f64,vector: bool) -> f6
     sum
 }
 
-// x and y are disjoint rows of the same mutable slice. Read both before
-// either store. Factor out c before subtracting so proportional columns
-// can cancel exactly even when c*t rounds. The tail has zero to three lanes.
-priv fn rotate(mut a: [f64],x: u64,y: u64,n: u64,c: f64,t: f64,vector: bool) {
-    let j = 0u64
-    if vector {
-        let cv = std.simd.f64x4.splat(c)
-        let tv = std.simd.f64x4.splat(t)
-        while j+4<=n {
-            let l = std.simd.f64x4.load_slice(a,x+j)
-            let r = std.simd.f64x4.load_slice(a,y+j)
-            std.simd.f64x4.store_slice(cv*(l-tv*r),mut a,x+j)
-            std.simd.f64x4.store_slice(cv*(tv*l+r),mut a,y+j)
-            j += 4
-        }
-    }
-    for i in j..n {
-        let l = a[x+i]
-        let r = a[y+i]
-        a[x+i] = c*(l-t*r)
-        a[y+i] = c*(t*l+r)
-    }
-}
-
 // Solve the two-column problem in units of the larger column norm. This
 // avoids squaring large norms or subtracting two nearly equal squares.
 priv fn tangent(nx: f64,ny: f64,rho: f64) -> f64 {
@@ -116,8 +92,8 @@ priv fn sweep(h: u64,k: u64,mut b: [f64],mut v: [f64],mut d: [f64],
                 let t = tangent(nx,ny,rho)
                 if t==0.0 || !t.is_finite() { fail lapack.Error.ArithmeticFailure }
                 let c = 1.0/(1.0+t*t).sqrt()
-                rotate(mut b,p*h,q*h,h,c,t,vector)
-                rotate(mut v,p*k,q*k,k,c,t,vector)
+                lapack.jacobi.rotate(mut b,p*h,q*h,h,c,t,vector)
+                lapack.jacobi.rotate(mut v,p*k,q*k,k,c,t,vector)
                 // Re-evaluate lengths after cancellation, never subtract energies.
                 d[p] = after_rotation(mut b,p*h,h,vector)?
                 d[q] = after_rotation(mut b,q*h,h,vector)?
@@ -164,26 +140,7 @@ priv fn swap_rows(mut a: [f64],p: u64,q: u64,n: u64) {
 
 priv fn jacobi(h: u64,k: u64,mut b: [f64],mut v: [f64],mut d: [f64],vector: bool)
     fails { lapack.Error } {
-    // Keep cancellation remainders near the same exponent at every input
-    // scale. Aim for a peak in [1/2,1) with a normal power of two. Clamp
-    // the exponent at the ends of the binary64 range.
-    let peak = 0.0f64
-    for value in b { if value.abs()>peak { peak = value.abs() } }
-    let exponent = peak.to_bits() >> 52u64
-    let field = if exponent>=2045 { 1u64 } else { 2045u64-exponent }
-    let scale = std.f64.from_bits(field << 52u64)
-    if scale<1.0 {
-        // Never erase a tiny, independent direction to normalize a large
-        // one. Mixed data can stay unscaled when rotations have headroom.
-        for value in b {
-            if (value*scale)/scale!=value {
-                if peak>1e290 { fail lapack.Error.ArithmeticFailure }
-                scale = 1.0
-                break
-            }
-        }
-    }
-    if scale!=1.0 { for i in 0..b.len() { b[i] *= scale } }
+    let scale = lapack.jacobi.rescale(mut b)?
     sweep(h,k,mut b,mut v,mut d,vector,64)?
     for j in 0..k {
         let at = j

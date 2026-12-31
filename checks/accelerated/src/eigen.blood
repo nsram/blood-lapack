@@ -1,0 +1,17 @@
+namespace checks_accelerated
+
+pub fn checks_accelerated.eigen.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let rows = provide { lapack.native.Sys, lapack.native.EigenLive } { contract.eigen_grid()? }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(rows)}\n")? }
+}
+
+pub fn checks_accelerated.eigen_timing.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let args = provide { std.sys.SystemEnv } { std.os.args() }
+    if args.len()!=3 || (args[0]!="f32" && args[0]!="f64") ||
+        (args[2]!="values" && args[2]!="vectors") { fail contract.Failure.BadFactor }
+    let n = std.num.parse_u64(args[1]) ?? 0u64
+    let result = provide { lapack.native.Sys, lapack.native.EigenLive } {
+        contract.measure_eigen(n,args[0]=="f32",if args[2]=="values" { .Values } else { .Vectors })?
+    }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(result)}\n")? }
+}

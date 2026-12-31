@@ -248,3 +248,29 @@ int32_t blapack_dgesdd(int32_t m, int32_t n, double *a, double *s, double *u, do
     return LAPACKE_dgesdd_work(LAPACK_COL_MAJOR, 'S', m, n, a, m, s, u, m, vt, k, work, lwork, iwork);
 #endif
 }
+
+/* Both input triangle conventions are packed into column-major lower storage.
+   Query and execution use the same job and both explicit workspace lengths. */
+int32_t blapack_ssyevd(int32_t vectors, int32_t n, float *a, float *w,
+                       float *work, int32_t lwork, blapack_int *iwork, int32_t liwork) {
+    char job = vectors ? 'V' : 'N', uplo = 'L';
+#if defined(__APPLE__)
+    blapack_int order = n, ld = n, len = lwork, ilen = liwork, info = 0;
+    ssyevd_(&job, &uplo, &order, a, &ld, w, work, &len, iwork, &ilen, &info);
+    return info;
+#else
+    return LAPACKE_ssyevd_work(LAPACK_COL_MAJOR, job, uplo, n, a, n, w, work, lwork, iwork, liwork);
+#endif
+}
+
+int32_t blapack_dsyevd(int32_t vectors, int32_t n, double *a, double *w,
+                       double *work, int32_t lwork, blapack_int *iwork, int32_t liwork) {
+    char job = vectors ? 'V' : 'N', uplo = 'L';
+#if defined(__APPLE__)
+    blapack_int order = n, ld = n, len = lwork, ilen = liwork, info = 0;
+    dsyevd_(&job, &uplo, &order, a, &ld, w, work, &len, iwork, &ilen, &info);
+    return info;
+#else
+    return LAPACKE_dsyevd_work(LAPACK_COL_MAJOR, job, uplo, n, a, n, w, work, lwork, iwork, liwork);
+#endif
+}

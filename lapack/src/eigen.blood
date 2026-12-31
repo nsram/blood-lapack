@@ -1,0 +1,66 @@
+/// Real symmetric eigendecomposition with row-major input and output.
+namespace lapack
+
+/// Only the chosen triangle of A is read. Eigenvalues are ascending.
+/// SYEVD writes orthonormal columns of Q with A Q = Q diag(values).
+/// SYEVD_VALUES skips the eigenvector matrix entirely.
+pub service Eigen {
+    fn ssyevd(triangle: Triangle, n: u64, a: [f32], lda: u64,
+        mut values: [f32], mut q: [f32], ldq: u64) fails { Error }
+    fn ssyevd_values(triangle: Triangle, n: u64, a: [f32], lda: u64,
+        mut values: [f32]) fails { Error }
+    fn dsyevd(triangle: Triangle, n: u64, a: [f64], lda: u64,
+        mut values: [f64], mut q: [f64], ldq: u64) fails { Error }
+    fn dsyevd_values(triangle: Triangle, n: u64, a: [f64], lda: u64,
+        mut values: [f64]) fails { Error }
+}
+
+/// Scalar cyclic Jacobi with f64 working precision.
+pub layer EigenRef: Eigen {
+    fn ssyevd(triangle: Triangle, n: u64, a: [f32], lda: u64,
+        mut values: [f32], mut q: [f32], ldq: u64) fails { Error } {
+        eigen.sdecompose(triangle,n,a,lda,mut values,mut q,ldq,.Vectors,false)?
+    }
+
+    fn ssyevd_values(triangle: Triangle, n: u64, a: [f32], lda: u64,
+        mut values: [f32]) fails { Error } {
+        let empty: Vec<f32> = []
+        eigen.sdecompose(triangle,n,a,lda,mut values,mut empty,0,.Values,false)?
+    }
+
+    fn dsyevd(triangle: Triangle, n: u64, a: [f64], lda: u64,
+        mut values: [f64], mut q: [f64], ldq: u64) fails { Error } {
+        eigen.ddecompose(triangle,n,a,lda,mut values,mut q,ldq,.Vectors,false)?
+    }
+
+    fn dsyevd_values(triangle: Triangle, n: u64, a: [f64], lda: u64,
+        mut values: [f64]) fails { Error } {
+        let empty: Vec<f64> = []
+        eigen.ddecompose(triangle,n,a,lda,mut values,mut empty,0,.Values,false)?
+    }
+}
+
+/// Four-lane rotations on contiguous segments, scalar strided updates.
+pub layer EigenSimd: Eigen {
+    fn ssyevd(triangle: Triangle, n: u64, a: [f32], lda: u64,
+        mut values: [f32], mut q: [f32], ldq: u64) fails { Error } {
+        eigen.sdecompose(triangle,n,a,lda,mut values,mut q,ldq,.Vectors,true)?
+    }
+
+    fn ssyevd_values(triangle: Triangle, n: u64, a: [f32], lda: u64,
+        mut values: [f32]) fails { Error } {
+        let empty: Vec<f32> = []
+        eigen.sdecompose(triangle,n,a,lda,mut values,mut empty,0,.Values,true)?
+    }
+
+    fn dsyevd(triangle: Triangle, n: u64, a: [f64], lda: u64,
+        mut values: [f64], mut q: [f64], ldq: u64) fails { Error } {
+        eigen.ddecompose(triangle,n,a,lda,mut values,mut q,ldq,.Vectors,true)?
+    }
+
+    fn dsyevd_values(triangle: Triangle, n: u64, a: [f64], lda: u64,
+        mut values: [f64]) fails { Error } {
+        let empty: Vec<f64> = []
+        eigen.ddecompose(triangle,n,a,lda,mut values,mut empty,0,.Values,true)?
+    }
+}

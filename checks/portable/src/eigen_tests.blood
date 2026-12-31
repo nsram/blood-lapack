@@ -1,0 +1,41 @@
+namespace checks_portable
+
+test "EigenRef signed spectrum and triangle semantics" {
+    provide { lapack.EigenRef } { contract.eigen_known()? }
+}
+
+test "EigenRef validates both jobs before writing" {
+    provide { lapack.EigenRef } { contract.eigen_reject()? }
+}
+
+test "EigenRef empty, one by one, extreme scales and output overflow" {
+    provide { lapack.EigenRef } { contract.eigen_range()? }
+}
+
+test "EigenRef retains a weak negative eigenvalue" {
+    provide { lapack.EigenRef } { contract.eigen_weak()? }
+}
+
+test "EigenRef absolute eigenvalues agree with singular values" {
+    provide { lapack.EigenRef, lapack.SvdRef } { contract.eigen_svd()? }
+}
+
+test "EigenSimd signed spectrum and triangle semantics" {
+    provide { lapack.EigenSimd } { contract.eigen_known()? }
+}
+
+test "EigenSimd validates both jobs before writing" {
+    provide { lapack.EigenSimd } { contract.eigen_reject()? }
+}
+
+test "EigenSimd empty, one by one, extreme scales and output overflow" {
+    provide { lapack.EigenSimd } { contract.eigen_range()? }
+}
+
+test "EigenSimd retains a weak negative eigenvalue" {
+    provide { lapack.EigenSimd } { contract.eigen_weak()? }
+}
+
+test "EigenSimd absolute eigenvalues agree with singular values" {
+    provide { lapack.EigenSimd, lapack.SvdSimd } { contract.eigen_svd()? }
+}

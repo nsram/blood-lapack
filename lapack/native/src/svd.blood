@@ -1,6 +1,6 @@
 namespace lapack.native
 
-priv fn svd_status(info: i32) fails { lapack.Error } {
+priv fn spectral_status(info: i32) fails { lapack.Error } {
     if info>0 { fail lapack.Error.NoConvergence }
     if info<0 { fail lapack.Error.Backend { info } }
 }
@@ -27,11 +27,11 @@ pub layer SvdLive: lapack.Svd needs { Sys } {
         let right = Vec.filled<f32>(k*n,0.0f32)
         let iw = Vec.filled<i32>(8*k,0)
         let query = [0.0f32]
-        svd_status(Sys.sgesdd(m.to_i32(),n.to_i32(),mut col,mut d,mut left,mut right,
+        spectral_status(Sys.sgesdd(m.to_i32(),n.to_i32(),mut col,mut d,mut left,mut right,
             mut query,-1,mut iw))?
         let size = workspace_len(query[0].to_f64(),minimum)?
         let work = Vec.filled<f32>(size,0.0f32)
-        svd_status(Sys.sgesdd(m.to_i32(),n.to_i32(),mut col,mut d,mut left,mut right,
+        spectral_status(Sys.sgesdd(m.to_i32(),n.to_i32(),mut col,mut d,mut left,mut right,
             mut work,size.to_i32(),mut iw))?
         for j in 0..k {
             if !d[j].is_finite() || d[j]<0.0 || (j>0 && d[j]>d[j-1]) {
@@ -57,11 +57,11 @@ pub layer SvdLive: lapack.Svd needs { Sys } {
         let right = Vec.filled<f64>(k*n,0.0)
         let iw = Vec.filled<i32>(8*k,0)
         let query = [0.0f64]
-        svd_status(Sys.dgesdd(m.to_i32(),n.to_i32(),mut col,mut d,mut left,mut right,
+        spectral_status(Sys.dgesdd(m.to_i32(),n.to_i32(),mut col,mut d,mut left,mut right,
             mut query,-1,mut iw))?
         let size = workspace_len(query[0],minimum)?
         let work = Vec.filled<f64>(size,0.0)
-        svd_status(Sys.dgesdd(m.to_i32(),n.to_i32(),mut col,mut d,mut left,mut right,
+        spectral_status(Sys.dgesdd(m.to_i32(),n.to_i32(),mut col,mut d,mut left,mut right,
             mut work,size.to_i32(),mut iw))?
         for j in 0..k {
             if !d[j].is_finite() || d[j]<0.0 || (j>0 && d[j]>d[j-1]) {

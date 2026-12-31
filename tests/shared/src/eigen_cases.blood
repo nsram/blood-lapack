@@ -1,0 +1,138 @@
+namespace contract
+
+pub fn eigen_known() needs { lapack.Eigen } fails { Failure, lapack.Error } {
+    // Active lower triangle [[2,3],[3,2]] has signed eigenvalues -1 and 5.
+    let nan = std.f64.from_bits(0x7ff8000000000051)
+    let a = [2.0f64,nan,nan,3.0,2.0]
+    let w = [0.0f64,0.0,-7.0]
+    let q = Vec.filled<f64>(6,-8.0)
+    lapack.Eigen.dsyevd(.Lower,2,a,3,mut w,mut q,4)?
+    close_qr(w[0],-1.0,1e-14)?
+    close_qr(w[1],5.0,1e-14)?
+    for j in 0..2 {
+        close_qr(2.0*q[j]+3.0*q[4+j],w[j]*q[j],1e-14)?
+        close_qr(q[j]*q[j]+q[4+j]*q[4+j],1.0,1e-14)?
+    }
+    if w[2]!=-7.0 || q[2]!=-8.0 || q[3]!=-8.0 || a[1].to_bits()!=nan.to_bits() {
+        fail .GuardChanged
+    }
+    let b = [0.0f32,-4.0,77.0,0.0]
+    let d = [0.0f32,0.0,-9.0]
+    lapack.Eigen.ssyevd_values(.Upper,2,b,2,mut d)?
+    close_qr(d[0].to_f64(),-4.0,1e-6)?
+    close_qr(d[1].to_f64(),4.0,1e-6)?
+    if d[2]!=-9.0 || b[2]!=77.0 { fail .GuardChanged }
+}
+
+pub fn eigen_reject() needs { lapack.Eigen } fails { Failure } {
+    let a = [1.0f64,0.0,0.0,1.0]
+    let w = [11.0f64,11.0]
+    let short = [8.0f64]
+    let q = Vec.filled<f64>(4,7.0)
+    expect(try lapack.Eigen.dsyevd(.Lower,2,a,1,mut w,mut q,2),
+        lapack.Error.InvalidLeadingDim { expected: 2,actual: 1 })?
+    expect(try lapack.Eigen.dsyevd(.Upper,2,a,3,mut w,mut q,2),
+        lapack.Error.BufferTooSmall { expected: 5,actual: 4 })?
+    expect(try lapack.Eigen.dsyevd_values(.Upper,2,a,2,mut short),
+        lapack.Error.BufferTooSmall { expected: 2,actual: 1 })?
+    expect(try lapack.Eigen.dsyevd(.Lower,2,a,2,mut w,mut q,1),
+        lapack.Error.InvalidLeadingDim { expected: 2,actual: 1 })?
+    expect(try lapack.Eigen.dsyevd(.Lower,2,a,2,mut w,mut q,3),
+        lapack.Error.BufferTooSmall { expected: 5,actual: 4 })?
+    expect(try lapack.Eigen.dsyevd_values(.Lower,std.u64.MAX,a,2,mut w),
+        lapack.Error.InvalidLeadingDim { expected: std.u64.MAX,actual: 2 })?
+    expect(try lapack.Eigen.dsyevd_values(.Lower,2,a,std.u64.MAX,mut w),
+        lapack.Error.DimensionOverflow)?
+    a[1] = std.f64.from_bits(0x7ff8000000000051)
+    a[2] = std.f64.from_bits(0x7ff0000000000000)
+    expect(try lapack.Eigen.dsyevd(.Upper,2,a,2,mut w,mut q,2),
+        lapack.Error.NonFinite { row: 0,col: 1 })?
+    expect(try lapack.Eigen.dsyevd_values(.Lower,2,a,2,mut w),
+        lapack.Error.NonFinite { row: 1,col: 0 })?
+    if w[0]!=11.0 || w[1]!=11.0 || short[0]!=8.0 { fail .PartialValidation }
+    for x in q { if x!=7.0 { fail .PartialValidation } }
+}
+
+pub fn eigen_range() needs { lapack.Eigen } fails { Failure, lapack.Error } {
+    let w = [23.0f64,24.0]
+    let q = Vec.filled<f64>(4,6.0)
+    let a = [-5.0f64,0.0,0.0,0.0]
+    lapack.Eigen.dsyevd(.Upper,0,a,0,mut w,mut q,0)?
+    lapack.Eigen.dsyevd_values(.Lower,0,a,0,mut w)?
+    if w[0]!=23.0 || q[0]!=6.0 { fail .GuardChanged }
+    lapack.Eigen.dsyevd(.Lower,1,a,1,mut w,mut q,1)?
+    if w[0]!=-5.0 || q[0].abs()!=1.0 || w[1]!=24.0 || q[1]!=6.0 { fail .BadFactor }
+    for scale in [1e300f64,1e-300] {
+        a[0] = 3.0*scale
+        a[1] = 4.0*scale
+        a[3] = -3.0*scale
+        lapack.Eigen.dsyevd(.Upper,2,a,2,mut w,mut q,2)?
+        close_qr(w[0]/scale,-5.0,1e-13)?
+        close_qr(w[1]/scale,5.0,1e-13)?
+    }
+    let huge = Vec.filled<f32>(4,std.f32.MAX)
+    let d = [1.0f32,2.0]
+    let v = Vec.filled<f32>(4,3.0f32)
+    expect(try lapack.Eigen.ssyevd(.Lower,2,huge,2,mut d,mut v,2),lapack.Error.ArithmeticFailure)?
+    if d[0]!=1.0 || d[1]!=2.0 { fail .PartialValidation }
+    for x in v { if x!=3.0 { fail .PartialValidation } }
+}
+
+pub fn eigen_weak() needs { lapack.Eigen } fails { Failure, lapack.Error } {
+    // The direct expression (1 - sqrt(1+4*b*b))/2 rounds to zero in f64.
+    // Rationalizing it gives -2*b*b/(1+sqrt(1+4*b*b)).
+    let b = 1.0f64/268435456.0
+    let a = [1.0f64,b,b,0.0]
+    let w = [0.0f64,0.0]
+    let q = Vec.filled<f64>(4,0.0)
+    lapack.Eigen.dsyevd(.Lower,2,a,2,mut w,mut q,2)?
+    close_qr(w[0]/(b*b),-1.0,1e-12)?
+    close_qr(w[1],1.0,1e-14)?
+    // A pivot below epsilon still gives a normal, signed result in both
+    // precisions. A normwise residual alone cannot detect its loss.
+    let tiny = 1.0f64/1152921504606846976.0
+    let probe = [1.0f64,tiny,tiny,0.0]
+    lapack.Eigen.dsyevd(.Upper,2,probe,2,mut w,mut q,2)?
+    close_qr(w[0]/(tiny*tiny),-1.0,1e-12)?
+    lapack.Eigen.dsyevd_values(.Lower,2,probe,2,mut w)?
+    close_qr(w[0]/(tiny*tiny),-1.0,1e-12)?
+    let f = [1.0f32,tiny.to_f32(),tiny.to_f32(),0.0]
+    let d = [0.0f32,0.0]
+    let v = Vec.filled<f32>(4,0.0f32)
+    lapack.Eigen.ssyevd(.Upper,2,f,2,mut d,mut v,2)?
+    close_qr(d[0].to_f64()/(tiny*tiny),-1.0,1e-5)?
+    lapack.Eigen.ssyevd_values(.Lower,2,f,2,mut d)?
+    close_qr(d[0].to_f64()/(tiny*tiny),-1.0,1e-5)?
+}
+
+// The singular values of a real symmetric matrix are the absolute
+// eigenvalues, reordered. The EVD must also recover the signs.
+pub fn eigen_svd() needs { lapack.Eigen, lapack.Svd } fails { Failure, lapack.Error } {
+    let n = 7u64
+    let a = Vec.filled<f64>(n*n,0.0)
+    for i in 0..n {
+        a[i*n+i] = if i%2==0 { 2.0 } else { -2.0 }
+        if i>0 {
+            a[i*n+i-1] = 1.0
+            a[(i-1)*n+i] = 1.0
+        }
+    }
+    let w = Vec.filled<f64>(n,0.0)
+    let s = Vec.filled<f64>(n,0.0)
+    let u = Vec.filled<f64>(n*n,0.0)
+    let vt = Vec.filled<f64>(n*n,0.0)
+    lapack.Eigen.dsyevd_values(.Upper,n,a,n,mut w)?
+    lapack.Svd.dgesdd(n,n,a,n,mut s,mut u,n,mut vt,n)?
+    if w[2]>=0.0 || w[3]<=0.0 { fail .BadFactor }
+    let lo = 0u64
+    let hi = n
+    for i in 0..n {
+        if w[lo].abs()>w[hi-1].abs() {
+            close_qr(w[lo].abs(),s[i],1e-13)?
+            lo += 1
+        } else {
+            hi -= 1
+            close_qr(w[hi].abs(),s[i],1e-13)?
+        }
+    }
+}

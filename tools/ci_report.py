@@ -153,6 +153,53 @@ def svd_summary(out, md, providers):
     write_csv(out / "svd-samples.csv", samples)
 
 
+def eigen_summary(out, md, providers):
+    if not providers:
+        return
+    md.extend(["", "### Symmetric eigenproblems", "",
+               "| Build | Type | Inputs | AQ − QΛ | Reconstruction | Orthogonality | "
+               "Spectrum with Q | Values only | Projector | Max budget |",
+               "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"])
+    cases, timings, samples = [], [], []
+    by_job = {}
+    for name, data in providers.items():
+        stats = data.get("accuracy", {})
+        for typ in ("f32", "f64"):
+            if typ in stats:
+                s = stats[typ]
+                md.append(f"| {name} | {typ} | {s['count']} | {s['residual']:.3e} | "
+                          f"{s['reconstruction']:.3e} | {s['orthogonality']:.3e} | "
+                          f"{s['spectrum']:.3e} | {s['values_only']:.3e} | {s['projector']:.3e} | "
+                          f"{100*s['worst_fraction']:.2f}% |")
+        for row in stats.get("cases", []):
+            eps = 2**-23 if row["single"] else 2**-52
+            cases.append(dict(provider=name, **row, tolerance=50*row["n"]*eps))
+        for rec in data["timings"]:
+            key = (rec["precision"], rec["n"], rec["job"])
+            by_job.setdefault(key, {})[name] = rec
+            timings.append(dict(provider=name, **{k: v for k, v in rec.items() if k != "times_ns"}))
+            for i, ns in enumerate(rec["times_ns"], 1):
+                samples.append(dict(provider=name, precision=key[0], n=key[1], job=key[2], trial=i, ns=ns))
+    md.extend(["", "Each input runs both SYEVD jobs. Errors are maxima with a limit of 50 × n × epsilon. "
+               "Projectors check the repeated lowest eigenvalue.", "",
+               "| Type | n | Job | Scalar ms | SIMD ms | Native ms | Scalar / SIMD | SIMD / native | "
+               "Blood heap KiB | Peak MiB |", "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|"])
+    for (typ, n, job), group in by_job.items():
+        names = ("scalar", "simd", "native")
+        if not all(p in group for p in names):
+            continue
+        a, b, c = (group[p]["median_ns"] / 1e6 for p in names)
+        peaks = " / ".join(mib(group[p]["peak_rss_bytes"]) for p in names)
+        heap = " / ".join(f"{group[p]['max_blood_bytes']/1024:.2f}" for p in names)
+        md.append(f"| {typ} | {n} | {job} | {a:.5f} | {b:.5f} | {c:.5f} | "
+                  f"{a/b:.2f}× | {b/c:.2f}× | {heap} | {peaks} |")
+    md.extend(["", "Memory entries follow scalar / SIMD / native order. Both pure jobs use f64 scratch. "
+               "Peak RSS includes setup. Blood heap counters exclude allocations inside the native library."])
+    write_csv(out / "eigen.csv", cases)
+    write_csv(out / "eigen-timings.csv", timings)
+    write_csv(out / "eigen-samples.csv", samples)
+
+
 def save(out, result):
     (out / "results.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     env = result.get("environment", {})
@@ -209,6 +256,12 @@ def save(out, result):
     lu_summary(out, md, providers)
     qr_summary(out, md, providers)
     svd_summary(out, md, result.get("svd", {}))
+    eigen_summary(out, md, result.get("eigen", {}))
+    if "eigen_comparison" in result:
+        comparison = result["eigen_comparison"]
+        md.extend(["", f"Scalar and SIMD bit differences on this runner totaled {comparison['mismatches']:,} "
+                   f"of {comparison['elements']:,} output elements. This comparison is diagnostic."])
+        write_csv(out / "eigen-comparison.csv", comparison["cases"])
     md.extend(["",
                "### Single-thread benchmark", "",
                "| Routine | Precision | n | Blood ms | Native ms | Speedup | Blood / native peak MiB | "

@@ -1,0 +1,90 @@
+namespace contract
+
+@derive(std.Json)
+pub struct EigenTiming {
+    single: bool, n: u64, vectors: bool, times_ns: Vec<u64>,
+    max_blood_allocs: u64, max_blood_bytes: u64, max_buffer_copies: u64,
+    peak_rss_bytes: u64, spectrum: f64, residual: f64, reconstruction: f64, orthogonality: f64,
+}
+
+// Mix a known indefinite spectrum with a reproducible sequence of plane
+// rotations. Form the symmetric input explicitly, outside the timer.
+priv fn eigen_dense(n: u64,d: [f64]) -> Vec<f64> {
+    let h = basis(n,7)
+    let seed = 2411u64
+    for _ in 0..8 {
+        for p in 0..n {
+            seed = (48271*seed)%2147483647
+            let q = seed%n
+            if p==q { continue }
+            for j in 0..n {
+                let x = h[p*n+j]
+                let y = h[q*n+j]
+                h[p*n+j] = 0.8*x-0.6*y
+                h[q*n+j] = 0.6*x+0.8*y
+            }
+        }
+    }
+    similarity(n,d,h)
+}
+
+pub fn measure_eigen(n: u64,single: bool,job: lapack.eigen.Job) -> EigenTiming
+    needs { lapack.Eigen } fails { Failure, lapack.Error } {
+    if n==0 || n>1024 { fail .BadFactor }
+    let vectors = job==.Vectors
+    let known = eigen_spectrum(n,0)
+    let a = eigen_dense(n,known)
+    let b: Vec<f32> = []
+    if single {
+        for i in 0..a.len() {
+            b.push(a[i].to_f32())
+            a[i] = b[i].to_f64()
+        }
+    }
+    let size = if vectors { n*n } else { 0u64 }
+    let w = Vec.filled<f64>(n,0.0)
+    let q = Vec.filled<f64>(size,0.0)
+    let s = Vec.filled<f32>(if single { n } else { 0 },0.0f32)
+    let x = Vec.filled<f32>(if single { size } else { 0 },0.0f32)
+    let times_ns = Vec.with_capacity<u64>(11)
+    let max_blood_allocs = 0u64
+    let max_blood_bytes = 0u64
+    let max_buffer_copies = 0u64
+    let peak_rss_bytes = 0u64
+    for trial in 0..14 {
+        let before = std.perf.heap_allocs()
+        let bytes = std.perf.heap_bytes()
+        let copies = std.perf.buffer_copies()
+        let start = std.perf.now_ns()
+        if single {
+            if vectors { lapack.Eigen.ssyevd(.Lower,n,b,n,mut s,mut x,n)? }
+            else { lapack.Eigen.ssyevd_values(.Lower,n,b,n,mut s)? }
+        } else {
+            if vectors { lapack.Eigen.dsyevd(.Lower,n,a,n,mut w,mut q,n)? }
+            else { lapack.Eigen.dsyevd_values(.Lower,n,a,n,mut w)? }
+        }
+        let elapsed = std.perf.now_ns()-start
+        let allocated = std.perf.heap_allocs()-before
+        let allocated_bytes = std.perf.heap_bytes()-bytes
+        let copied = std.perf.buffer_copies()-copies
+        let last = if single { s[n-1].to_f64() } else { w[n-1] }
+        if !last.is_finite() { fail .BadFactor }
+        if trial>=3 {
+            times_ns.push(elapsed)
+            if allocated>max_blood_allocs { max_blood_allocs = allocated }
+            if allocated_bytes>max_blood_bytes { max_blood_bytes = allocated_bytes }
+            if copied>max_buffer_copies { max_buffer_copies = copied }
+        }
+    }
+    if std.perf.peak_rss_bytes() is .Some(peak) { peak_rss_bytes = peak }
+    if single {
+        for i in 0..n { w[i] = s[i].to_f64() }
+        for i in 0..size { q[i] = x[i].to_f64() }
+    }
+    let limit = qr_bound(n,n,single)
+    let spectrum = spectrum_error(w,known,limit)?
+    let (residual,reconstruction,orthogonality) = if vectors { eigen_errors(n,a,w,q,limit)? }
+        else { (0.0f64,0.0f64,0.0f64) }
+    EigenTiming { single, n, vectors, times_ns: move times_ns, max_blood_allocs, max_blood_bytes,
+        max_buffer_copies, peak_rss_bytes, spectrum, residual, reconstruction, orthogonality }
+}

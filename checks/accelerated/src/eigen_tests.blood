@@ -1,0 +1,21 @@
+namespace checks_accelerated
+
+test "EigenLive signed spectrum and triangle semantics" {
+    provide { lapack.native.Sys, lapack.native.EigenLive } { contract.eigen_known()? }
+}
+
+test "EigenLive validates both jobs before writing" {
+    provide { lapack.native.Sys, lapack.native.EigenLive } { contract.eigen_reject()? }
+}
+
+test "EigenLive empty, one by one, extreme scales and output overflow" {
+    provide { lapack.native.Sys, lapack.native.EigenLive } { contract.eigen_range()? }
+}
+
+test "EigenLive retains a weak negative eigenvalue" {
+    provide { lapack.native.Sys, lapack.native.EigenLive } { contract.eigen_weak()? }
+}
+
+test "EigenLive absolute eigenvalues agree with singular values" {
+    provide { lapack.native.Sys, lapack.native.EigenLive, lapack.native.SvdLive } { contract.eigen_svd()? }
+}
