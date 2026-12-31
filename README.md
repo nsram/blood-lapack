@@ -1,6 +1,6 @@
 # blood-lapack
 
-**Cholesky, LU, QR, least squares, thin SVD and symmetric eigenproblems for Blood 0.0.28** · Package version 0.13.0
+**Cholesky, LU, QR, least squares, thin SVD and symmetric eigenproblems for Blood 0.0.28** · Package version 0.14.0
 
 Factor a real matrix, solve a system or compute a pseudoinverse. [Iterative refinement](docs/Refinement.md) adds per-column error checks and an optional mixed-precision solve for LU and Cholesky. The [SVD least-squares guide](docs/Rank.md) shows when dropping one weak direction changes the answer and how to reuse factors across solves. Both precisions use row-major slices with optional row padding. Choose a pure Blood provider or the host's numerical library at the application boundary, following [Blood's BLAS design](https://github.com/anomalyco/blood/tree/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/blas).
 
@@ -16,6 +16,17 @@ Factor a real matrix, solve a system or compute a pseudoinverse. [Iterative refi
 | [Real symmetric eigenproblem](docs/Eigen.md) | `lapack.Eigen` | `ssyevd`, `dsyevd` | Ascending eigenvalues and orthonormal eigenvectors | `ssyevd_values`, `dsyevd_values` skip vectors |
 
 GETRF accepts square, tall and wide matrices. LU solves require a square system. GETRS supports both A and Aᵀ. The `s` prefix selects f32 and `d` selects f64.
+
+## Checked SIMD loops in 0.14.0
+
+One repeated index expression kept a generated SIMD loop from running. The [standalone Blood example](experiments/simd/repro/issue.md) reproduces this on two Blood releases and three Clang versions. In the solver, `EigenQl` now rotates checked row pairs using ordinary Blood code. `SvdFast` gives each SIMD operation a checked column view. The local [ROT, SYMV and SYR2 kernels](experiments/simd/README.md#reusable-kernels) support both precisions.
+
+| 128 × 128 f64, single thread | 0.13.0 | 0.14.0 | Native |
+|---|---:|---:|---:|
+| Thin SVD with vectors | 14.293 ms | 11.536 ms | 2.625 ms |
+| Symmetric QL with vectors | 1.649 ms | 1.329 ms | 1.406 ms |
+
+Both improved by 1.24× on this Linux host. Native and QL timings overlap at 128. Native pulled ahead at 256. See the [release comparison and execution counts](experiments/simd/README.md) and [notes for Blood maintainers](docs/Blood.md#why-a-generated-vector-loop-never-ran). The measurements below come from separate, earlier runs.
 
 ## Single-thread symmetric eigenproblems in 0.13.0
 
@@ -84,7 +95,7 @@ Each job installs the checksum-pinned Blood 0.0.28 release, checks architecture 
 
 Each job checks the following.
 
-- Type and ownership checks, lint, 88 portable VM tests, 154 native release tests and two examples. Linux also repeats the native suite with both heap guard modes.
+- Type and ownership checks, lint, 88 portable VM tests, 160 native release tests and two examples. Linux also repeats the native suite with both heap guard modes.
 - 744 Cholesky factorizations per provider across 31 orders, three seeds, two strides, both triangles and both precisions. CI checks the complete case grid and compares each relative Frobenius residual against `50 × n × machine epsilon`.
 - 336 Cholesky solve checks per provider across 14 sizes, both precisions and triangles, two strides and 1, 3 or 8 right-hand sides. Check the known solution, reconstruct B and verify read-only factors and untouched padding.
 - The Cholesky panel provider runs the same factor and solve grids. Compare 9,762,576 storage elements with the scalar implementation bit for bit. Time lower POTRF at orders 64, 256 and 512 for all three providers.
@@ -136,7 +147,7 @@ The SVD and symmetric eigenvalue ratios divide the two named median times on the
 
 ### Validation status
 
-Version 0.13.0 was tested on Linux x86-64 with OpenBLAS and reference LAPACK. The panel QR, LU and Cholesky, all three pure SVD providers, all four pure symmetric eigenvalue providers, minimum-norm solve, pseudoinverse and portable refinement grids also ran in Chromium via WebAssembly. Native Windows x64 and Apple Silicon execution is pending for this version. The [0.12.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53051139185) passed all three platforms. See [refinement accuracy, fallback and cost](docs/Refinement.md), [rank, NIST comparisons and performance](docs/Rank.md), [symmetric eigenvalue results](docs/Eigen.md), [SVD accuracy, independent references and performance](docs/SVD.md), [QR tests, NIST results and timings](docs/QR.md), [Blood integration notes](docs/Blood.md), [LU tests and measurements](docs/LU.md), [0.2.0 Cholesky measurements](experiments/blocked/README.md) and [0.1.0 validation notes](docs/Validation.md).
+Version 0.14.0 was tested on Linux x86-64 with OpenBLAS and reference LAPACK. The panel QR, LU and Cholesky, all three pure SVD providers, all four pure symmetric eigenvalue providers, minimum-norm solve, pseudoinverse and portable refinement grids also ran in Chromium via WebAssembly. Native Windows x64 and Apple Silicon execution is pending for this version. The [0.13.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53053542594) passed all three platforms. See [refinement accuracy, fallback and cost](docs/Refinement.md), [rank, NIST comparisons and performance](docs/Rank.md), [symmetric eigenvalue results](docs/Eigen.md), [SVD accuracy, independent references and performance](docs/SVD.md), [QR tests, NIST results and timings](docs/QR.md), [Blood integration notes](docs/Blood.md), [LU tests and measurements](docs/LU.md), [0.2.0 Cholesky measurements](experiments/blocked/README.md) and [0.1.0 validation notes](docs/Validation.md).
 
 [Platform setup](docs/Platforms.md) · [Reference implementation](lapack/src/ref.blood) · [Native bridge](lapack/native/bridge.c)
 

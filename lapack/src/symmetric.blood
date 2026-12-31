@@ -1,0 +1,189 @@
+/// Row-major Level 2 kernels. Positive vector increments are row strides
+/// of one-column views, subject to the same checked span as the matrix.
+/// Arithmetic uses the input precision. All referenced spans are checked
+/// before the first write. No finite-data scan or allocation is performed.
+namespace lapack.kernels
+
+// Each off-diagonal entry contributes once to this row's dot product
+// and once to an earlier output row. The diagonal is handled separately.
+@inline(always)
+priv fn ssymv_row(row: [f32], x: [f32], mut y: [f32], scale: f32) -> f32 {
+    let a = std.simd.f32x4.splat(scale)
+    let sum = std.simd.f32x4.splat(0.0f32)
+    for chunk in 0..(row.len()/4) {
+        let j = chunk*4
+        let z = std.simd.f32x4.load_slice(row,j)
+        sum = sum + z*std.simd.f32x4.load_slice(x,j)
+        let prev = std.simd.f32x4.load_slice(y,j)
+        std.simd.f32x4.store_slice(prev+a*z,mut y,j)
+    }
+    let lanes = std.simd.f32x4.to_array(sum)
+    let dot = (lanes[0]+lanes[1])+(lanes[2]+lanes[3])
+    for j in (row.len()/4*4)..row.len() {
+        dot += row[j]*x[j]
+        y[j] += scale*row[j]
+    }
+    dot
+}
+
+/// y = alpha A x + beta y. A is symmetric. Zero alpha skips A and x.
+/// Zero beta suppresses all reads of the original y.
+pub fn ssymv(triangle: lapack.Triangle, n: u64, alpha: f32, a: [f32], lda: u64,
+    x: [f32], incx: u64, beta: f32, mut y: [f32], incy: u64) fails { lapack.Error } {
+    if n==0 { return }
+    span(n,1,incy,y.len())?
+    if alpha==0.0f32 {
+        for i in 0..n {
+            y[i*incy] = if beta==0.0f32 { 0.0f32 } else { beta*y[i*incy] }
+        }
+        return
+    }
+    span(n,n,lda,a.len())?
+    span(n,1,incx,x.len())?
+    // Visit the upper triangle in reverse row order. Initialize each y[i]
+    // when its row is visited, before other rows can contribute to it.
+    let lower = triangle==.Lower
+    for step in 0..n {
+        let i = if lower { step } else { n-1-step }
+        let lo = if lower { 0u64 } else { i+1 }
+        let hi = if lower { i } else { n }
+        let scale = alpha*x[i*incx]
+        let dot = 0.0f32
+        if incx==1 && incy==1 {
+            dot = ssymv_row(a[i*lda+lo..i*lda+hi],x[lo..hi],mut y[lo..hi],scale)
+        } else {
+            for j in lo..hi {
+                let z = a[i*lda+j]
+                dot += z*x[j*incx]
+                y[j*incy] += scale*z
+            }
+        }
+        let value = alpha*(dot+x[i*incx]*a[i*lda+i])
+        y[i*incy] = if beta==0.0f32 { value } else { value+beta*y[i*incy] }
+    }
+}
+
+// The contiguous slices all cover exactly the selected part of one row.
+// Subtraction preserves the operation order of the Householder update.
+@inline(always)
+priv fn ssyr2_row(mut row: [f32], x: [f32], y: [f32], u: f32, v: f32) {
+    let a = std.simd.f32x8.splat(u)
+    let b = std.simd.f32x8.splat(v)
+    for chunk in 0..(row.len()/8) {
+        let j = chunk*8
+        let z = std.simd.f32x8.load_slice(row,j)
+        let diff = a*std.simd.f32x8.load_slice(y,j)+b*std.simd.f32x8.load_slice(x,j)
+        std.simd.f32x8.store_slice(z-diff,mut row,j)
+    }
+    for j in (row.len()/8*8)..row.len() { row[j] -= u*y[j]+v*x[j] }
+}
+
+/// Update the selected triangle of A by alpha (x y^T + y x^T).
+/// When alpha is zero, leave the matrix unchanged without reading x or y.
+pub fn ssyr2(triangle: lapack.Triangle, n: u64, alpha: f32, x: [f32], incx: u64,
+    y: [f32], incy: u64, mut a: [f32], lda: u64) fails { lapack.Error } {
+    if n==0 { return }
+    span(n,n,lda,a.len())?
+    if alpha==0.0f32 { return }
+    span(n,1,incx,x.len())?
+    span(n,1,incy,y.len())?
+    for i in 0..n {
+        let lo = if triangle==.Lower { 0u64 } else { i }
+        let hi = if triangle==.Lower { i+1 } else { n }
+        let u = -alpha*x[i*incx]
+        let v = -alpha*y[i*incy]
+        if incx==1 && incy==1 {
+            ssyr2_row(mut a[i*lda+lo..i*lda+hi],x[lo..hi],y[lo..hi],u,v)
+        } else {
+            for j in lo..hi { a[i*lda+j] -= u*y[j*incy]+v*x[j*incx] }
+        }
+    }
+}
+
+// Each off-diagonal entry contributes once to this row's dot product
+// and once to an earlier output row. The diagonal is handled separately.
+@inline(always)
+priv fn dsymv_row(row: [f64], x: [f64], mut y: [f64], scale: f64) -> f64 {
+    let a = std.simd.f64x4.splat(scale)
+    let sum = std.simd.f64x4.splat(0.0f64)
+    for chunk in 0..(row.len()/4) {
+        let j = chunk*4
+        let z = std.simd.f64x4.load_slice(row,j)
+        sum = sum + z*std.simd.f64x4.load_slice(x,j)
+        let prev = std.simd.f64x4.load_slice(y,j)
+        std.simd.f64x4.store_slice(prev+a*z,mut y,j)
+    }
+    let lanes = std.simd.f64x4.to_array(sum)
+    let dot = (lanes[0]+lanes[1])+(lanes[2]+lanes[3])
+    for j in (row.len()/4*4)..row.len() {
+        dot += row[j]*x[j]
+        y[j] += scale*row[j]
+    }
+    dot
+}
+
+/// y = alpha A x + beta y. A is symmetric. Zero alpha skips A and x.
+/// Zero beta suppresses all reads of the original y.
+pub fn dsymv(triangle: lapack.Triangle, n: u64, alpha: f64, a: [f64], lda: u64,
+    x: [f64], incx: u64, beta: f64, mut y: [f64], incy: u64) fails { lapack.Error } {
+    if n==0 { return }
+    span(n,1,incy,y.len())?
+    if alpha==0.0f64 {
+        for i in 0..n {
+            y[i*incy] = if beta==0.0f64 { 0.0f64 } else { beta*y[i*incy] }
+        }
+        return
+    }
+    span(n,n,lda,a.len())?
+    span(n,1,incx,x.len())?
+    // Visit the upper triangle in reverse row order. Initialize each y[i]
+    // when its row is visited, before other rows can contribute to it.
+    let lower = triangle==.Lower
+    for step in 0..n {
+        let i = if lower { step } else { n-1-step }
+        let lo = if lower { 0u64 } else { i+1 }
+        let hi = if lower { i } else { n }
+        let scale = alpha*x[i*incx]
+        let dot = 0.0f64
+        if incx==1 && incy==1 {
+            dot = dsymv_row(a[i*lda+lo..i*lda+hi],x[lo..hi],mut y[lo..hi],scale)
+        } else {
+            for j in lo..hi {
+                let z = a[i*lda+j]
+                dot += z*x[j*incx]
+                y[j*incy] += scale*z
+            }
+        }
+        let value = alpha*(dot+x[i*incx]*a[i*lda+i])
+        y[i*incy] = if beta==0.0f64 { value } else { value+beta*y[i*incy] }
+    }
+}
+
+// The contiguous slices all cover exactly the selected part of one row.
+// Subtraction preserves the operation order of the Householder update.
+@inline(always)
+priv fn dsyr2_row(mut row: [f64], x: [f64], y: [f64], u: f64, v: f64) {
+    for j in 0..row.len() { row[j] -= u*y[j]+v*x[j] }
+}
+
+/// Update the selected triangle of A by alpha (x y^T + y x^T).
+/// When alpha is zero, leave the matrix unchanged without reading x or y.
+pub fn dsyr2(triangle: lapack.Triangle, n: u64, alpha: f64, x: [f64], incx: u64,
+    y: [f64], incy: u64, mut a: [f64], lda: u64) fails { lapack.Error } {
+    if n==0 { return }
+    span(n,n,lda,a.len())?
+    if alpha==0.0f64 { return }
+    span(n,1,incx,x.len())?
+    span(n,1,incy,y.len())?
+    for i in 0..n {
+        let lo = if triangle==.Lower { 0u64 } else { i }
+        let hi = if triangle==.Lower { i+1 } else { n }
+        let u = -alpha*x[i*incx]
+        let v = -alpha*y[i*incy]
+        if incx==1 && incy==1 {
+            dsyr2_row(mut a[i*lda+lo..i*lda+hi],x[lo..hi],y[lo..hi],u,v)
+        } else {
+            for j in lo..hi { a[i*lda+j] -= u*y[j*incy]+v*x[j*incx] }
+        }
+    }
+}

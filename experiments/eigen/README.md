@@ -83,13 +83,15 @@ At 128 all 260,876 ordinary rotations reached the second comparison in LLVM's ve
 
 ## Reproduce
 
-From the repository root with [the pinned compiler and dependencies](../../docs/Platforms.md), choose an available logical CPU. The high-precision run uses mpmath 1.3.0. The script for counting instructions assumes Linux x86-64, Clang 19 and the measured assembly pattern. It stops if it cannot identify the loops.
+The following commands extract 0.13.0 to replay the historical SIMD loop. For the current checked row kernels see the [0.14.0 controls](../simd/README.md#reproduce). From the repository root with [the pinned compiler and dependencies](../../docs/Platforms.md), choose an available logical CPU. The high-precision run uses mpmath 1.3.0. The script for counting instructions assumes Linux x86-64, Clang 19 and the measured assembly pattern. It stops if it cannot identify the loops.
 
 ```bash
 set -eu
 work=$(mktemp -d)
-mkdir "$work/previous" "$work/stress"
+mkdir "$work/previous" "$work/stress" "$work/release"
+git archive e9828b1f8c63f78453cad4ea085d039899bc9f81 | tar -x -C "$work/release"
 git archive dd24f577cd13feef7b6c0c18fae4faee6d6e74bf | tar -x -C "$work/previous"
+cd "$work/release"
 python3 tools/verify.py --ci --bench --browser
 python3 tools/eigen_reference.py --fast > "$work/reference.json"
 taskset -c 3 python3 tools/eigen.py --fast --rounds 10 > "$work/times.json"

@@ -18,29 +18,6 @@ priv fn givens(x: f64,y: f64) -> (f64,f64,f64) {
     (u/h,v/h,a*h)
 }
 
-// The two rows of Q transpose are contiguous and disjoint. The QL chase
-// can generate rotations close to 90 degrees, so keep both coefficients.
-@inline(always)
-priv fn rotate_basis(mut qt: [f64],n: u64,j: u64,c: f64,s: f64) {
-    let x = j*n
-    let y = x+n
-    let cv = std.simd.f64x4.splat(c)
-    let sv = std.simd.f64x4.splat(s)
-    for chunk in 0..(n/4) {
-        let i = chunk*4
-        let l = std.simd.f64x4.load_slice(qt,x+i)
-        let r = std.simd.f64x4.load_slice(qt,y+i)
-        std.simd.f64x4.store_slice(cv*l-sv*r,mut qt,x+i)
-        std.simd.f64x4.store_slice(sv*l+cv*r,mut qt,y+i)
-    }
-    for i in (n/4*4)..n {
-        let l = qt[x+i]
-        let r = qt[y+i]
-        qt[x+i] = c*l-s*r
-        qt[y+i] = s*l+c*r
-    }
-}
-
 // Near cancellation, recover the smaller root from the product of roots.
 // Compute x*y-z*z with the low bits of z*z restored. Outside the safe
 // product range the tangent update still handles isolated weak couplings.
@@ -115,7 +92,11 @@ priv fn ql_steps(n: u64,mut d: [f64],mut e: [f64],mut qt: [f64],budget: u64)
                 shift = s*update
                 d[i+1] = diag+shift
                 g = c*update-carry
-                if vectors { rotate_basis(mut qt,n,i,c,s) }
+                if vectors {
+                    // The QL chase uses the opposite sine sign from BLAS ROT.
+                    let x = i*n
+                    lapack.kernels.drot_rows(n,mut qt[x..x+2*n],n,c,-s)?
+                }
             }
             d[lo] -= shift
             e[lo] = g

@@ -22,17 +22,19 @@ priv fn turn(mut b: [f64],x: u64,y: u64,next: u64,h: u64,c: f64,t: f64) -> (f64,
     let xx = std.simd.f64x4.splat(0.0f64)
     let yy = std.simd.f64x4.splat(0.0f64)
     let dot4 = std.simd.f64x4.splat(0.0f64)
+    // The slice length is loop invariant. With Blood 0.0.28 and Clang 19,
+    // indexing each checked view from zero moves the guards out of the loop.
     let tail = h/4*4
     for chunk in 0..(h/4) {
         let i = chunk*4
-        let l = std.simd.f64x4.load_slice(b,x+i)
-        let r = std.simd.f64x4.load_slice(b,y+i)
+        let l = std.simd.f64x4.load_slice(b[x..x+h],i)
+        let r = std.simd.f64x4.load_slice(b[y..y+h],i)
         let a = cv*(l-tv*r)
         let z = cv*(tv*l+r)
-        let other = std.simd.f64x4.load_slice(b,next+i)
+        let other = std.simd.f64x4.load_slice(b[next..next+h],i)
         dot4 = dot4 + a*other
-        std.simd.f64x4.store_slice(a,mut b,x+i)
-        std.simd.f64x4.store_slice(z,mut b,y+i)
+        std.simd.f64x4.store_slice(a,mut b[x..x+h],i)
+        std.simd.f64x4.store_slice(z,mut b[y..y+h],i)
         xx = xx + a*a
         yy = yy + z*z
     }
@@ -64,10 +66,10 @@ priv fn turn_right(mut a: [f64],x: u64,y: u64,n: u64,c: f64,t: f64) {
     let tv = std.simd.f64x4.splat(t)
     for chunk in 0..(n/4) {
         let j = chunk*4
-        let l = std.simd.f64x4.load_slice(a,x+j)
-        let r = std.simd.f64x4.load_slice(a,y+j)
-        std.simd.f64x4.store_slice(cv*(l-tv*r),mut a,x+j)
-        std.simd.f64x4.store_slice(cv*(tv*l+r),mut a,y+j)
+        let l = std.simd.f64x4.load_slice(a[x..x+n],j)
+        let r = std.simd.f64x4.load_slice(a[y..y+n],j)
+        std.simd.f64x4.store_slice(cv*(l-tv*r),mut a[x..x+n],j)
+        std.simd.f64x4.store_slice(cv*(tv*l+r),mut a[y..y+n],j)
     }
     for i in tail..n {
         let l = a[x+i]

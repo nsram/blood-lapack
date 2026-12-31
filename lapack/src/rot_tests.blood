@@ -1,0 +1,84 @@
+namespace lapack.kernels
+
+test "ROT uses the BLAS sine sign and both original entries at every positive stride" {
+    let nan = std.f64.from_bits(0x7ff8000000004251)
+    for n in [1u64,3,4,5,7,8,9,17,31,32,33,127,128] {
+        for incx in [1u64,3] {
+            for incy in [1u64,2] {
+                let x = Vec.filled<f64>((n-1)*incx+1,nan)
+                let y = Vec.filled<f64>((n-1)*incy+1,nan)
+                let u = Vec.filled<f32>(x.len(),nan.to_f32())
+                let v = Vec.filled<f32>(y.len(),nan.to_f32())
+                for i in 0..n {
+                    x[i*incx] = i.to_f64()-5.0
+                    y[i*incy] = 2.0*i.to_f64()+7.0
+                    u[i*incx] = x[i*incx].to_f32()
+                    v[i*incy] = y[i*incy].to_f32()
+                }
+                drot(n,mut x,incx,mut y,incy,0.6,0.8)?
+                srot(n,mut u,incx,mut v,incy,0.6f32,0.8f32)?
+                for i in 0..n {
+                    let a = i.to_f64()-5.0
+                    let b = 2.0*i.to_f64()+7.0
+                    assert x[i*incx]==0.6*a+0.8*b && y[i*incy]==0.6*b-0.8*a
+                    assert u[i*incx]==0.6f32*a.to_f32()+0.8f32*b.to_f32()
+                    assert v[i*incy]==0.6f32*b.to_f32()-0.8f32*a.to_f32()
+                }
+                for i in 0..x.len() {
+                    if i%incx!=0 { assert !x[i].is_finite() && !u[i].is_finite() }
+                }
+                for i in 0..y.len() {
+                    if i%incy!=0 { assert !y[i].is_finite() && !v[i].is_finite() }
+                }
+            }
+        }
+    }
+}
+
+test "ROT rows accepts tight spans and preserves padding and guards" {
+    for n in [1u64,3,4,5,7,8,9,127,128,129] {
+        for ld in [n,n+3] {
+            let a = Vec.filled<f64>(ld+n+2,-77.0)
+            let b = Vec.filled<f32>(ld+n+2,-77.0f32)
+            for i in 0..n {
+                a[1+i] = i.to_f64()
+                a[1+ld+i] = 2.0+i.to_f64()
+                b[1+i] = a[1+i].to_f32()
+                b[1+ld+i] = a[1+ld+i].to_f32()
+            }
+            drot_rows(n,mut a[1..1+ld+n],ld,0.0,-1.0)?
+            srot_rows(n,mut b[1..1+ld+n],ld,0.0f32,-1.0f32)?
+            for i in 0..n {
+                assert a[1+i]== -2.0-i.to_f64() && a[1+ld+i]==i.to_f64()
+            }
+            for i in (1+n)..(1+ld) { assert a[i]== -77.0 }
+            assert a[0]== -77.0 && a[1+ld+n]== -77.0
+            for i in 0..a.len() { assert b[i]==a[i].to_f32() }
+        }
+    }
+}
+
+test "ROT validates both destinations before a store and accepts empty jobs" {
+    let a = [1.0f64,2.0,3.0,4.0]
+    let b = [5.0f64,6.0]
+    let u = [1.0f32,2.0f32]
+    let v = [3.0f32,4.0f32]
+    let bad = lapack.Error.InvalidLeadingDim { expected: 1, actual: 0 }
+    let short = lapack.Error.BufferTooSmall { expected: 3, actual: 2 }
+    let overlap = lapack.Error.InvalidLeadingDim { expected: 2, actual: 1 }
+    drot(0,mut a,0,mut b,0,0.0,1.0)?
+    srot(0,mut u,0,mut v,0,0.0f32,1.0f32)?
+    drot_rows(0,mut a,0,0.0,1.0)?
+    srot_rows(0,mut u,0,0.0f32,1.0f32)?
+    assert (try drot(2,mut a,1,mut b,0,0.0,1.0))==.Err(bad)
+    assert (try drot(2,mut a,1,mut b,2,0.0,1.0))==.Err(short)
+    assert (try srot(2,mut u,0,mut v,1,0.0f32,1.0f32))==.Err(bad)
+    assert (try srot(2,mut u,1,mut v,2,0.0f32,1.0f32))==.Err(short)
+    assert (try drot_rows(2,mut a,1,0.0,1.0))==.Err(overlap)
+    assert (try srot_rows(2,mut u,1,0.0f32,1.0f32))==.Err(overlap)
+    assert (try drot_rows(2,mut a,std.u64.MAX,0.0,1.0))==.Err(lapack.Error.DimensionOverflow)
+    assert (try srot_rows(1,mut u,2,0.0f32,1.0f32))==.Err(short)
+    assert a[0]==1.0 && a[1]==2.0 && a[2]==3.0 && a[3]==4.0
+    assert b[0]==5.0 && b[1]==6.0 && u[0]==1.0f32 && u[1]==2.0f32
+    assert v[0]==3.0f32 && v[1]==4.0f32
+}

@@ -85,7 +85,7 @@ pub fn checks_portable.count.main() fails { lapack.Error, std.sys.IoError } {
 def disable_lookahead(src):
     # Remove both vector and tail reads of the next column. The remaining
     # third result is zero and ready is always false.
-    for line in ("let other = std.simd.f64x4.load_slice(b,next+i)",
+    for line in ("let other = std.simd.f64x4.load_slice(b[next..next+h],i)",
                  "dot4 = dot4 + a*other", "partial += a*b[next+j]"):
         src = change(src, line, "")
     return change(src, "ready = true", "ready = false")

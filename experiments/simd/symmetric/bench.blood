@@ -1,0 +1,56 @@
+namespace checks_portable
+
+// Inputs are small binary fractions, so both orders of summation are exact.
+// Check every measured output, including the untouched half of A.
+priv fn original(i: u64,j: u64) -> f64 {
+    ((i+j+3*i*j)%17).to_f64()/8.0-1.0
+}
+
+pub fn checks_portable.symmetric.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let args = provide { std.sys.SystemEnv } { std.os.args() }
+    if args.len()!=3 { fail contract.Failure.BadFactor }
+    let n = std.num.parse_u64(args[0]) ?? 0u64
+    if n==0 || n>1024 { fail contract.Failure.BadFactor }
+    let update = args[1]=="syr2"
+    let upper = args[2]=="upper"
+    let triangle: lapack.Triangle = if upper { .Upper } else { .Lower }
+    let nan = std.f64.from_bits(0x7ff8000000001031)
+    let a = Vec.filled<f64>(n*n,nan)
+    let x = Vec.filled<f64>(n,0.0f64)
+    let y = Vec.filled<f64>(n,0.0f64)
+    let expected = Vec.filled<f64>(n,0.0f64)
+    for i in 0..n {
+        x[i] = (i%11).to_f64()/4.0-1.0
+        y[i] = (i%7).to_f64()/2.0-2.0
+        for j in 0..n {
+            if (upper && i<=j) || (!upper && i>=j) { a[i*n+j] = original(i,j) }
+        }
+    }
+    for i in 0..n {
+        for j in 0..n { expected[i] += original(i,j)*x[j] }
+    }
+    let samples = Vec.with_capacity<u64>(11)
+    for trial in 0..14u64 {
+        let alpha = if trial%2==0 { -1.0f64 } else { 1.0f64 }
+        let start = std.perf.now_ns()
+        if update {
+            lapack.kernels.dsyr2(triangle,n,alpha,x,1,y,1,mut a,n)?
+        } else {
+            lapack.kernels.dsymv(triangle,n,1.0f64,a,n,x,1,0.0f64,mut y,1)?
+        }
+        let ns = std.perf.now_ns()-start
+        if trial>=3 { samples.push(ns) }
+        for i in 0..n {
+            if update {
+                for j in 0..n {
+                    if (upper && i<=j) || (!upper && i>=j) {
+                        let value = original(i,j)
+                        if trial%2==0 { value -= x[i]*y[j]+y[i]*x[j] }
+                        if value!=a[i*n+j] { fail contract.Failure.BadFactor }
+                    } else if a[i*n+j].to_bits()!=nan.to_bits() { fail contract.Failure.GuardChanged }
+                }
+            } else if y[i]!=expected[i] { fail contract.Failure.BadFactor }
+        }
+    }
+    provide { std.sys.Host } { std.sys.Stdio.write_out(std.json.encode(samples))? }
+}

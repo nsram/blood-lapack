@@ -1,4 +1,4 @@
-# Symmetric eigenvalue decomposition · 0.13.0
+# Symmetric eigenvalue decomposition · 0.14.0
 
 For real symmetric A, compute **A = Q diag(w) Qᵀ** or just the signed eigenvalues w. The [example](../README.md#compute-signed-eigenvalues-and-eigenvectors) gives −1 and 5. The singular values of that same matrix are 5 and 1. The distinction matters when checking positive definiteness or interpreting a negative direction.
 
@@ -26,6 +26,8 @@ Each step annihilates one off-diagonal entry with an orthogonal similarity trans
 [EigenFast](../lapack/src/eigen_fast.blood) keeps the 64-sweep Jacobi limit, pivot order and stopping rule. It gathers one pivot row in n extra f64 elements after the packed triangle. Groups of up to eight pivots share a pass over later rows. This preserves the sequence of updates to each entry. A [separate check](../tests/shared/src/eigen_fast_compare.blood) compares it bit for bit against `EigenSimd` within each target.
 
 [EigenQl](../lapack/src/eigen_ql.blood) starts with a [symmetric Householder reduction](../lapack/src/eigen_reduce.blood) and uses implicit shifted QL with up to 64n steps. It needs n² + 2n f64 elements for the matrix, diagonal and off-diagonal, plus n² for Qᵀ if requested. On values-only calls it skips forming Q and applying rotations to Q. It uses f64 working precision even for f32. The input checks, reversible power-of-two scaling, final ordering and output commit are shared with Jacobi. Eigenvector signs, bases and rounded eigenvalues can differ.
+
+In 0.14.0 the reduction calls [SYMV and SYR2](../experiments/simd/symmetric/README.md) on trailing views. The QL chase uses [ROT on two rows](../lapack/src/rot.blood) with the sine sign reversed to match its rotation convention. The values-only path skips these rotations. The [compiler study](../experiments/simd/README.md) checks actual SIMD execution and compares output bits with 0.13.0.
 
 [EigenLive](../lapack/native/src/eigen.blood) uses `lapack.native.Sys` and [LAPACK SYEVD](https://github.com/Reference-LAPACK/lapack/blob/v3.12.1/SRC/dsyevd.f). It copies only the chosen input triangle into lower column-major storage. Both work arrays are queried and checked. With vectors, `2n² + 6n + 1` real entries exceed LP64 at n = 32,767. Without vectors, the documented minimum is `2n + 1` for n > 1. The native comparison uses the requested precision and a different algorithm. See [platform setup](Platforms.md).
 

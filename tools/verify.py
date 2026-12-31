@@ -15,8 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BLOOD = os.getenv("BLOOD", "blood")
 PORTABLE_TESTS = 88
-WORKSPACE_TESTS = 154
-KERNEL_TESTS = 7
+WORKSPACE_TESTS = 160
+KERNEL_TESTS = 13
 PRECISIONS = {"f32": 2**-23, "f64": 2**-52}
 ORDERS = (1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 23, 31, 32, 33, 47, 63, 64,
           65, 95, 96, 97, 127, 128, 129, 191, 192, 193, 255, 256, 257)

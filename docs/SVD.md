@@ -1,4 +1,4 @@
-# Thin singular value decomposition · 0.12.0
+# Thin singular value decomposition · 0.14.0
 
 Use the [Svd service](../lapack/src/svd.blood) for real, square, tall or wide matrices. See the [small example](../README.md#compute-a-thin-svd). This release computes both sets of thin singular vectors and all singular values. The [SVD solve](Rank.md) accepts any of these providers. The original least-squares driver uses pivoted QR.
 
@@ -48,6 +48,10 @@ The [optional reference test](../tools/svd_reference.py) sends the same input bi
 | 12×12 Hilbert | 0.91% | 2.56% | 3.83% |
 
 For the rounded f64 Hilbert matrix of order 12 the smallest reference value is about 1.06749×10⁻¹⁶. All three whole-spectrum errors were below 1.1×10⁻¹⁵. A small overall error can therefore coexist with percent-level uncertainty in a weak direction. The reference check enforces a separate relative limit for the weak pair and reports the remaining smallest-value errors as diagnostics.
+
+## Checked column views in 0.14.0
+
+`SvdFast` now passes a column slice and a relative index to each SIMD load and store. This keeps the old arithmetic, lookahead and range fallback. On the tested Linux build the compiler moved the checks out of both packed loops. The [controls](../experiments/simd/svd/README.md) measure each loop separately and repeat the comparison with unrolling disabled. The earlier timings below describe the original fused version.
 
 ## Fused Jacobi in 0.12.0
 

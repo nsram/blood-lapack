@@ -1,0 +1,77 @@
+{
+  "platform": "Linux x86-64, AMD EPYC 9V74",
+  "date": "2026-12-31",
+  "description": "Pairs rotated per call = 4*packed + scalar. Counts are executed vsubpd (ymm) and vsubsd instructions in rotate. Reuse changes only the final GEP index to reuse the checked result. All 54 calls passed the Blood assertions.",
+  "command": "python3 experiments/simd/repro/check.py --blood /path/to/blood --clang clang-19 clang-21 clang-23",
+  "flags": "-O3 -march=x86-64-v3 -ffp-contract=off -Wno-override-module -ffunction-sections -fdata-sections -faddrsig -Werror=frame-larger-than -ffile-compilation-dir=. -fdebug-compilation-dir=. -fPIC --target=x86_64-unknown-linux-gnu",
+  "source_sha256": {
+    "experiments/simd/repro/issue.md": "a027930a29aadedf99637ccd1c89221b3aa34e13b0b632dc91fe646e21d0db74",
+    "experiments/simd/repro/check.py": "912857fc8b5157d2ea30e632f864c6bf78e468520befcdc6e4ec8c53c0faafc1"
+  },
+  "measurements": [
+    {
+      "blood": "blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)",
+      "counts": [
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "reuse", "n": 127, "packed": 31, "scalar": 3},
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "reuse", "n": 128, "packed": 31, "scalar": 4},
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "reuse", "n": 256, "packed": 63, "scalar": 4},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "reuse", "n": 127, "packed": 30, "scalar": 7},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "reuse", "n": 128, "packed": 30, "scalar": 8},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "reuse", "n": 256, "packed": 62, "scalar": 8},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "reuse", "n": 127, "packed": 30, "scalar": 7},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "reuse", "n": 128, "packed": 30, "scalar": 8},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "reuse", "n": 256, "packed": 62, "scalar": 8},
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "repeated", "n": 127, "packed": 0, "scalar": 127},
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "repeated", "n": 128, "packed": 0, "scalar": 128},
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "repeated", "n": 256, "packed": 0, "scalar": 256},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "repeated", "n": 127, "packed": 0, "scalar": 127},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "repeated", "n": 128, "packed": 0, "scalar": 128},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "repeated", "n": 256, "packed": 0, "scalar": 256},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "repeated", "n": 127, "packed": 0, "scalar": 127},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "repeated", "n": 128, "packed": 0, "scalar": 128},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "repeated", "n": 256, "packed": 0, "scalar": 256},
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "named", "n": 127, "packed": 31, "scalar": 3},
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "named", "n": 128, "packed": 31, "scalar": 4},
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "named", "n": 256, "packed": 63, "scalar": 4},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "named", "n": 127, "packed": 30, "scalar": 7},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "named", "n": 128, "packed": 30, "scalar": 8},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "named", "n": 256, "packed": 62, "scalar": 8},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "named", "n": 127, "packed": 30, "scalar": 7},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "named", "n": 128, "packed": 30, "scalar": 8},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "named", "n": 256, "packed": 62, "scalar": 8}
+      ]
+    },
+    {
+      "blood": "blood 0.0.29 (#60aab0c7, store vintage #0a10e4f8)",
+      "counts": [
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "reuse", "n": 127, "packed": 31, "scalar": 3},
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "reuse", "n": 128, "packed": 31, "scalar": 4},
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "reuse", "n": 256, "packed": 63, "scalar": 4},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "reuse", "n": 127, "packed": 30, "scalar": 7},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "reuse", "n": 128, "packed": 30, "scalar": 8},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "reuse", "n": 256, "packed": 62, "scalar": 8},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "reuse", "n": 127, "packed": 30, "scalar": 7},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "reuse", "n": 128, "packed": 30, "scalar": 8},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "reuse", "n": 256, "packed": 62, "scalar": 8},
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "repeated", "n": 127, "packed": 0, "scalar": 127},
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "repeated", "n": 128, "packed": 0, "scalar": 128},
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "repeated", "n": 256, "packed": 0, "scalar": 256},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "repeated", "n": 127, "packed": 0, "scalar": 127},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "repeated", "n": 128, "packed": 0, "scalar": 128},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "repeated", "n": 256, "packed": 0, "scalar": 256},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "repeated", "n": 127, "packed": 0, "scalar": 127},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "repeated", "n": 128, "packed": 0, "scalar": 128},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "repeated", "n": 256, "packed": 0, "scalar": 256},
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "named", "n": 127, "packed": 31, "scalar": 3},
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "named", "n": 128, "packed": 31, "scalar": 4},
+        {"clang": "Debian clang version 19.1.7 (3+b1)", "variant": "named", "n": 256, "packed": 63, "scalar": 4},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "named", "n": 127, "packed": 30, "scalar": 7},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "named", "n": 128, "packed": 30, "scalar": 8},
+        {"clang": "Debian clang version 21.1.8 (16)", "variant": "named", "n": 256, "packed": 62, "scalar": 8},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "named", "n": 127, "packed": 30, "scalar": 7},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "named", "n": 128, "packed": 30, "scalar": 8},
+        {"clang": "Debian clang version 23.1.8 (1)", "variant": "named", "n": 256, "packed": 62, "scalar": 8}
+      ]
+    }
+  ]
+}

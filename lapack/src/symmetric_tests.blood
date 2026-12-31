@@ -1,0 +1,94 @@
+namespace lapack.kernels
+
+test "SYMV and SYR2 honor poisoned triangles, tight spans, tails and strides" {
+    let nan = std.f64.from_bits(0x7ff8000000001031)
+    for n in [1u64,4,5,8,9,14] {
+        let ld = n+3
+        for tri in [lapack.Triangle.Lower,lapack.Triangle.Upper] {
+            for incx in [1u64,3] {
+                for incy in [1u64,2] {
+                    let d = Vec.filled<f64>((n-1)*ld+n,nan)
+                    let a = Vec.filled<f32>(d.len(),nan.to_f32())
+                    let x = Vec.filled<f64>((n-1)*incx+1,nan)
+                    let y = Vec.filled<f64>((n-1)*incy+1,nan)
+                    let p = Vec.filled<f32>(x.len(),nan.to_f32())
+                    let q = Vec.filled<f32>(y.len(),nan.to_f32())
+                    for i in 0..n {
+                        x[i*incx] = i.to_f64()-5.0
+                        y[i*incy] = 3.0-2.0*i.to_f64()
+                        p[i*incx] = x[i*incx].to_f32()
+                        q[i*incy] = y[i*incy].to_f32()
+                        for j in 0..n {
+                            if (tri==.Lower && i>=j) || (tri==.Upper && i<=j) {
+                                d[i*ld+j] = (i+j+i*j).to_f64()-1.0
+                                a[i*ld+j] = d[i*ld+j].to_f32()
+                            }
+                        }
+                    }
+                    dsymv(tri,n,-2.0,d,ld,x,incx,0.5,mut y,incy)?
+                    ssymv(tri,n,-2.0f32,a,ld,p,incx,0.5f32,mut q,incy)?
+                    for idx in 0..y.len() {
+                        if idx%incy==0 {
+                            let i = idx/incy
+                            let expected = 1.5-i.to_f64()
+                            for j in 0..n {
+                                expected -= 2.0*((i+j+i*j).to_f64()-1.0)*x[j*incx]
+                            }
+                            assert y[idx]==expected && q[idx]==expected.to_f32()
+                        } else { assert !y[idx].is_finite() && !q[idx].is_finite() }
+                    }
+                    dsyr2(tri,n,-0.5,x,incx,y,incy,mut d,ld)?
+                    ssyr2(tri,n,-0.5f32,p,incx,q,incy,mut a,ld)?
+                    for idx in 0..d.len() {
+                        let i = idx/ld
+                        let j = idx%ld
+                        if j<n && ((tri==.Lower && i>=j) || (tri==.Upper && i<=j)) {
+                            let expected = (i+j+i*j).to_f64()-1.0
+                            expected -= (x[i*incx]*y[j*incy]+y[i*incy]*x[j*incx])/2.0
+                            assert d[idx]==expected && a[idx]==expected.to_f32()
+                        } else { assert !d[idx].is_finite() && !a[idx].is_finite() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "SYMV and SYR2 allow empty jobs and suppress zero-weight reads" {
+    let empty: Vec<f64> = []
+    let unused: Vec<f32> = []
+    let none: Vec<f64> = []
+    let none32: Vec<f32> = []
+    dsymv(.Upper,0,1.0,empty,0,empty,0,1.0,mut none,0)?
+    ssyr2(.Lower,0,1.0f32,unused,0,unused,0,mut none32,0)?
+    let nan = std.f64.from_bits(0x7ff8000000001031)
+    let d = [1.0f64,nan,2.0,3.0]
+    let y = [nan,97.0,nan]
+    dsymv(.Lower,2,1.0,d,2,[2.0f64,-1.0],1,0.0,mut y,2)?
+    assert y[0]==0.0 && y[1]==97.0 && y[2]==1.0
+    dsymv(.Lower,2,0.0,empty,0,empty,0,-2.0,mut y,2)?
+    assert y[0]==0.0 && y[1]==97.0 && y[2]== -2.0
+    let s = [nan.to_f32(),6.0f32]
+    ssymv(.Upper,2,0.0f32,unused,0,unused,0,0.0f32,mut s,1)?
+    assert s[0]==0.0f32 && s[1]==0.0f32
+    dsyr2(.Lower,2,0.0,empty,0,empty,0,mut d,2)?
+    assert d[0]==1.0 && !d[1].is_finite() && d[2]==2.0 && d[3]==3.0
+}
+
+test "SYMV and SYR2 reject invalid spans before writing" {
+    let a = [1.0f64,2.0,3.0,4.0]
+    let x = [5.0f64,6.0]
+    let y = [7.0f64,8.0]
+    let bad = lapack.Error.InvalidLeadingDim { expected: 1, actual: 0 }
+    let short = lapack.Error.BufferTooSmall { expected: 3, actual: 2 }
+    assert (try dsymv(.Upper,2,1.0,a,2,x,0,0.0,mut y,1))==.Err(bad)
+    assert (try dsymv(.Lower,2,1.0,a,2,x,1,0.0,mut y,2))==.Err(short)
+    let z = try dsymv(.Upper,2,1.0,a,std.u64.MAX,x,1,0.0,mut y,1)
+    assert z==.Err(lapack.Error.DimensionOverflow)
+    assert (try dsyr2(.Upper,2,1.0,x,1,y,0,mut a,2))==.Err(bad)
+    assert (try dsyr2(.Lower,2,1.0,x,2,y,1,mut a,2))==.Err(short)
+    let b = try dsyr2(.Lower,2,1.0,x,1,y,std.u64.MAX,mut a,2)
+    assert b==.Err(lapack.Error.DimensionOverflow)
+    assert y[0]==7.0 && y[1]==8.0
+    assert a[0]==1.0 && a[1]==2.0 && a[2]==3.0 && a[3]==4.0
+}

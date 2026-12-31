@@ -1,0 +1,96 @@
+/// Plane rotations in the BLAS convention, with arithmetic in the input
+/// precision. These kernels check layout before writing and allocate no
+/// workspace. Callers choose the coefficients and handle nonfinite results.
+namespace lapack.kernels
+
+/// (x,y) <- (c*x + s*y, c*y - s*x). Positive increments in elements.
+pub fn srot(n: u64, mut x: [f32], incx: u64, mut y: [f32], incy: u64,
+    c: f32, s: f32) fails { lapack.Error } {
+    if n==0 { return }
+    span(n,1,incx,x.len())?
+    span(n,1,incy,y.len())?
+    if incx==1 && incy==1 {
+        for i in 0..n {
+            let l = x[i]
+            let r = y[i]
+            x[i] = c*l+s*r
+            y[i] = c*r-s*l
+        }
+        return
+    }
+    for i in 0..n {
+        let ix = i*incx
+        let iy = i*incy
+        let l = x[ix]
+        let r = y[iy]
+        x[ix] = c*l+s*r
+        y[iy] = c*r-s*l
+    }
+}
+
+/// Apply the same rotation to two rows of a single mutable slice. The
+/// checked row stride keeps the rows disjoint. Reuse the checked index
+/// for both accesses, so the optimizer sees the same address.
+@inline(always)
+pub fn srot_rows(n: u64, mut a: [f32], ld: u64, c: f32, s: f32)
+    fails { lapack.Error } {
+    if n==0 { return }
+    // Keep the two-row span checks local so the loop can use the bounds.
+    if ld<n { fail lapack.Error.InvalidLeadingDim { expected: n, actual: ld } }
+    if ld>std.i32.MAX.to_u64()/2 { fail lapack.Error.DimensionOverflow }
+    let expected = ld+n
+    if a.len()<expected { fail lapack.Error.BufferTooSmall { expected, actual: a.len() } }
+    for i in 0..n {
+        let k = ld+i
+        let l = a[i]
+        let r = a[k]
+        a[i] = c*l+s*r
+        a[k] = c*r-s*l
+    }
+}
+
+/// (x,y) <- (c*x + s*y, c*y - s*x). Positive increments in elements.
+pub fn drot(n: u64, mut x: [f64], incx: u64, mut y: [f64], incy: u64,
+    c: f64, s: f64) fails { lapack.Error } {
+    if n==0 { return }
+    span(n,1,incx,x.len())?
+    span(n,1,incy,y.len())?
+    if incx==1 && incy==1 {
+        for i in 0..n {
+            let l = x[i]
+            let r = y[i]
+            x[i] = c*l+s*r
+            y[i] = c*r-s*l
+        }
+        return
+    }
+    for i in 0..n {
+        let ix = i*incx
+        let iy = i*incy
+        let l = x[ix]
+        let r = y[iy]
+        x[ix] = c*l+s*r
+        y[iy] = c*r-s*l
+    }
+}
+
+/// Apply the same rotation to two rows of a single mutable slice. The
+/// checked row stride keeps the rows disjoint. Reuse the checked index
+/// for both accesses, so the optimizer sees the same address.
+@inline(always)
+pub fn drot_rows(n: u64, mut a: [f64], ld: u64, c: f64, s: f64)
+    fails { lapack.Error } {
+    if n==0 { return }
+    // Keep the two-row span checks local so the loop can use the bounds.
+    if ld<n { fail lapack.Error.InvalidLeadingDim { expected: n, actual: ld } }
+    if ld>std.i32.MAX.to_u64()/2 { fail lapack.Error.DimensionOverflow }
+    let expected = ld+n
+    if a.len()<expected { fail lapack.Error.BufferTooSmall { expected, actual: a.len() } }
+    for i in 0..n {
+        let k = ld+i
+        let l = a[i]
+        let r = a[k]
+        a[i] = c*l+s*r
+        a[k] = c*r-s*l
+    }
+}
