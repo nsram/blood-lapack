@@ -1,6 +1,6 @@
-# Thin singular value decomposition · 0.5.0
+# Thin singular value decomposition · 0.12.0
 
-Use the [Svd service](../lapack/src/svd.blood) for real, square, tall or wide matrices. See the [small example](../README.md#compute-a-thin-svd). This release computes both sets of thin singular vectors and all singular values. The existing least-squares driver still uses pivoted QR.
+Use the [Svd service](../lapack/src/svd.blood) for real, square, tall or wide matrices. See the [small example](../README.md#compute-a-thin-svd). This release computes both sets of thin singular vectors and all singular values. The [SVD solve](Rank.md) accepts any of these providers. The original least-squares driver uses pivoted QR.
 
 ## Storage and failure behavior
 
@@ -17,10 +17,11 @@ Use separate outputs. Strides are row lengths in elements. Each nonempty view re
 
 The providers check storage and finite input before computing. `NonFinite` reports zero-based input coordinates. `NoConvergence` covers an exhausted Jacobi iteration or positive native INFO. Negative INFO gives `Backend`. `ArithmeticFailure` covers nonfinite results, an unusable rotation or an unsafe rescaling. Returned errors leave all three output buffers unchanged. Memory exhaustion is outside this guarantee.
 
-## Three providers
+## Four providers
 
 - **`lapack.SvdRef`** uses [cyclic one-sided Jacobi](../lapack/src/svd_core.blood). It works on the taller orientation and packs each working column contiguously. A sweep rotates pairs of columns toward orthogonality and updates the accumulated right vectors. It never forms the full Gram matrix. Lengths are recomputed after each rotation. A sweep with no correlations above `2 √max(m,n) × eps64` finishes the iteration. The cap is 64 sweeps.
-- **`lapack.SvdSimd`** uses the same algorithm with four-lane f64 products, reductions and paired rotations plus scalar tails. Both Blood providers use f64 scratch, including for f32 input. They allocate `8(mn + k² + k)` bytes of numeric payload. The leading cost per sweep is proportional to `max(m,n) k²`. Neither requires external BLAS or LAPACK.
+- **`lapack.SvdSimd`** uses the same algorithm with four-lane f64 products, reductions and paired rotations plus scalar tails. All three pure providers use f64 scratch, including for f32 input. They allocate `8(mn + k² + k)` bytes of numeric payload. The leading cost per sweep is proportional to `max(m,n) k²`. None requires external BLAS or LAPACK.
+- **`lapack.SvdFast`** uses the same Jacobi pair order, tolerance and four-lane arithmetic as `SvdSimd`. It combines the rotation with three reductions. Read the [0.12.0 study](../experiments/svd/README.md) for time, memory, precision and a comparison with native Jacobi. If a saved dot product cannot safely be used, the ordinary cosine routine handles that pair.
 - **`lapack.native.Sys, lapack.native.SvdLive`** calls the platform [GESDD driver](https://www.netlib.org/lapack/explore-html/df/d22/group__gesdd.html) with `JOBZ='S'` at the input precision. The [adapter](../lapack/native/src/svd.blood) packs the input, queries workspace and checks the factors before unpacking. It budgets at least `4k² + 7k` real and `8k` integer work entries. The real workspace alone exceeds LP64 at k = 23,170. Larger vendor queries can further limit a call. [Platform setup](Platforms.md) covers LAPACKE and Accelerate.
 
 ### Why the scaling matters
@@ -48,7 +49,19 @@ The [optional reference test](../tools/svd_reference.py) sends the same input bi
 
 For the rounded f64 Hilbert matrix of order 12 the smallest reference value is about 1.06749×10⁻¹⁶. All three whole-spectrum errors were below 1.1×10⁻¹⁵. A small overall error can therefore coexist with percent-level uncertainty in a weak direction. The reference check enforces a separate relative limit for the weak pair and reports the remaining smallest-value errors as diagnostics.
 
-## Linux measurements
+## Fused Jacobi in 0.12.0
+
+```blood
+provide { lapack.SvdFast } {
+    lapack.Svd.dgesdd(m,n,a,lda,mut values,mut u,ldu,mut vt,ldvt)?
+}
+```
+
+The [kernel](../lapack/src/svd_fast.blood) consumes a saved dot only on the next pair in the same row of the sweep. A skipped rotation, a zero column or a new row breaks that chain. Unsafe products of column lengths use the same scaled cosine as `SvdSimd`. An unusable sum of squares triggers the original norm and deflation checks. This preserves the original output and error contract. Bitwise agreement is a regression test for these two providers on a given target. Other algorithms may choose different signs or bases.
+
+The [new tests](../checks/portable/src/svd_fast_tests.blood) include a 9 × 2 matrix with rows [1, 1] and [δ, −δ] separated by seven zero rows. With δ = 10⁻²⁵⁰ the rotated weak column has a representable length and a sum of squares that rounds to zero. A scaled retry retains the direction and the solve returns [1, −1] at cutoff zero. With a second input, both squared lengths overflow and an independent column is the smallest f64 subnormal. The test checks all three singular values.
+
+## Original Linux measurements in 0.5.0
 
 [Results and raw timings](../evidence/svd-linux-x64.json) · AMD EPYC 9V74 · Blood 0.0.28 · Clang 19.1.7 · OpenBLAS 0.3.29 · one requested thread · one pinned logical CPU. Each cell is the median of five round medians in milliseconds. Each process made three warmup calls and 11 timed calls. The five build orders rotated. The public call includes scratch allocation, validation and packing. Data generation and post-call accuracy checks are outside the timer.
 
@@ -73,10 +86,11 @@ At that size both pure paths recorded three Blood allocations, 263,192 bytes, ze
 
 ```bash
 python3 tools/verify.py --ci --bench --browser
+python3 tools/svd.py --fast --rounds 8 > svd-fast.json
 python3 tools/svd.py --isolate --rounds 5 > svd-rounds.json
-python3 tools/svd_reference.py > reference.json
+python3 tools/svd_reference.py --fast > reference.json
 ```
 
-The first command adds Chromium to the standard CI run. Omit `--browser` without Playwright and Chromium. The second needs no extra Python packages. On Linux, prefix it with `taskset -c 4` to match the recorded affinity if CPU 4 is available. The third requires mpmath. Each standalone SVD script accepts `--portable-only`.
+The first command adds Chromium to the standard CI run. Omit `--browser` without Playwright and Chromium. The two timing commands need no extra Python packages. On Linux we used `taskset -c 3` for 0.12.0 and `taskset -c 4` for the original study. Choose an available logical CPU. The reference check requires mpmath. Each standalone SVD script accepts `--portable-only`.
 
-Linux passed 31 portable VM tests and 75 release tests including both heap-guard reruns. The separate reference LAPACK run passed all 75 tests and its SVD grids. Both pure grids passed in Chromium via WebAssembly. Clang compiled the Blood-generated Windows x64 and macOS arm64 objects. The Windows bridge linked against the OpenBLAS 0.3.34 import library. The [0.5.0 CI run](https://github.com/nsram/blood-lapack/actions/runs/53025511082) subsequently passed on Linux x64, Windows x64 and Apple Silicon.
+For 0.5.0, Linux passed 31 portable VM tests and 75 release tests including both heap-guard reruns. The separate reference LAPACK run passed all 75 tests and its SVD grids. Both pure grids passed in Chromium via WebAssembly. Clang compiled the Blood-generated Windows x64 and macOS arm64 objects. The Windows bridge linked against the OpenBLAS 0.3.34 import library. The [0.5.0 CI run](https://github.com/nsram/blood-lapack/actions/runs/53025511082) subsequently passed on Linux x64, Windows x64 and Apple Silicon.

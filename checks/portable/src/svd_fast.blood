@@ -1,0 +1,25 @@
+namespace checks_portable
+
+@derive(std.Json)
+priv struct SvdFastReport {
+    cases: Vec<contract.SvdObservation>, scales: Vec<contract.SvdRange>,
+    matrices: u64, values: u64, u: u64, vt: u64,
+}
+
+pub fn checks_portable.svd_fast.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let grid = provide { lapack.SvdFast } { contract.svd_grid()? }
+    let (matrices,values,u,vt) = contract.svd_fast_bits()?
+    let report = SvdFastReport {
+        cases: move grid.cases, scales: move grid.scales, matrices, values, u, vt,
+    }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(report)}\n")? }
+}
+
+pub fn checks_portable.svd_fast_timing.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let args = provide { std.sys.SystemEnv } { std.os.args() }
+    if args.len()!=3 || (args[0]!="f32" && args[0]!="f64") { fail contract.Failure.BadFactor }
+    let m = std.num.parse_u64(args[1]) ?? 0u64
+    let n = std.num.parse_u64(args[2]) ?? 0u64
+    let result = provide { lapack.SvdFast } { contract.measure_svd(m,n,args[0]=="f32")? }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(result)}\n")? }
+}

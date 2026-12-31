@@ -1,8 +1,9 @@
 // Linux x86-64. Sample only the calling process, only during the selected LAPACK
-// bridge call. Resolve program counters after sampling, outside the handler.
+// call. DGESVJ is a direct comparator. Resolve addresses outside the handler.
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <math.h>
+#include <lapacke.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -16,6 +17,8 @@ extern int32_t blapack_dpotrf(int32_t, int32_t, double *, int32_t);
 extern int32_t blapack_dgetrf(int32_t, int32_t, double *, int32_t *);
 extern int32_t blapack_dgeqrf(int32_t, int32_t, double *, double *, double *, int32_t);
 extern int32_t blapack_dgeqp3(int32_t, int32_t, double *, int32_t *, double *, double *, int32_t);
+extern int32_t blapack_dgesdd(int32_t, int32_t, double *, double *, double *, double *,
+                               double *, int32_t, int32_t *);
 extern const char *openblas_get_config(void);
 extern const char *openblas_get_corename(void);
 extern int openblas_get_num_threads(void);
@@ -39,11 +42,22 @@ static int qr_call(int32_t n, double *a, int32_t *piv, double *tau, double *work
                : blapack_dgeqrf(n, n, a, tau, work, len);
 }
 
+// Use the package bridge for DGESDD. Only this experiment calls DGESVJ.
+// DGESVJ writes U over A, and V instead of VT.
+static int svd_call(int jacobi, int32_t n, double *a, double *s, double *u, double *v,
+                    double *work, int32_t len, int32_t *iw) {
+    if (jacobi)
+        return LAPACKE_dgesvj_work(LAPACK_COL_MAJOR, 'G', 'U', 'V', n, n, a, n, s, n, v, n, work, len);
+    return blapack_dgesdd(n, n, a, s, u, v, work, len, iw);
+}
+
 int main(int argc, char **argv) {
     int lu = argc == 4 && strcmp(argv[3], "lu") == 0;
     int pivoted = argc == 4 && strcmp(argv[3], "geqp3") == 0;
     int qr = pivoted || (argc == 4 && strcmp(argv[3], "geqrf") == 0);
-    if ((argc != 3 && !lu && !qr) || openblas_get_num_threads() != 1 || !atomic_is_lock_free(&pcs[0])) return 1;
+    int jacobi = argc == 4 && strcmp(argv[3], "gesvj") == 0;
+    int svd = jacobi || (argc == 4 && strcmp(argv[3], "gesdd") == 0);
+    if ((argc != 3 && !lu && !qr && !svd) || openblas_get_num_threads() != 1 || !atomic_is_lock_free(&pcs[0])) return 1;
     long n = strtol(argv[1], NULL, 10), reps = strtol(argv[2], NULL, 10);
     if (n < 1 || n > 4096 || reps < 1 || reps > 50000) return 2;
     size_t bytes = (size_t)n*n*sizeof(double);
@@ -52,9 +66,13 @@ int main(int argc, char **argv) {
     double *tau = qr ? malloc((size_t)n*sizeof(*tau)) : NULL, *work = NULL;
     int32_t len = 0;
     if (!a || !raw || ((lu || pivoted) && !piv) || (qr && !tau)) return 3;
-    uint64_t state = qr ? 2411 : 7661;
+    double *s = svd ? malloc(n*sizeof(*s)) : NULL, *v = svd ? malloc(bytes) : NULL;
+    double *u = svd && !jacobi ? malloc(bytes) : NULL;
+    int32_t *iw = svd && !jacobi ? malloc(8*n*sizeof(*iw)) : NULL;
+    if (svd && (!s || !v || (!jacobi && (!u || !iw)))) return 3;
+    uint64_t state = (qr || svd) ? 2411 : 7661;
     for (long i = 0; i < n; ++i) {
-        if (qr) {
+        if (qr || svd) {
             // contract.qr_design(n,n,false), stored column-major.
             for (long j = 0; j < n; ++j) {
                 state = (48271*state) % 2147483647;
@@ -77,9 +95,11 @@ int main(int argc, char **argv) {
             raw[i*n+j] = raw[j*n+i] = (state%257)/256.0-0.5;
         }
     }
-    if (qr) {
+    if (qr || svd) {
         double query = 0.0;
-        if (qr_call((int32_t)n, raw, piv, tau, &query, -1) || !isfinite(query) ||
+        int rc = svd ? svd_call(jacobi, (int32_t)n, raw, s, u, v, &query, -1, iw)
+                     : qr_call((int32_t)n, raw, piv, tau, &query, -1);
+        if (rc || !isfinite(query) ||
             query < 1 || query > INT32_MAX || query != (int32_t)query) return 7;
         len = (int32_t)query;
         work = malloc((size_t)len*sizeof(*work));
@@ -95,11 +115,15 @@ int main(int argc, char **argv) {
         memcpy(a, raw, bytes);
         if (pivoted) memset(piv, 0, (size_t)n*sizeof(*piv));
         inside = 1;
-        int rc = qr ? qr_call((int32_t)n, a, piv, tau, work, len)
+        int rc = svd ? svd_call(jacobi, (int32_t)n, a, s, u, v, work, len, iw)
+               : qr ? qr_call((int32_t)n, a, piv, tau, work, len)
                : lu ? blapack_dgetrf((int32_t)n, (int32_t)n, a, piv)
                     : blapack_dpotrf(1, (int32_t)n, a, (int32_t)n);
         inside = 0;
-        if (rc || (qr ? !isfinite(a[n*n-1]) : lu ? piv[n-1] != n : !(a[n*n-1] > 0))) return 5;
+        if (rc) return 5;
+        if (svd) {
+            if (!isfinite(s[0]) || !(s[n-1] >= 0.0)) return 5;
+        } else if (qr ? !isfinite(a[n*n-1]) : lu ? piv[n-1] != n : !(a[n*n-1] > 0)) return 5;
     }
     if (setitimer(ITIMER_PROF, &off, NULL) || used == 0 || used == capacity) return 6;
     for (int i = 0; i < used; ++i) {
@@ -107,13 +131,17 @@ int main(int argc, char **argv) {
         uintptr_t pc = atomic_load_explicit(&pcs[i], memory_order_relaxed);
         int found = dladdr((const void *)pc, &d);
         if (found && d.dli_sname) puts(d.dli_sname);
-        else if (qr && found && d.dli_fname) {
+        else if ((qr || svd) && found && d.dli_fname) {
             // Hidden GEMV helpers have no dynamic symbol. Preserve the
             // module-relative address for offline inspection of this build.
             const char *name = strrchr(d.dli_fname, '/');
             printf("%s+0x%lx\n", name ? name+1 : d.dli_fname, (unsigned long)(pc-(uintptr_t)d.dli_fbase));
         } else puts("unresolved");
     }
+    free(iw);
+    free(u);
+    free(v);
+    free(s);
     free(work);
     free(tau);
     free(piv);

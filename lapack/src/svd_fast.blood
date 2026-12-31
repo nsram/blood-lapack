@@ -1,0 +1,122 @@
+/// Single-thread cyclic Jacobi. Keep SvdSimd's pair schedule, factored
+/// rotations, four-lane reduction order and scalar tails in both precisions.
+namespace lapack.svd
+
+// Extreme scales can make a sum of squares unusable. Let the original
+// scaled norm and deflation logic handle these rare columns.
+
+@inline(always)
+priv fn length_or_retry(mut b: [f64],at: u64,h: u64,ss: f64) -> f64 fails { lapack.Error } {
+    if ss.is_finite() && ss>1e-280 { return ss.sqrt() }
+    after_rotation(mut b,at,h,true)?
+}
+
+// x and y are offsets of distinct packed columns. Read both before storing.
+// Accumulate both new squared lengths directly from the rounded rotations.
+// The third reduction uses the new x and the untouched column after y.
+// For the final pair, next aliases x and this extra result is discarded.
+@inline(always)
+priv fn turn(mut b: [f64],x: u64,y: u64,next: u64,h: u64,c: f64,t: f64) -> (f64,f64,f64) {
+    let cv = std.simd.f64x4.splat(c)
+    let tv = std.simd.f64x4.splat(t)
+    let xx = std.simd.f64x4.splat(0.0f64)
+    let yy = std.simd.f64x4.splat(0.0f64)
+    let dot4 = std.simd.f64x4.splat(0.0f64)
+    let tail = h/4*4
+    for chunk in 0..(h/4) {
+        let i = chunk*4
+        let l = std.simd.f64x4.load_slice(b,x+i)
+        let r = std.simd.f64x4.load_slice(b,y+i)
+        let a = cv*(l-tv*r)
+        let z = cv*(tv*l+r)
+        let other = std.simd.f64x4.load_slice(b,next+i)
+        dot4 = dot4 + a*other
+        std.simd.f64x4.store_slice(a,mut b,x+i)
+        std.simd.f64x4.store_slice(z,mut b,y+i)
+        xx = xx + a*a
+        yy = yy + z*z
+    }
+    let u = std.simd.f64x4.to_array(xx)
+    let v = std.simd.f64x4.to_array(yy)
+    let ss = (u[0]+u[1])+(u[2]+u[3])
+    let rr = (v[0]+v[1])+(v[2]+v[3])
+    let e = std.simd.f64x4.to_array(dot4)
+    let partial = (e[0]+e[1])+(e[2]+e[3])
+    for j in tail..h {
+        let l = b[x+j]
+        let r = b[y+j]
+        let a = c*(l-t*r)
+        let z = c*(t*l+r)
+        partial += a*b[next+j]
+        b[x+j] = a
+        b[y+j] = z
+        ss += a*a
+        rr += z*z
+    }
+    (ss,rr,partial)
+}
+
+// Apply the same rotation to the right basis with no reductions.
+@inline(always)
+priv fn turn_right(mut a: [f64],x: u64,y: u64,n: u64,c: f64,t: f64) {
+    let tail = n/4*4
+    let cv = std.simd.f64x4.splat(c)
+    let tv = std.simd.f64x4.splat(t)
+    for chunk in 0..(n/4) {
+        let j = chunk*4
+        let l = std.simd.f64x4.load_slice(a,x+j)
+        let r = std.simd.f64x4.load_slice(a,y+j)
+        std.simd.f64x4.store_slice(cv*(l-tv*r),mut a,x+j)
+        std.simd.f64x4.store_slice(cv*(tv*l+r),mut a,y+j)
+    }
+    for i in tail..n {
+        let l = a[x+i]
+        let r = a[y+i]
+        a[x+i] = c*(l-t*r)
+        a[y+i] = c*(t*l+r)
+    }
+}
+
+priv fn fast_sweep(h: u64,k: u64,mut b: [f64],mut v: [f64],mut d: [f64],
+    limit: u64) fails { lapack.Error } {
+    let tolerance = 4.440892098500626e-16*h.to_f64().sqrt()
+    for j in 0..k {
+        v[j*k+j] = 1.0
+        d[j] = norm(b,j*h,h,true)?
+    }
+    for _ in 0..limit {
+        let changed = false
+        for p in 0..k {
+            let ready = false
+            let saved = 0.0f64
+            for q in (p+1)..k {
+                let nx = d[p]
+                let ny = d[q]
+                if nx==0.0 { break }
+                // Consume a saved dot only for the immediately following pair.
+                // A zero column or a skipped rotation must invalidate it too.
+                let cached = ready
+                ready = false
+                if ny==0.0 { continue }
+                // With an unsafe divisor, cosine recomputes a scaled dot.
+                let prod = nx*ny
+                let rho = if cached && prod.is_finite() && prod>1e-280 { saved/prod }
+                    else { cosine(b,p*h,q*h,h,nx,ny,true) }
+                if rho.abs()<=tolerance { continue }
+                let t = tangent(nx,ny,rho)
+                if t==0.0 || !t.is_finite() { fail lapack.Error.ArithmeticFailure }
+                let c = 1.0/(1.0+t*t).sqrt()
+                let next = if q+1<k { (q+1)*h } else { p*h }
+                let (xx,yy,partial) = turn(mut b,p*h,q*h,next,h,c,t)
+                saved = partial
+                ready = true
+                turn_right(mut v,p*k,q*k,k,c,t)
+                d[p] = length_or_retry(mut b,p*h,h,xx)?
+                d[q] = length_or_retry(mut b,q*h,h,yy)?
+                changed = true
+            }
+        }
+        if !changed { return }
+    }
+    fail lapack.Error.NoConvergence
+}

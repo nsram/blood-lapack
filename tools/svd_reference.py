@@ -15,7 +15,7 @@ import tempfile
 
 import mpmath as mp
 
-from svd import EPS, PROVIDERS
+from svd import EPS, PROVIDERS, WITH_FAST
 from verify import BLOOD, ROOT
 
 
@@ -61,8 +61,8 @@ def prepare():
 
 
 def run(ws, name, calls):
-    kind = PROVIDERS[name][0]
-    layers = dict(scalar="lapack.SvdRef", simd="lapack.SvdSimd",
+    kind = WITH_FAST[name][0]
+    layers = dict(scalar="lapack.SvdRef", simd="lapack.SvdSimd", fast="lapack.SvdFast",
                   native="lapack.native.Sys, lapack.native.SvdLive")
     scope = "checks_" + kind
     entry = scope + ".reference_" + name + ".main"
@@ -108,6 +108,7 @@ def compare(values, references):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--portable-only", action="store_true")
+    parser.add_argument("--fast", action="store_true", help="also test lapack.SvdFast")
     args = parser.parse_args()
     mp.mp.dps = 100
     calls, refs = prepare()
@@ -119,7 +120,7 @@ def main():
         shutil.copyfile(ROOT / "workspace.blood", ws / "workspace.blood")
         for folder in ("lapack", "examples", "checks", "tests"):
             shutil.copytree(ROOT / folder, ws / folder, ignore=shutil.ignore_patterns(".blood", ".git"))
-        for name in PROVIDERS:
+        for name in (WITH_FAST if args.fast else PROVIDERS):
             if args.portable_only and name == "native":
                 continue
             result["providers"][name] = compare(run(ws, name, calls), refs)

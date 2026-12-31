@@ -138,10 +138,15 @@ priv fn swap_rows(mut a: [f64],p: u64,q: u64,n: u64) {
     }
 }
 
-priv fn jacobi(h: u64,k: u64,mut b: [f64],mut v: [f64],mut d: [f64],vector: bool)
+@derive(std.Eq, Copy)
+priv enum Method { Scalar, Simd, Fused }
+
+priv fn jacobi(h: u64,k: u64,mut b: [f64],mut v: [f64],mut d: [f64],method: Method)
     fails { lapack.Error } {
     let scale = lapack.jacobi.rescale(mut b)?
-    sweep(h,k,mut b,mut v,mut d,vector,64)?
+    let vector = method!=.Scalar
+    if method==.Fused { fast_sweep(h,k,mut b,mut v,mut d,64)? }
+    else { sweep(h,k,mut b,mut v,mut d,vector,64)? }
     for j in 0..k {
         let at = j
         for r in (j+1)..k { if d[r]>d[at] { at = r } }
@@ -186,6 +191,17 @@ pub fn scheck(m: u64,n: u64,a: [f32],lda: u64,ns: u64,ldu: u64,nu: u64,
 
 pub fn sfactor(m: u64,n: u64,a: [f32],lda: u64,mut values: [f32],
     mut u: [f32],ldu: u64,mut vt: [f32],ldvt: u64,vector: bool) fails { lapack.Error } {
+    let method = if vector { Method.Simd } else { Method.Scalar }
+    scompute(m,n,a,lda,mut values,mut u,ldu,mut vt,ldvt,method)?
+}
+
+pub fn sfast(m: u64,n: u64,a: [f32],lda: u64,mut values: [f32],
+    mut u: [f32],ldu: u64,mut vt: [f32],ldvt: u64) fails { lapack.Error } {
+    scompute(m,n,a,lda,mut values,mut u,ldu,mut vt,ldvt,.Fused)?
+}
+
+priv fn scompute(m: u64,n: u64,a: [f32],lda: u64,mut values: [f32],
+    mut u: [f32],ldu: u64,mut vt: [f32],ldvt: u64,method: Method) fails { lapack.Error } {
     if m==0 || n==0 { return }
     scheck(m,n,a,lda,values.len(),ldu,u.len(),ldvt,vt.len())?
     let k = lapack.qr.count(m,n)
@@ -199,7 +215,7 @@ pub fn sfactor(m: u64,n: u64,a: [f32],lda: u64,mut values: [f32],
             b[at] = a[i*lda+j].to_f64()
         }
     }
-    jacobi(h,k,mut b,mut v,mut d,vector)?
+    jacobi(h,k,mut b,mut v,mut d,method)?
     if !d[0].to_f32().is_finite() { fail lapack.Error.ArithmeticFailure }
     for j in 0..k {
         values[j] = d[j].to_f32()
@@ -220,6 +236,17 @@ pub fn dcheck(m: u64,n: u64,a: [f64],lda: u64,ns: u64,ldu: u64,nu: u64,
 
 pub fn dfactor(m: u64,n: u64,a: [f64],lda: u64,mut values: [f64],
     mut u: [f64],ldu: u64,mut vt: [f64],ldvt: u64,vector: bool) fails { lapack.Error } {
+    let method = if vector { Method.Simd } else { Method.Scalar }
+    dcompute(m,n,a,lda,mut values,mut u,ldu,mut vt,ldvt,method)?
+}
+
+pub fn dfast(m: u64,n: u64,a: [f64],lda: u64,mut values: [f64],
+    mut u: [f64],ldu: u64,mut vt: [f64],ldvt: u64) fails { lapack.Error } {
+    dcompute(m,n,a,lda,mut values,mut u,ldu,mut vt,ldvt,.Fused)?
+}
+
+priv fn dcompute(m: u64,n: u64,a: [f64],lda: u64,mut values: [f64],
+    mut u: [f64],ldu: u64,mut vt: [f64],ldvt: u64,method: Method) fails { lapack.Error } {
     if m==0 || n==0 { return }
     dcheck(m,n,a,lda,values.len(),ldu,u.len(),ldvt,vt.len())?
     let k = lapack.qr.count(m,n)
@@ -233,7 +260,7 @@ pub fn dfactor(m: u64,n: u64,a: [f64],lda: u64,mut values: [f64],
             b[at] = a[i*lda+j]
         }
     }
-    jacobi(h,k,mut b,mut v,mut d,vector)?
+    jacobi(h,k,mut b,mut v,mut d,method)?
     for j in 0..k {
         values[j] = d[j]
         for i in 0..m { u[i*ldu+j] = if m>=n { b[j*h+i] } else { v[j*k+i] } }

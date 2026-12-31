@@ -32,7 +32,7 @@ blood run checks_accelerated.sweep.main --release
 python3 tools/verify.py --bench > macos-arm64.json
 ```
 
-The first required native evidence is a successful SDK build and link, then 139 passing tests plus 744 Cholesky factorizations, 336 Cholesky solves, 648 LU observations, 328 QR cases and 224 least-squares checks per provider. Also expect 1,445 SVD observations for each of scalar Blood, SIMD Blood and native LAPACK. Each symmetric eigenvalue grid has 1,152 inputs and 2,304 calls. The SVD solve grids add 896 fits and 336 pseudoinverses across the providers. The two refinement grids add 1,344 systems. The standard CI command checks 148 reported backward errors against exact rational calculations. The [single-thread panel checks](../experiments/scaling/README.md) repeat both Cholesky grids, including bitwise comparisons with Ref. [Panel LU](../experiments/lu/README.md) repeats all 648 LU checks with bit comparisons against LuRef. The rounding probe reports the backend decision on a separate ill-conditioned input. The [QR comparison](../experiments/qr/README.md) also checks both full grids against QrRef and records factorization timings. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
+The first required native evidence is a successful SDK build and link, then 144 passing tests plus 744 Cholesky factorizations, 336 Cholesky solves, 648 LU observations, 328 QR cases and 224 least-squares checks per provider. Also expect 1,445 SVD observations for each of the three Blood providers and native LAPACK. The [SVD study](../experiments/svd/README.md) also compares 545,616 output slots between the two SIMD implementations. Each symmetric eigenvalue grid has 1,152 inputs and 2,304 calls. The SVD solve grids add 896 fits and 336 pseudoinverses across the providers. The two refinement grids add 1,344 systems. The standard CI command checks 148 reported backward errors against exact rational calculations. The [single-thread panel checks](../experiments/scaling/README.md) repeat both Cholesky grids, including bitwise comparisons with Ref. [Panel LU](../experiments/lu/README.md) repeats all 648 LU checks with bit comparisons against LuRef. The rounding probe reports the backend decision on a separate ill-conditioned input. The [QR comparison](../experiments/qr/README.md) also checks both full grids against QrRef and records factorization timings. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
 
 ## Windows x64 · native verification pending
 
@@ -64,6 +64,7 @@ blood build checks_portable.lu.main --target wasm32-wasip1 --release -o lu.wasm
 blood build checks_portable.qr.main --target wasm32-wasip1 --release -o qr.wasm
 blood build checks_portable.svd.main --target wasm32-wasip1 --release -o svd.wasm
 blood build checks_portable.svd_simd.main --target wasm32-wasip1 --release -o simd.wasm
+blood build checks_portable.svd_fast.main --target wasm32-wasip1 --release -o svd-fast.wasm
 blood build checks_portable.eigen.main --target wasm32-wasip1 --release -o eigen.wasm
 blood build checks_portable.eigen_simd.main --target wasm32-wasip1 --release -o eigen-simd.wasm
 blood build checks_portable.eigen_compare.main --target wasm32-wasip1 --release -o eigen-compare.wasm
@@ -73,7 +74,7 @@ blood build checks_portable.refine.main --target wasm32-wasip1 --release -o refi
 blood build checks_portable.panel.main --target wasm32-wasip1 --release -o panel.wasm
 blood build checks_portable.lu_panel.main --target wasm32-wasip1 --release -o lu-panel.wasm
 blood build checks_portable.qr_panel.main --target wasm32-wasip1 --release -o qr-panel.wasm
-python3 tools/browser.py contract.wasm sweep.wasm --lu lu.wasm --qr qr.wasm --svd svd.wasm simd.wasm \
+python3 tools/browser.py contract.wasm sweep.wasm --lu lu.wasm --qr qr.wasm --svd svd.wasm simd.wasm --svd-fast svd-fast.wasm \
   --eigen eigen.wasm eigen-simd.wasm --eigen-compare eigen-compare.wasm --rank rank.wasm rank-simd.wasm \
   --refine refine.wasm --panel panel.wasm --lu-panel lu-panel.wasm --qr-panel qr-panel.wasm
 ```
@@ -88,11 +89,11 @@ The [thin SVD provider](SVD.md) uses GESDD with JOBZ=S. It packs a private copy 
 
 ## Cross-build checks from Linux
 
-The 0.11.0 object checks use `checks_portable.qr_panel.main` and `checks_portable.qr_panel_timing.main` from the root workspace. For each entry and each target `macos-arm64` and `windows-x64`, emit IR and compile every shard with the exact flags from Blood's manifest. The following example uses Bash, Clang 19 and a fresh output directory.
+The 0.12.0 object checks use `checks_portable.svd_fast.main` and `checks_portable.svd_fast_timing.main` from the root workspace. For each entry and each target `macos-arm64` and `windows-x64`, emit IR and compile every shard with the exact flags from Blood's manifest. The following example uses Bash, Clang 19 and a fresh output directory.
 
 ```bash
 target=macos-arm64
-entry=checks_portable.qr_panel.main
+entry=checks_portable.svd_fast.main
 dir="ir-$target-$entry"
 blood build "$entry" --release --target "$target" --emit ir -o "$dir"
 read -r -a flags <<< "$(sed -n 's/^cflags: //p' "$dir/MANIFEST.txt")"

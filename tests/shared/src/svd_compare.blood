@@ -1,0 +1,72 @@
+namespace contract
+
+// Compare two implementations of the same Jacobi schedule on this target.
+// Bit equality need not hold across unrelated SVD algorithms or targets.
+// The independent reconstruction and projector checks remain in svd_grid.
+pub fn svd_fast_bits() -> (u64,u64,u64,u64) fails { Failure,lapack.Error } {
+    // Union of the accuracy and timing shapes. The last three add the
+    // large dense cases that dominate the performance comparison.
+    let heights = [1u64,1,9,2,5,3,4,7,8,9,15,16,17,31,13,33,32,64,65,33,128,32,128]
+    let widths = [1u64,7,1,2,3,5,4,7,9,8,15,16,17,13,31,32,33,64,33,65,32,128,128]
+    let matrices = 0u64
+    let values = 0u64
+    let u = 0u64
+    let vt = 0u64
+    for i in 0..heights.len() {
+        let m = heights[i]
+        let n = widths[i]
+        let k = if m<n { m } else { n }
+        let dense = qr_design(m,n,false)
+        let cluster = svd_design(m,n,spectrum(k,1))
+        for family in 0..4u64 {
+            let source = if family==1 { cluster[0..m*n] } else { dense[0..m*n] }
+            let ss = if family==2 { 1e-30f64 } else if family==3 { 1e30f64 } else { 1.0f64 }
+            let ds = if family==2 { 1e-300f64 } else if family==3 { 1e300f64 } else { 1.0f64 }
+            let (sv,su,st) = ssvd_bits(m,n,k,source,ss)?
+            let (dv,du,dt) = dsvd_bits(m,n,k,source,ds)?
+            matrices += 2
+            values += sv+dv
+            u += su+du
+            vt += st+dt
+        }
+    }
+    (matrices,values,u,vt)
+}
+
+priv fn ssvd_bits(m: u64,n: u64,k: u64,input: [f64],scale: f64)
+    -> (u64,u64,u64) fails { Failure,lapack.Error } {
+    let guard = std.f32.from_bits(0x7fc01031)
+    let a = Vec.filled<f32>(m*n,guard)
+    for j in 0..a.len() { a[j] = (input[j]*scale).to_f32() }
+    let d = Vec.filled<f32>(k+1,guard)
+    let u = Vec.filled<f32>((m-1)*(k+2)+k,guard)
+    let vt = Vec.filled<f32>((k-1)*(n+3)+n,guard)
+    let rd = d.clone()
+    let ru = u.clone()
+    let rt = vt.clone()
+    provide { lapack.SvdSimd } { lapack.Svd.sgesdd(m,n,a,n,mut rd,mut ru,k+2,mut rt,n+3)? }
+    provide { lapack.SvdFast } { lapack.Svd.sgesdd(m,n,a,n,mut d,mut u,k+2,mut vt,n+3)? }
+    for j in 0..d.len() { if d[j].to_bits()!=rd[j].to_bits() { fail .BadFactor } }
+    for j in 0..u.len() { if u[j].to_bits()!=ru[j].to_bits() { fail .BadFactor } }
+    for j in 0..vt.len() { if vt[j].to_bits()!=rt[j].to_bits() { fail .BadFactor } }
+    (d.len(),u.len(),vt.len())
+}
+
+priv fn dsvd_bits(m: u64,n: u64,k: u64,input: [f64],scale: f64)
+    -> (u64,u64,u64) fails { Failure,lapack.Error } {
+    let guard = std.f64.from_bits(0x7ff8000000001031)
+    let a = Vec.filled<f64>(m*n,guard)
+    for j in 0..a.len() { a[j] = (input[j]*scale) }
+    let d = Vec.filled<f64>(k+1,guard)
+    let u = Vec.filled<f64>((m-1)*(k+2)+k,guard)
+    let vt = Vec.filled<f64>((k-1)*(n+3)+n,guard)
+    let rd = d.clone()
+    let ru = u.clone()
+    let rt = vt.clone()
+    provide { lapack.SvdSimd } { lapack.Svd.dgesdd(m,n,a,n,mut rd,mut ru,k+2,mut rt,n+3)? }
+    provide { lapack.SvdFast } { lapack.Svd.dgesdd(m,n,a,n,mut d,mut u,k+2,mut vt,n+3)? }
+    for j in 0..d.len() { if d[j].to_bits()!=rd[j].to_bits() { fail .BadFactor } }
+    for j in 0..u.len() { if u[j].to_bits()!=ru[j].to_bits() { fail .BadFactor } }
+    for j in 0..vt.len() { if vt[j].to_bits()!=rt[j].to_bits() { fail .BadFactor } }
+    (d.len(),u.len(),vt.len())
+}

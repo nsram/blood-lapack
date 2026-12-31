@@ -36,3 +36,16 @@ pub layer SvdSimd: Svd {
         svd.dfactor(m,n,a,lda,mut values,mut u,ldu,mut vt,ldvt,true)?
     }
 }
+
+/// One-sided Jacobi with fused rotations, paired norms and one-pair lookahead.
+pub layer SvdFast: Svd {
+    fn sgesdd(m: u64, n: u64, a: [f32], lda: u64, mut values: [f32],
+        mut u: [f32], ldu: u64, mut vt: [f32], ldvt: u64) fails { Error } {
+        svd.sfast(m,n,a,lda,mut values,mut u,ldu,mut vt,ldvt)?
+    }
+
+    fn dgesdd(m: u64, n: u64, a: [f64], lda: u64, mut values: [f64],
+        mut u: [f64], ldu: u64, mut vt: [f64], ldvt: u64) fails { Error } {
+        svd.dfast(m,n,a,lda,mut values,mut u,ldu,mut vt,ldvt)?
+    }
+}

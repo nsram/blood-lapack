@@ -1,0 +1,37 @@
+/// Optional release test. Copy into tests/shared/src in a scratch workspace.
+namespace contract
+
+test "SVD lookahead across skips, zero columns and SIMD tails" {
+    let state = 2411u64
+    let calls = 0u64
+    for m in 2..34u64 {
+        for n in 2..34u64 {
+            let k = if m<n { m } else { n }
+            let h = if m>n { m } else { n }
+            let a = Vec.filled<f64>(m*n,0.0)
+            // Work in the taller orientation as the sweep does. Mix exact
+            // zero, dependent and graded columns into an otherwise dense row.
+            let family = (m+3*n)%4
+            let spacing = 1.0f64
+            for j in 0..k {
+                for i in 0..h {
+                    state = (48271*state)%2147483647
+                    let at = if m>=n { i*n+j } else { j*n+i }
+                    let x = (state%1025).to_f64()/512.0-1.0
+                    if family==0 && j%4==2 { continue }
+                    if family==1 && j%5==2 {
+                        a[at] = if m>=n { a[at-2] } else { a[at-2*n] }
+                    } else if family==2 { a[at] = spacing*x }
+                    else if family==3 && j%3==1 { a[at] = if i==j { 1.0 } else { 0.0 } }
+                    else { a[at] = x }
+                }
+                spacing *= 0.5
+            }
+            let (s,_,_) = ssvd_bits(m,n,k,a,if m%2==0 { 1e-24 } else { 1e24 })?
+            let (d,_,_) = dsvd_bits(m,n,k,a,if n%2==0 { 1e-260 } else { 1e260 })?
+            assert s==k+1 && d==k+1
+            calls += 2
+        }
+    }
+    assert calls==2048
+}

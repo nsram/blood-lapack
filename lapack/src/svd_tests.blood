@@ -6,6 +6,9 @@ test "Jacobi refuses to return unfinished factors after the sweep limit" {
     let d = Vec.filled<f64>(2,0.0)
     let status = try sweep(2,2,mut b,mut v,mut d,false,1)
     assert status == .Err(lapack.Error.NoConvergence)
+    let other = [1.0f64,1.0,1.0,2.0]
+    let basis = Vec.filled<f64>(4,0.0)
+    assert (try fast_sweep(2,2,mut other,mut basis,mut d,1)) == .Err(lapack.Error.NoConvergence)
 }
 
 test "an untouched subnormal column has a unit direction before rounding its norm" {
@@ -13,7 +16,7 @@ test "an untouched subnormal column has a unit direction before rounding its nor
     let b = [1.0f64,0.0,0.0,0.0,tiny,tiny]
     let v = Vec.filled<f64>(4,0.0)
     let d = Vec.filled<f64>(2,0.0)
-    jacobi(3,2,mut b,mut v,mut d,false)?
+    jacobi(3,2,mut b,mut v,mut d,.Scalar)?
     assert d[0]==1.0 && d[1]==tiny
     assert (b[4]*b[4]+b[5]*b[5]-1.0).abs()<1e-14
 }

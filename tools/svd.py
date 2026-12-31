@@ -13,6 +13,7 @@ SHAPES = ((1, 1), (1, 7), (9, 1), (2, 2), (5, 3), (3, 5), (4, 4),
 BENCH = ((16, 16), (128, 32), (32, 128), (64, 64), (128, 128))
 PROVIDERS = {"scalar": ("portable", "svd"), "simd": ("portable", "svd_simd"),
              "native": ("accelerated", "svd")}
+WITH_FAST = dict(PROVIDERS, fast=("portable", "svd_fast"))
 EPS = {"f32": 2**-23, "f64": 2**-52}
 METRICS = ("reconstruction", "left", "right", "spectrum", "projector")
 
@@ -50,6 +51,20 @@ def validate(record):
     return summary
 
 
+def validate_fast(record):
+    # Each comparison checks the value guard and both strided output spans.
+    # Four input families in each precision cover the grid and timed shapes.
+    sizes = [(m, n, min(m, n)) for m, n in set(SHAPES + BENCH)]
+    counts = dict(matrices=8*len(sizes),
+                  values=8*sum(k+1 for m, n, k in sizes),
+                  u=8*sum(m*k+2*(m-1) for m, n, k in sizes),
+                  vt=8*sum(k*n+3*(k-1) for m, n, k in sizes))
+    if any(type(record.get(key)) is not int or record[key] != count for key, count in counts.items()):
+        raise ValueError("Incomplete SvdFast bit comparison with SvdSimd")
+    grid = validate({key: record[key] for key in ("cases", "scales")})
+    return {**grid, "comparison": counts}
+
+
 def measure(exe, run, typ, m, n):
     rec = json.loads(run(exe, typ, str(m), str(n))[0])
     times = rec["times_ns"]
@@ -76,7 +91,8 @@ def exercise(tmp, results, build, run, libraries, *, portable=False, detailed=Tr
         data = results[name] = dict(grid_bytes=grid.stat().st_size, timings=[])
         if libraries:
             data["libraries"] = libraries(grid, kind)
-        data["accuracy"] = validate(json.loads(run(grid)[0]))
+        check = validate_fast if name == "fast" else validate
+        data["accuracy"] = check(json.loads(run(grid)[0]))
         if not detailed:
             data["accuracy"].pop("cases")
         if rounds:
@@ -134,6 +150,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--portable-only", action="store_true")
+    parser.add_argument("--fast", action="store_true", help="also test lapack.SvdFast")
     parser.add_argument("--isolate", action="store_true", help="add dot-only and rotation-only controls")
     opts = parser.parse_args()
     if opts.rounds < 1:
@@ -142,7 +159,7 @@ if __name__ == "__main__":
         os.environ[variable] = "1"
     report = {"blood": " ".join(verify.run(verify.BLOOD, "--version")).strip(), "svd": {}}
     with tempfile.TemporaryDirectory(prefix="svd-") as td:
-        providers = dict(PROVIDERS)
+        providers = dict(WITH_FAST if opts.fast else PROVIDERS)
         build = verify.build
         if opts.isolate:
             build = isolated_build(Path(td), verify)

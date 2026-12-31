@@ -61,6 +61,7 @@ if __name__ == "__main__":
     parser.add_argument("--lu", type=Path)
     parser.add_argument("--qr", type=Path)
     parser.add_argument("--svd", type=Path, nargs="+")
+    parser.add_argument("--svd-fast", type=Path)
     parser.add_argument("--eigen", type=Path, nargs="+")
     parser.add_argument("--refine", type=Path)
     parser.add_argument("--panel", type=Path)
@@ -84,6 +85,9 @@ if __name__ == "__main__":
             import svd
             for path in args.svd:
                 run(chromium, path, True, svd.validate)
+        if args.svd_fast:
+            import svd
+            run(chromium, args.svd_fast, True, svd.validate_fast)
         if args.eigen:
             import eigen
             for path in args.eigen:

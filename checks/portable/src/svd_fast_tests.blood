@@ -1,0 +1,78 @@
+namespace checks_portable
+
+test "SvdFast preserves repeated subspaces, dependent rows and weak directions" {
+    provide { lapack.SvdFast } {
+        contract.svd_known()?
+        contract.svd_small()?
+    }
+}
+
+test "SvdFast validates lengths, finite input and extreme scales before writing" {
+    provide { lapack.SvdFast } {
+        contract.svd_reject()?
+        contract.svd_edge()?
+    }
+}
+
+test "SvdFast supports saved factors, rank cutoffs and the pseudoinverse" {
+    provide { lapack.SvdFast } {
+        contract.rank_reuse()?
+        contract.rank_range()?
+        contract.rank_reject()?
+    }
+}
+
+test "SvdFast retries rotated norms when squaring underflows or overflows" {
+    // The two columns share their leading unit. After rotation the short
+    // column has just one nonzero element in the scalar tail. Its norm is
+    // representable but the sum of squares in f64 is zero.
+    let delta = 1.0e-250f64
+    assert delta*delta==0.0
+    let a = Vec.filled<f64>(18,0.0)
+    a[0] = 1.0
+    a[1] = 1.0
+    a[16] = delta
+    a[17] = -delta
+    let b = Vec.filled<f64>(9,0.0)
+    b[8] = 2.0*delta
+    let x = [0.0f64,0.0]
+    provide { lapack.SvdFast } {
+        let f = lapack.dfactor_svd(9,2,a,2)?
+        let fit = lapack.dsvd_solve(f,1,b,1,mut x,1,0.0)?
+        assert fit.rank==2
+        assert (fit.sigma_min/delta-2.0f64.sqrt()).abs()<1e-14
+        assert (x[0]-1.0).abs()<1e-14 && (x[1]+1.0).abs()<1e-14
+
+        // The untouched subnormal column prevents global downscaling.
+        // Now both rotated sums of squares overflow but both norms fit.
+        let tiny = std.f64.from_bits(1)
+        let mixed = Vec.filled<f64>(27,0.0)
+        mixed[0] = 1e240
+        mixed[1] = 1e240
+        mixed[20] = tiny
+        mixed[24] = 1e220
+        mixed[25] = -1e220
+        let d = Vec.filled<f64>(3,0.0)
+        let u = Vec.filled<f64>(27,0.0)
+        let vt = Vec.filled<f64>(9,0.0)
+        lapack.Svd.dgesdd(9,3,mixed,3,mut d,mut u,3,mut vt,3)?
+        assert (d[0]/1e240-2.0f64.sqrt()).abs()<1e-14
+        assert (d[1]/1e220-2.0f64.sqrt()).abs()<1e-14
+        assert d[2]==tiny && u[20].abs()==1.0
+    }
+}
+
+test "SvdFast leaves every f32 output untouched when a singular value overflows" {
+    let a = Vec.filled<f32>(10,0.0f32)
+    a[8] = std.f32.MAX
+    a[9] = std.f32.MAX
+    let d = Vec.filled<f32>(3,-1.0f32)
+    let u = Vec.filled<f32>(14,-2.0f32)
+    let vt = Vec.filled<f32>(5,-3.0f32)
+    provide { lapack.SvdFast } {
+        assert (try lapack.Svd.sgesdd(5,2,a,2,mut d,mut u,3,mut vt,3))==.Err(.ArithmeticFailure)
+    }
+    for value in d { assert value== -1.0f32 }
+    for value in u { assert value== -2.0f32 }
+    for value in vt { assert value== -3.0f32 }
+}

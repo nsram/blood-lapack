@@ -135,18 +135,25 @@ def svd_summary(out, md, providers):
             for i, ns in enumerate(rec["times_ns"], 1):
                 samples.append(dict(provider=name, precision=key[0], m=key[1], n=key[2], trial=i, ns=ns))
     md.extend(["", "Errors are maxima. Projectors compare the repeated leading pair. The range sweep uses 10⁻³⁰⁰ to 10³⁰⁰. "
-               "The limit is 50 × max(m, n) × machine epsilon.", "",
-               "| Type | m × n | Scalar ms | SIMD ms | Native ms | Scalar / SIMD | SIMD / native | Peak MiB |",
-               "|---|---|---:|---:|---:|---:|---:|---:|"])
-    for (typ, m, n), group in by_shape.items():
-        names = ("scalar", "simd", "native")
-        if not all(p in group for p in names):
-            continue
-        a, b, c = (group[p]["median_ns"] / 1e6 for p in names)
-        peaks = " / ".join(mib(group[p]["peak_rss_bytes"]) for p in names)
-        md.append(f"| {typ} | {m} × {n} | {a:.5f} | {b:.5f} | {c:.5f} | {a/b:.2f}× | {b/c:.2f}× | {peaks} |")
-    md.extend(["", "Peak RSS follows scalar / SIMD / native order. Both Blood paths use f64 scratch. "
-               "Native GESDD uses the requested precision and a different algorithm."])
+               "The limit is 50 × max(m, n) × machine epsilon."])
+    counts = providers.get("fast", {}).get("accuracy", {}).get("comparison")
+    if counts:
+        md.extend(["", f"SvdFast matched SvdSimd bit for bit on {counts['matrices']:,} additional matrices. "
+                   f"Compared {counts['values']:,} singular value slots, {counts['u']:,} U slots and "
+                   f"{counts['vt']:,} VT slots, including guards and padding."])
+    names = ("scalar", "simd", "fast", "native")
+    complete = [(shape, group) for shape, group in by_shape.items() if all(p in group for p in names)]
+    if complete:
+        md.extend(["", "| Type | m × n | Scalar ms | SIMD ms | Fast ms | Native ms | Scalar / SIMD | "
+                   "SIMD / native | Scalar / fast | SIMD / fast | Fast / native | Peak MiB |",
+                   "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"])
+        for (typ, m, n), group in complete:
+            a, b, f, c = (group[p]["median_ns"] / 1e6 for p in names)
+            peaks = " / ".join(mib(group[p]["peak_rss_bytes"]) for p in names)
+            md.append(f"| {typ} | {m} × {n} | {a:.5f} | {b:.5f} | {f:.5f} | {c:.5f} | "
+                      f"{a/b:.2f}× | {b/c:.2f}× | {a/f:.2f}× | {b/f:.2f}× | {f/c:.2f}× | {peaks} |")
+        md.extend(["", "Peak RSS follows scalar / SIMD / fast / native order. All Blood paths use f64 scratch. "
+                   "Native GESDD uses the requested precision and a different algorithm."])
     write_csv(out / "svd.csv", accuracy)
     write_csv(out / "svd-range.csv", scales)
     write_csv(out / "svd-timings.csv", timings)
