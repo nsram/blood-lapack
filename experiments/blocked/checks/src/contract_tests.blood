@@ -1,0 +1,33 @@
+namespace checks_blocked
+
+test "exact factors leave the other triangle and padding bitwise intact" {
+    provide { blas.Ref, lapack.blocked.Blocked } { contract.exact()? }
+}
+
+test "empty matrices are no-ops" {
+    provide { blas.Ref, lapack.blocked.Blocked } { contract.empty()? }
+}
+
+test "short buffers, invalid strides and overflows fail before writes" {
+    provide { blas.Ref, lapack.blocked.Blocked } { contract.invalid()? }
+}
+
+test "selected NaNs and infinities fail with row and column" {
+    provide { blas.Ref, lapack.blocked.Blocked } { contract.nonfinite()? }
+}
+
+test "report the first failing minor including a late failure" {
+    provide { blas.Ref, lapack.blocked.Blocked } { contract.minors()? }
+}
+
+test "seeded matrices reconstruct within 50 n eps" {
+    provide { blas.Ref, lapack.blocked.Blocked } { contract.small()? }
+}
+
+test "extreme scales and a one-ULP positive pivot" {
+    provide { blas.Ref, lapack.blocked.Blocked } { contract.scales()? }
+}
+
+test "highly correlated covariance retains tiny known factors" {
+    provide { blas.Ref, lapack.blocked.Blocked } { contract.correlated()? }
+}

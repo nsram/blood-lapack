@@ -23,7 +23,7 @@ Linux links `liblapacke`. The loader and BLAS/LAPACK providers determine which n
 
 ## macOS arm64 · native verification pending
 
-Use macOS 15 or later with Xcode Command Line Tools, the Apple SDK and the corresponding Blood release. The package selects the [Accelerate framework](https://developer.apple.com/documentation/accelerate/blas-library) and defines `ACCELERATE_NEW_LAPACK` before including its headers. It uses the SDK's `__LAPACK_int`, `spotrf_` and `dpotrf_` declarations. Keep the ILP64 option off.
+Use macOS 15 or later with Xcode Command Line Tools, the Apple SDK and the corresponding Blood release. The package selects the [Accelerate framework](https://developer.apple.com/documentation/accelerate/blas-library) and defines `ACCELERATE_NEW_LAPACK` before including its headers. It uses the SDK's `__LAPACK_int`, `spotrf_`, `dpotrf_`, `spotrs_` and `dpotrs_` declarations. Keep the ILP64 option off.
 
 ```bash
 export VECLIB_MAXIMUM_THREADS=1
@@ -32,7 +32,7 @@ blood run checks_accelerated.sweep.main --release
 python3 tools/verify.py --bench > macos-arm64.json
 ```
 
-The first required native evidence is a successful SDK build and link, then 23 passing tests and both 744-case sweeps. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
+The first required native evidence is a successful SDK build and link, then 33 passing tests plus 744 factorizations and 336 solves per provider. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
 
 ## Windows x64 · native verification pending
 
@@ -67,15 +67,15 @@ python3 tools/browser.py contract.wasm sweep.wasm
 
 [The LAPACK POTRF contract](https://www.netlib.org/lapack/explore-html/d2/d09/group__potrf_ga84e90859b02139934b166e579dd211d4.html) overwrites one triangle in column-major storage. A row-major matrix and its column-major transpose share offsets and the same leading dimension. The adapter asks LAPACK for upper storage when Blood asks for lower, and vice versa. The factors are transposes, so the result already occupies the requested triangle. This shortcut depends on symmetry and the triangular output. A future general rectangular QR binding needs its own layout strategy.
 
-The C boundary checks that the declared LAPACK integer size is 32 bits. It cannot check a separately loaded binary against its headers. Both Linux and Windows use the LAPACKE column-major `_work` calls. The bridge creates no packed matrix. Vendor routines may allocate internally. Only the optional native package authorizes the two foreign functions. Installing trusted, ABI-compatible numerical libraries remains the host's responsibility.
+The C boundary checks that the declared LAPACK integer size is 32 bits. It cannot check a separately loaded binary against its headers. Both Linux and Windows use the LAPACKE column-major `_work` calls. The factor stays in place. POTRS in the native Blood layer packs the RHS as columns of length n, except for a contiguous single column. The C bridge receives this buffer and uses the same swapped UPLO as POTRF. Vendor routines may allocate internally. Only the optional native package authorizes the four foreign functions. Installing trusted, ABI-compatible numerical libraries remains the host's responsibility.
 
 ## Cross-build checks from Linux
 
-The tested Blood entries were `checks_portable.sweep.main` and `checks_accelerated.sweep.main`. For each entry and each target `macos-arm64` and `windows-x64`, emit IR and compile every shard with the exact flags from Blood's manifest. The following example uses Bash, Clang 19 and a fresh output directory.
+The 0.2.0 object checks use `checks_accelerated.solve.main` and `checks_blocked.solve.main` in the staged upstream BLAS workspace for the latter. For each entry and each target `macos-arm64` and `windows-x64`, emit IR and compile every shard with the exact flags from Blood's manifest. The following example uses Bash, Clang 19 and a fresh output directory.
 
 ```bash
 target=macos-arm64
-entry=checks_portable.sweep.main
+entry=checks_accelerated.solve.main
 dir="ir-$target-$entry"
 blood build "$entry" --release --target "$target" --emit ir -o "$dir"
 read -r -a flags <<< "$(sed -n 's/^cflags: //p' "$dir/MANIFEST.txt")"
@@ -91,7 +91,7 @@ clang --target=x86_64-pc-windows-msvc -fms-runtime-lib=dll -fgnuc-version=4.2.1 
   -isystem "$MINGW_INCLUDE" -I"$OPENBLAS_DIR/include" -O3 \
   -c lapack/native/bridge.c -o bridge.obj
 lld-link /dll /noentry /nodefaultlib /out:probe.dll \
-  /export:blapack_spotrf /export:blapack_dpotrf bridge.obj "$OPENBLAS_DIR/lib/libopenblas.lib"
+  /export:blapack_spotrf /export:blapack_dpotrf /export:blapack_spotrs /export:blapack_dpotrs bridge.obj "$OPENBLAS_DIR/lib/libopenblas.lib"
 objdump -p probe.dll
-objdump -p "$OPENBLAS_DIR/bin/libopenblas.dll" | grep -E 'LAPACKE_[ds]potrf_work$'
+objdump -p "$OPENBLAS_DIR/bin/libopenblas.dll" | grep -E 'LAPACKE_[ds]potr[fs]_work$'
 ```

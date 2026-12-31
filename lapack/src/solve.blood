@@ -1,0 +1,28 @@
+/// Shared checks run to completion before either provider modifies B.
+namespace lapack
+
+pub fn validate_solve_s(triangle: Triangle, n: u64, nrhs: u64,
+    a: [f32], lda: u64, b: [f32], ldb: u64) fails { Error } {
+    if n == 0 || nrhs == 0 { return }
+    kernels.span(n,nrhs,ldb,b.len())?
+    validate_s(triangle,n,a,lda)?
+    for i in 0..n {
+        if a[i*(lda+1)] <= 0.0f32 { fail Error.InvalidFactor { diagonal: i+1 } }
+        for j in 0..nrhs {
+            if !b[i*ldb+j].is_finite() { fail Error.NonFiniteRhs { row: i, col: j } }
+        }
+    }
+}
+
+pub fn validate_solve_d(triangle: Triangle, n: u64, nrhs: u64,
+    a: [f64], lda: u64, b: [f64], ldb: u64) fails { Error } {
+    if n == 0 || nrhs == 0 { return }
+    kernels.span(n,nrhs,ldb,b.len())?
+    validate_d(triangle,n,a,lda)?
+    for i in 0..n {
+        if a[i*(lda+1)] <= 0.0 { fail Error.InvalidFactor { diagonal: i+1 } }
+        for j in 0..nrhs {
+            if !b[i*ldb+j].is_finite() { fail Error.NonFiniteRhs { row: i, col: j } }
+        }
+    }
+}

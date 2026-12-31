@@ -1,0 +1,8 @@
+namespace checks_portable
+
+pub fn checks_portable.solve.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let result = provide { lapack.Ref } { contract.solve_grid()? }
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
+    }
+}

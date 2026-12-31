@@ -1,0 +1,6 @@
+Package {
+    name: "lapack.blocked"
+    src: "src"
+    caps: []
+    deps: [Dep { name: "lapack" }, Dep { name: "blas" }]
+}

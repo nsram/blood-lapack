@@ -1,0 +1,74 @@
+namespace contract
+
+/// A = [[4,2],[2,5]], with L = [[2,0],[1,2]]. The two known solutions
+/// are [1,-1] and [2,3]. Leave poison in unused slots and omit tail padding.
+pub fn solve_exact() needs { lapack.Lapack } fails { lapack.Error, Failure } {
+    let nan = std.f64.from_bits(0x7ff8000000000011)
+    let snan = std.f32.from_bits(0x7fc00011)
+    for side in [lapack.Triangle.Lower, lapack.Triangle.Upper] {
+        let a = [2.0f64,nan,nan,nan,2.0]
+        let c = [2.0f32,snan,snan,snan,2.0f32]
+        let used = if side == .Lower { 3u64 } else { 1u64 }
+        a[used] = 1.0
+        c[used] = 1.0f32
+        let b = [2.0f64,14.0,nan,-3.0,19.0]
+        let d = [2.0f32,14.0,snan,-3.0,19.0]
+        lapack.Lapack.dpotrs(side,2,2,a,3,mut b,3)?
+        lapack.Lapack.spotrs(side,2,2,c,3,mut d,3)?
+        let want = [1.0f64,2.0,nan,-1.0,3.0]
+        for i in 0..5u64 {
+            if i == 2 {
+                if b[i].to_bits()!=nan.to_bits() || d[i].to_bits()!=snan.to_bits() { fail .GuardChanged }
+            } else {
+                if b[i]!=want[i] || d[i]!=want[i].to_f32() { fail .BadFactor }
+            }
+            if i==0 || i==4 {
+                if a[i]!=2.0 || c[i]!=2.0f32 { fail .GuardChanged }
+            } else if i==used {
+                if a[i]!=1.0 || c[i]!=1.0f32 { fail .GuardChanged }
+            } else {
+                if a[i].to_bits()!=nan.to_bits() || c[i].to_bits()!=snan.to_bits() { fail .GuardChanged }
+            }
+        }
+        // Reuse the factor through the native zero-packing path.
+        let x = [2.0f64,-3.0]
+        let y = [2.0f32,-3.0]
+        lapack.Lapack.dpotrs(side,2,1,a,3,mut x,1)?
+        lapack.Lapack.spotrs(side,2,1,c,3,mut y,1)?
+        if x[0]!=1.0 || x[1]!=-1.0 || y[0]!=1.0f32 || y[1]!=-1.0f32 { fail .BadFactor }
+    }
+}
+
+pub fn solve_invalid() needs { lapack.Lapack } fails { Failure, lapack.Error } {
+    let empty: Vec<f64> = []
+    let unused: Vec<f64> = []
+    lapack.Lapack.dpotrs(.Upper,0,3,empty,0,mut unused,0)?
+    lapack.Lapack.dpotrs(.Lower,2,0,empty,0,mut unused,0)?
+    let a = [2.0f64,0.0,1.0,2.0]
+    let b = [4.0f64,-1.0,8.0]
+    expect(try lapack.Lapack.dpotrs(.Lower,2,1,a,2,mut b,3),
+        lapack.Error.BufferTooSmall { expected: 4, actual: 3 })?
+    expect(try lapack.Lapack.dpotrs(.Lower,2,2,a,2,mut b,1),
+        lapack.Error.InvalidLeadingDim { expected: 2, actual: 1 })?
+    expect(try lapack.Lapack.dpotrs(.Lower,2,1,a,3,mut b,2),
+        lapack.Error.BufferTooSmall { expected: 5, actual: 4 })?
+    expect(try lapack.Lapack.dpotrs(.Lower,2,1,a,2,mut b,std.u64.MAX),
+        lapack.Error.DimensionOverflow)?
+    a[3] = 0.0
+    expect(try lapack.Lapack.dpotrs(.Lower,2,1,a,2,mut b,2),
+        lapack.Error.InvalidFactor { diagonal: 2 })?
+    a[3] = std.f64.from_bits(0x7ff0000000000000)
+    expect(try lapack.Lapack.dpotrs(.Lower,2,1,a,2,mut b,2),
+        lapack.Error.NonFinite { row: 1, col: 1 })?
+    if b[0]!=4.0 || b[1]!=-1.0 || b[2]!=8.0 { fail .PartialValidation }
+    let c = [2.0f32,1.0,0.0,2.0]
+    let d = [4.0f32,1.0,3.0,std.f32.from_bits(0x7fc01000)]
+    expect(try lapack.Lapack.spotrs(.Upper,2,2,c,2,mut d,2),
+        lapack.Error.NonFiniteRhs { row: 1, col: 1 })?
+    if d[0]!=4.0f32 || d[1]!=1.0f32 || d[2]!=3.0f32 || d[3].to_bits()!=0x7fc01000 {
+        fail .PartialValidation
+    }
+    let tiny = [std.f32.from_bits(0x00800000)]
+    let huge = [std.f32.from_bits(0x7f7fffff)]
+    expect(try lapack.Lapack.spotrs(.Lower,1,1,tiny,1,mut huge,1), lapack.Error.ArithmeticFailure)?
+}

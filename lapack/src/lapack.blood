@@ -16,7 +16,11 @@ pub enum Error {
     NonFinite { row: u64, col: u64 },
     /// Order of the first failing leading principal minor, starting at one.
     NotPositiveDefinite { minor: u64 },
-    /// Non-finite arithmetic encountered while computing the factor.
+    /// A supplied Cholesky factor must have a positive diagonal (one-based).
+    InvalidFactor { diagonal: u64 },
+    /// Zero-based location in the right-hand side.
+    NonFiniteRhs { row: u64, col: u64 },
+    /// Non-finite arithmetic during factorization or solution.
     ArithmeticFailure,
     /// Unexpected provider status, such as a rejected native argument.
     Backend { info: i32 },
@@ -27,6 +31,12 @@ pub enum Error {
 pub service Lapack {
     fn spotrf(triangle: Triangle, n: u64, mut a: [f32], ld: u64) fails { Error }
     fn dpotrf(triangle: Triangle, n: u64, mut a: [f64], ld: u64) fails { Error }
+    /// Solve A X = B from a read-only POTRF factor. B is n by nrhs, row-major.
+    /// The result overwrites B. Zero order or zero right-hand sides is a no-op.
+    fn spotrs(triangle: Triangle, n: u64, nrhs: u64,
+        a: [f32], lda: u64, mut b: [f32], ldb: u64) fails { Error }
+    fn dpotrs(triangle: Triangle, n: u64, nrhs: u64,
+        a: [f64], lda: u64, mut b: [f64], ldb: u64) fails { Error }
 }
 
 /// A span has no required padding after the final row. Empty matrices use no storage.

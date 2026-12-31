@@ -14,6 +14,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BLOOD = os.getenv("BLOOD", "blood")
+PORTABLE_TESTS = 10
+WORKSPACE_TESTS = 33
+KERNEL_TESTS = 6
 PRECISIONS = {"f32": 2**-23, "f64": 2**-52}
 ORDERS = (1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 23, 31, 32, 33, 47, 63, 64,
           65, 95, 96, 97, 127, 128, 129, 191, 192, 193, 255, 256, 257)
@@ -84,23 +87,46 @@ def sweep_result(exe):
     return summary
 
 
-def benchmark(exe, time_program):
+def solve_result(rows):
+    orders = (1, 2, 3, 7, 15, 16, 17, 31, 32, 33, 63, 64, 65, 129)
+    expected = {(n, r, pad, upper, single)
+                for n in orders for r in (1, 3, 8) for pad in (0, 3)
+                for upper in (False, True) for single in (False, True)}
+    keys = {(c["n"], c["nrhs"], c["pad"], c["upper"], c["single"]) for c in rows}
+    if len(rows) != len(expected) or keys != expected:
+        raise ValueError("Incomplete or duplicate solve grid")
+    summary = {"solves": len(rows)}
+    for typ, eps in PRECISIONS.items():
+        selected = [c for c in rows if c["single"] == (typ == "f32")]
+        for metric in ("residual", "forward"):
+            if not all(0 <= c[metric] <= 50*c["n"]*eps for c in selected):
+                raise ValueError(f"Out-of-tolerance {typ} solve {metric}")
+            summary[f"worst_{metric}_{typ}"] = max(c[metric] for c in selected)
+            summary[f"median_{metric}_{typ}"] = statistics.median(c[metric] for c in selected)
+    summary["cases"] = rows
+    return summary
+
+
+def benchmark(exe, time_program, *, upper=False, nrhs=0):
     records = []
     for typ, eps in PRECISIONS.items():
         for n in (64, 256, 512):
             rss = exe.with_suffix(".rss")
             prefix = [time_program, "-f", "%M", "-o", rss] if time_program else []
-            rec = json.loads(run(*prefix, exe, typ, str(n))[0])
+            extra = ["upper" if upper else "lower", str(nrhs)] if upper or nrhs else []
+            rec = json.loads(run(*prefix, exe, typ, str(n), *extra)[0])
             times = rec["times_ns"]
             if (rec["n"] != n or rec["single"] != (typ == "f32") or len(times) != 11
+                    or rec["upper"] != upper or rec["nrhs"] != nrhs
                     or not all(isinstance(t, int) and t > 0 for t in times)
                     or not 0 <= rec["relative_error"] <= 50 * n * eps):
                 raise ValueError(f"Bad timing record {rec}")
             quartiles = statistics.quantiles(times, n=4, method="inclusive")
+            flops = 2*n*n*nrhs if nrhs else n**3/3
             rec.update(precision=typ, median_ns=statistics.median(times),
                        min_ns=min(times), max_ns=max(times), mean_ns=statistics.mean(times),
                        stdev_ns=statistics.stdev(times), q1_ns=quartiles[0], q3_ns=quartiles[2],
-                       warmups=3, samples=len(times), gflops=n**3 / (3 * statistics.median(times)))
+                       warmups=3, samples=len(times), gflops=flops / statistics.median(times))
             if not rec["peak_rss_bytes"]:
                 rec["peak_rss_bytes"] = None
             if time_program:
@@ -135,13 +161,13 @@ def libraries(exe, kind):
 
 def verify(args, tmp, result):
     selections = ["checks_portable"] if args.portable_only else []
-    ntests = 8 if args.portable_only else 23
+    ntests = PORTABLE_TESTS if args.portable_only else WORKSPACE_TESTS
     result["blood"] = " ".join(run(BLOOD, "--version")).strip()
     if CI and not result["blood"].startswith("blood 0.0.28 "):
         raise ValueError("Expected Blood 0.0.28")
     for step in ("check", "lint"):
         result[step] = " ".join(run(BLOOD, step)).strip()
-    result["vm"] = tests(8, "checks_portable", "--engine", "vm")
+    result["vm"] = tests(PORTABLE_TESTS, "checks_portable", "--engine", "vm")
     flags = [*selections, "--engine", "native", "--release"]
     result["release"] = tests(ntests, *flags)
     if args.guards or (CI and platform.system() == "Linux"):
@@ -162,6 +188,12 @@ def verify(args, tmp, result):
         start = time.monotonic()
         data["sweep"] = sweep_result(exe)
         data["sweep_wall_seconds"] = time.monotonic() - start
+        solves = build(tmp, f"checks_{kind}.solve.main", "solve-" + kind)
+        if CI or platform.system() == "Linux":
+            data["solve_libraries"] = libraries(solves, kind)
+        data["solve"] = solve_result(json.loads(run(solves)[0]))
+        if not CI:
+            data["solve"].pop("cases")
     if args.browser:
         contract = build(tmp, "checks_portable.main", "contract", True)
         sweep = build(tmp, "checks_portable.sweep.main", "sweep", True)

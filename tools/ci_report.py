@@ -88,7 +88,21 @@ def save(out, result):
                 accuracy.append(dict(provider=kind, precision=typ, n=case["n"], seed=case["seed"],
                                      ld=case["ld"], triangle="upper" if case["upper"] else "lower",
                                      error=error, tolerance=bound, fraction=error/bound))
-    md.extend(["", "Relative Frobenius residuals use a limit of 50 × n × machine epsilon.", "",
+    solution_rows = []
+    md.extend(["", "### Linear solves", "",
+               "| Provider | Precision | Cases | Worst relative residual | Worst relative solution error |",
+               "|---|---|---:|---:|---:|"])
+    for kind in ("portable", "accelerated"):
+        solve = result.get(kind, {}).get("solve", {})
+        for typ, eps in (("f32", 2**-23), ("f64", 2**-52)):
+            cases = [r for r in solve.get("cases", []) if r["single"] == (typ == "f32")]
+            if cases:
+                md.append(f"| {kind} | {typ} | {len(cases)} | {solve['worst_residual_'+typ]:.3e} | "
+                          f"{solve['worst_forward_'+typ]:.3e} |")
+                solution_rows.extend(dict(provider=kind, precision=typ, **r, tolerance=50*r["n"]*eps)
+                                     for r in cases)
+    write_csv(out / "solves.csv", solution_rows)
+    md.extend(["", "Relative Frobenius errors use a limit of 50 × n × machine epsilon.", "",
                "### Single-thread benchmark", "",
                "| Precision | n | Blood ms | Native ms | Speedup | Blood / native peak MiB | "
                "Max Blood allocations / copies across providers |",

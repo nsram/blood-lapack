@@ -52,4 +52,23 @@ pub layer Ref: Lapack {
             }
         }
     }
+
+    fn spotrs(triangle: Triangle, n: u64, nrhs: u64,
+        a: [f32], lda: u64, mut b: [f32], ldb: u64) fails { Error } {
+        if n == 0 || nrhs == 0 { return }
+        validate_solve_s(triangle,n,nrhs,a,lda,b,ldb)?
+        let first: kernels.Op = if triangle == .Lower { .NoTrans } else { .Trans }
+        let second: kernels.Op = if triangle == .Lower { .Trans } else { .NoTrans }
+        kernels.strsm(.Left,triangle,first,.NonUnit,n,nrhs,1.0f32,a,lda,mut b,ldb)?
+        kernels.strsm(.Left,triangle,second,.NonUnit,n,nrhs,1.0f32,a,lda,mut b,ldb)?
+    }
+    fn dpotrs(triangle: Triangle, n: u64, nrhs: u64,
+        a: [f64], lda: u64, mut b: [f64], ldb: u64) fails { Error } {
+        if n == 0 || nrhs == 0 { return }
+        validate_solve_d(triangle,n,nrhs,a,lda,b,ldb)?
+        let first: kernels.Op = if triangle == .Lower { .NoTrans } else { .Trans }
+        let second: kernels.Op = if triangle == .Lower { .Trans } else { .NoTrans }
+        kernels.dtrsm(.Left,triangle,first,.NonUnit,n,nrhs,1.0,a,lda,mut b,ldb)?
+        kernels.dtrsm(.Left,triangle,second,.NonUnit,n,nrhs,1.0,a,lda,mut b,ldb)?
+    }
 }

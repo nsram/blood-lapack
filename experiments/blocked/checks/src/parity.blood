@@ -1,0 +1,47 @@
+namespace checks_blocked
+
+// Keep the largest two comparisons in the compiled sweep. The VM has a
+// fixed instruction budget for each unit test.
+pub fn parity(n: u64) fails { lapack.Error } {
+    let input = contract.design(n, 1021+n)
+    for triangle in [lapack.Triangle.Lower, lapack.Triangle.Upper] {
+        let ld = n + n%4
+        let a = Vec.filled<f64>(n*ld-(ld-n), -37.0)
+        let b = Vec.filled<f32>(n*ld-(ld-n), -37.0f32)
+        for i in 0..n {
+            for j in 0..n {
+                a[i*ld+j] = input[i*n+j]
+                b[i*ld+j] = input[i*n+j].to_f32()
+            }
+        }
+        let x = a.clone()
+        let y = b.clone()
+        provide { lapack.Ref } {
+            lapack.Lapack.dpotrf(triangle,n,mut a,ld)?
+            lapack.Lapack.spotrf(triangle,n,mut b,ld)?
+        }
+        provide { blas.Ref, lapack.blocked.Blocked } {
+            lapack.Lapack.dpotrf(triangle,n,mut x,ld)?
+            lapack.Lapack.spotrf(triangle,n,mut y,ld)?
+        }
+        for i in 0..n {
+            let width = if i+1 == n { n } else { ld }
+            for j in 0..width {
+                let p = i*ld+j
+                let used = j<n && (if triangle==.Lower { i>=j } else { i<=j })
+                if used {
+                    assert (a[p]-x[p]).abs() <= 5e-14*(1.0+a[p].abs())
+                    assert (b[p]-y[p]).abs() <= 3e-6f32*(1.0f32+b[p].abs())
+                } else {
+                    let original = if j<n { input[i*n+j] } else { -37.0f64 }
+                    assert a[p]==original && x[p]==original
+                    assert b[p]==original.to_f32() && y[p]==original.to_f32()
+                }
+            }
+        }
+    }
+}
+
+test "compare both triangles with Ref including minimal final rows" {
+    for n in [16u64, 17, 31, 32, 33, 65] { parity(n)? }
+}

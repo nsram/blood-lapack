@@ -1,0 +1,18 @@
+namespace checks_blocked
+
+pub fn checks_blocked.sweep.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let result = provide { blas.Ref, lapack.blocked.Blocked } { contract.sweep()? }
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
+    }
+}
+
+pub fn checks_blocked.details.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    // Additional large layout and factor comparisons, outside the timed calls.
+    parity(129)?
+    parity(257)?
+    let result = provide { blas.Ref, lapack.blocked.Blocked } { contract.run_sweep(true)? }
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
+    }
+}

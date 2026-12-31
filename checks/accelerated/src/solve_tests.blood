@@ -1,0 +1,9 @@
+namespace checks_accelerated
+
+test "solve with single and multiple RHS leaves factors and padding intact" {
+    provide { lapack.native.Sys, lapack.native.Live } { contract.solve_exact()? }
+}
+
+test "solve checks both spans, diagonal, nonfinite inputs and overflow" {
+    provide { lapack.native.Sys, lapack.native.Live } { contract.solve_invalid()? }
+}

@@ -1,0 +1,134 @@
+namespace checks_blocked
+
+// A = [I, x; x^T, d]. With x = [1, h, ..., h], summing x^T x
+// first drops each tiny h*h when starting at 1. Subtracting in order
+// instead resolves the sign of d - 1 - 31*h*h exactly.
+priv fn arrow(side: lapack.Triangle, positive: bool) needs { lapack.Lapack } fails { lapack.Error } {
+    let n = 33u64
+    let ld = 37u64
+    let last = (n-1)*ld + n-1
+    let a = Vec.filled<f64>(last+1, 0.0)
+    let b = Vec.filled<f32>(last+1, 0.0f32)
+    let hd = 1.0f64 / 268435456.0
+    let hs = 1.0f32 / 8192.0f32
+    for k in 0..(n-1) {
+        let at = if side == .Lower { (n-1)*ld+k } else { k*ld+n-1 }
+        a[k*ld+k] = 1.0
+        b[k*ld+k] = 1.0f32
+        a[at] = if k == 0 { 1.0f64 } else { hd }
+        b[at] = if k == 0 { 1.0f32 } else { hs }
+    }
+    if positive {
+        a[last] = std.f64.from_bits(0x3ff0000000000002)
+        b[last] = std.f32.from_bits(0x3f800004)
+        lapack.Lapack.dpotrf(side, n, mut a, ld)?
+        lapack.Lapack.spotrf(side, n, mut b, ld)?
+        assert a[last] == hd
+        assert b[last] == hs
+    } else {
+        a[last] = std.f64.from_bits(0x3ff0000000000001)
+        b[last] = std.f32.from_bits(0x3f800001)
+        let da = try lapack.Lapack.dpotrf(side, n, mut a, ld)
+        let sb = try lapack.Lapack.spotrf(side, n, mut b, ld)
+        assert da == .Err(lapack.Error.NotPositiveDefinite { minor: n })
+        assert sb == .Err(lapack.Error.NotPositiveDefinite { minor: n })
+    }
+}
+
+test "block boundary preserves the sign of a tiny final pivot" {
+    for side in [lapack.Triangle.Lower, lapack.Triangle.Upper] {
+        provide { lapack.Ref } { arrow(side, false)? }
+        provide { blas.Ref, lapack.blocked.Blocked } { arrow(side, false)? }
+    }
+}
+
+test "block boundary resolves the exact small positive square root" {
+    for side in [lapack.Triangle.Lower, lapack.Triangle.Upper] {
+        provide { lapack.Ref } { arrow(side, true)? }
+        provide { blas.Ref, lapack.blocked.Blocked } { arrow(side, true)? }
+    }
+}
+
+// Two rows share the prefix x from the previous example. The corrected
+// off-diagonal update must be h^2. A rounded GEMM alone would give 32*h^2.
+test "protect a small off-diagonal Schur update across panels" {
+    let n = 65u64
+    let ld = 68u64
+    let hd = 1.0f64 / 268435456.0
+    let hs = 1.0f32 / 8192.0f32
+    for side in [lapack.Triangle.Lower, lapack.Triangle.Upper] {
+        let rs = if side == .Lower { ld } else { 1u64 }
+        let cs = if side == .Lower { 1u64 } else { ld }
+        let a = Vec.filled<f64>(n*ld, 0.0)
+        let b = Vec.filled<f32>(n*ld, 0.0f32)
+        for i in 0..n {
+            a[i*(ld+1)] = 1.0
+            b[i*(ld+1)] = 1.0f32
+        }
+        for i in [32u64, 64] {
+            for k in 0..32 {
+                a[i*rs+k*cs] = if k == 0 { 1.0f64 } else { hd }
+                b[i*rs+k*cs] = if k == 0 { 1.0f32 } else { hs }
+            }
+            a[i*(ld+1)] += i.to_f64()*hd*hd
+            b[i*(ld+1)] += i.to_f32()*hs*hs
+        }
+        let ij = 64*rs + 32*cs
+        a[ij] = 1.0 + 32.0*hd*hd
+        b[ij] = 1.0f32 + 32.0f32*hs*hs
+        provide { blas.Ref, lapack.blocked.Blocked } {
+            lapack.Lapack.dpotrf(side, n, mut a, ld)?
+            lapack.Lapack.spotrf(side, n, mut b, ld)?
+        }
+        assert a[ij] == hd && b[ij] == hs
+        assert a[64*(ld+1)] == 32.0f64.sqrt()*hd
+        assert b[64*(ld+1)] == (32.0f64.sqrt()*hs.to_f64()).to_f32()
+    }
+}
+
+test "invalid last pivot is detected before the first panel is written" {
+    let n = 35u64
+    let ld = n+3
+    let last = (n-1)*(ld+1)
+    let a = Vec.filled<f64>(last+1, 4.0)
+    let b = Vec.filled<f32>(last+1, 4.0f32)
+    a[last] = std.f64.from_bits(0x7ff8000000000001)
+    b[last] = std.f32.from_bits(0x7f800000)
+    let err = lapack.Error.NonFinite { row: n-1, col: n-1 }
+    provide { blas.Ref, lapack.blocked.Blocked } {
+        let x = try lapack.Lapack.dpotrf(.Lower, n, mut a, ld)
+        let y = try lapack.Lapack.spotrf(.Upper, n, mut b, ld)
+        assert x == .Err(err) && y == .Err(err)
+    }
+    for k in 0..last { assert a[k] == 4.0 && b[k] == 4.0f32 }
+    assert a[last].to_bits() == 0x7ff8000000000001
+    assert b[last].to_bits() == 0x7f800000
+}
+
+// Each f32 prefix product is 2^-152 and rounds to zero in SGEMM.
+// Sixteen of them sum to two minimum subnormals in Ref's f64 accumulator.
+// Both remaining pivots are 2^-148 and the off-diagonal is exactly zero.
+test "preserve a sum of individually underflowing f32 products" {
+    let n = 33u64
+    let h = std.f32.from_bits(0x19800000) // 2^-76
+    let root = std.f32.from_bits(0x1a800000) // 2^-74
+    for side in [lapack.Triangle.Lower, lapack.Triangle.Upper] {
+        let rs = if side == .Lower { n } else { 1u64 }
+        let cs = if side == .Lower { 1u64 } else { n }
+        let a = Vec.filled<f32>(n*n, 0.0f32)
+        for i in 0..n { a[i*(n+1)] = 1.0f32 }
+        for i in [16u64, 32] {
+            for k in 0..16u64 { a[i*rs+k*cs] = h }
+            a[i*(n+1)] = std.f32.from_bits(4)
+        }
+        let at = 32*rs+16*cs
+        a[at] = std.f32.from_bits(2)
+        let b = a.clone()
+        provide { lapack.Ref } { lapack.Lapack.spotrf(side, n, mut a, n)? }
+        assert a[at] == 0.0f32 && a[16*(n+1)] == root && a[32*(n+1)] == root
+        provide { blas.Ref, lapack.blocked.Blocked } {
+            lapack.Lapack.spotrf(side, n, mut b, n)?
+        }
+        assert b[at] == 0.0f32 && b[16*(n+1)] == root && b[32*(n+1)] == root
+    }
+}

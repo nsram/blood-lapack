@@ -23,4 +23,61 @@ pub layer Live: lapack.Lapack needs { Sys } {
         let lower = if triangle == .Lower { 1i32 } else { 0i32 }
         check_info(Sys.dpotrf(lower, n.to_i32(), mut a, ld.to_i32()), n)?
     }
+
+    fn spotrs(triangle: lapack.Triangle, n: u64, nrhs: u64,
+        a: [f32], lda: u64, mut b: [f32], ldb: u64) fails { lapack.Error } {
+        if n == 0 || nrhs == 0 { return }
+        lapack.validate_solve_s(triangle,n,nrhs,a,lda,b,ldb)?
+        let lower = if triangle == .Lower { 1i32 } else { 0i32 }
+        let order = n.to_i32()
+        // A row-major single column with unit stride is already column-major.
+        if nrhs == 1 && ldb == 1 {
+            let info = Sys.spotrs(lower, order, 1, a, lda.to_i32(), mut b)
+            if info != 0 { fail lapack.Error.Backend { info } }
+            for i in 0..n { if !b[i].is_finite() { fail lapack.Error.ArithmeticFailure } }
+            return
+        }
+        // Validation bounds n*nrhs by n*ldb. The factor never needs packing.
+        let rhs = Vec.filled<f32>(n*nrhs, 0.0f32)
+        for j in 0..nrhs {
+            for i in 0..n { rhs[j*n+i] = b[i*ldb+j] }
+        }
+        let info = Sys.spotrs(lower, order, nrhs.to_i32(), a, lda.to_i32(), mut rhs)
+        if info != 0 { fail lapack.Error.Backend { info } }
+        for j in 0..nrhs {
+            for i in 0..n {
+                let x = rhs[j*n+i]
+                if !x.is_finite() { fail lapack.Error.ArithmeticFailure }
+                b[i*ldb+j] = x
+            }
+        }
+    }
+    fn dpotrs(triangle: lapack.Triangle, n: u64, nrhs: u64,
+        a: [f64], lda: u64, mut b: [f64], ldb: u64) fails { lapack.Error } {
+        if n == 0 || nrhs == 0 { return }
+        lapack.validate_solve_d(triangle,n,nrhs,a,lda,b,ldb)?
+        let lower = if triangle == .Lower { 1i32 } else { 0i32 }
+        let order = n.to_i32()
+        // A row-major single column with unit stride is already column-major.
+        if nrhs == 1 && ldb == 1 {
+            let info = Sys.dpotrs(lower, order, 1, a, lda.to_i32(), mut b)
+            if info != 0 { fail lapack.Error.Backend { info } }
+            for i in 0..n { if !b[i].is_finite() { fail lapack.Error.ArithmeticFailure } }
+            return
+        }
+        // Validation bounds n*nrhs by n*ldb. The factor never needs packing.
+        let rhs = Vec.filled<f64>(n*nrhs, 0.0)
+        for j in 0..nrhs {
+            for i in 0..n { rhs[j*n+i] = b[i*ldb+j] }
+        }
+        let info = Sys.dpotrs(lower, order, nrhs.to_i32(), a, lda.to_i32(), mut rhs)
+        if info != 0 { fail lapack.Error.Backend { info } }
+        for j in 0..nrhs {
+            for i in 0..n {
+                let x = rhs[j*n+i]
+                if !x.is_finite() { fail lapack.Error.ArithmeticFailure }
+                b[i*ldb+j] = x
+            }
+        }
+    }
 }

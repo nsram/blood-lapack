@@ -1,11 +1,11 @@
 Package {
     name: "lapack.native"
-    version: "0.1.0"
+    version: "0.2.0"
     src: "src"
     caps: []
     deps: [Dep { name: "lapack" }]
     ffi: Ffi {
-        symbols: ["blapack_spotrf", "blapack_dpotrf"]
+        symbols: ["blapack_spotrf", "blapack_dpotrf", "blapack_spotrs", "blapack_dpotrs"]
         linux: Link {
             c_sources: ["bridge.c"]
             libs: ["lapacke"]

@@ -1,0 +1,135 @@
+namespace contract
+
+@derive(std.Json, Copy)
+pub struct Solution {
+    n: u64,
+    nrhs: u64,
+    pad: u64,
+    upper: bool,
+    single: bool,
+    residual: f64,
+    forward: f64,
+}
+
+priv fn exact_x(i: u64, j: u64) -> f64 {
+    (((7*i+3*j)%11).to_f64()-5.0)/4.0
+}
+
+/// Construct B = A X by direct multiplication. The grid is dyadic and the
+/// right-hand sides are exactly representable in both precisions.
+priv fn right_sides(input: [f64], n: u64, r: u64, ld: u64) -> Vec<f64> {
+    let b = Vec.filled<f64>((n-1)*ld+r, std.f64.from_bits(0x7ff8000000001031))
+    for i in 0..n {
+        for j in 0..r {
+            let value = 0.0f64
+            for k in 0..n { value += input[i*n+k]*exact_x(k,j) }
+            b[i*ld+j] = value
+        }
+    }
+    move b
+}
+
+/// Independently check both ||AX-B||/||B|| and ||X-Xtrue||/||Xtrue||.
+/// All norms are Frobenius norms accumulated in f64.
+priv fn errors(input: [f64], rhs: [f64], x: [f64], n: u64, r: u64, ld: u64, single: bool)
+    -> (f64,f64) fails { Failure } {
+    let residual = 0.0f64
+    let err = 0.0f64
+    let mass_b = 0.0f64
+    let mass_x = 0.0f64
+    for i in 0..n {
+        for j in 0..r {
+            let at = i*ld+j
+            let want = exact_x(i,j)
+            let delta = x[at]-want
+            let product = 0.0f64
+            for k in 0..n { product += input[i*n+k]*x[k*ld+j] }
+            let diff = product-rhs[at]
+            err += delta*delta
+            residual += diff*diff
+            mass_b += rhs[at]*rhs[at]
+            mass_x += want*want
+        }
+    }
+    let back = (residual/mass_b).sqrt()
+    let forward = (err/mass_x).sqrt()
+    let eps = if single { 1.1920928955078125e-7f64 } else { 2.220446049250313e-16f64 }
+    let limit = 50.0*n.to_f64()*eps
+    if !back.is_finite() || !forward.is_finite() || back>limit || forward>limit {
+        fail .Reconstruction
+    }
+    (back,forward)
+}
+
+priv fn solve_pair(n: u64, r: u64, pad: u64, side: lapack.Triangle)
+    -> (Solution,Solution) needs { lapack.Lapack } fails { lapack.Error, Failure } {
+    let input = design(n,7661)
+    let ld = n+pad
+    let ldb = r+pad
+    let guard = std.f64.from_bits(0x7ff8000000001031)
+    let guard_s = std.f32.from_bits(0x7fc01031)
+    let a = Vec.filled<f64>((n-1)*ld+n,guard)
+    let c = Vec.filled<f32>((n-1)*ld+n,guard_s)
+    let upper = side == .Upper
+    for i in 0..n {
+        for j in 0..=i {
+            let at = pos(side,ld,i,j)
+            a[at] = input[i*n+j]
+            c[at] = a[at].to_f32()
+        }
+    }
+    lapack.Lapack.dpotrf(side,n,mut a,ld)?
+    lapack.Lapack.spotrf(side,n,mut c,ld)?
+    let original = a.clone()
+    let original_s = c.clone()
+    let b = right_sides(input,n,r,ldb)
+    let x = b.clone()
+    let y = Vec.filled<f32>(b.len(),guard_s)
+    for i in 0..n {
+        for j in 0..r {
+            let at = i*ldb+j
+            y[at] = b[at].to_f32()
+            if y[at].to_f64()!=b[at] { fail .BadFactor }
+        }
+    }
+    lapack.Lapack.dpotrs(side,n,r,a,ld,mut x,ldb)?
+    lapack.Lapack.spotrs(side,n,r,c,ld,mut y,ldb)?
+    for at in 0..a.len() {
+        if a[at].to_bits()!=original[at].to_bits() || c[at].to_bits()!=original_s[at].to_bits() {
+            fail .GuardChanged
+        }
+        let i = at/ld
+        let j = at%ld
+        if j>=n || (if upper { i>j } else { j>i }) {
+            if a[at].to_bits()!=guard.to_bits() || c[at].to_bits()!=guard_s.to_bits() {
+                fail .GuardChanged
+            }
+        }
+    }
+    let (rd,fd) = errors(input,b,x,n,r,ldb,false)?
+    for at in 0..b.len() {
+        if at%ldb>=r && (x[at].to_bits()!=guard.to_bits() || y[at].to_bits()!=guard_s.to_bits()) {
+            fail .GuardChanged
+        }
+        x[at] = y[at].to_f64()
+    }
+    let (rs,fs) = errors(input,b,x,n,r,ldb,true)?
+    (Solution { n, nrhs: r, pad, upper, single: true, residual: rs, forward: fs },
+     Solution { n, nrhs: r, pad, upper, single: false, residual: rd, forward: fd })
+}
+
+pub fn solve_grid() -> Vec<Solution> needs { lapack.Lapack } fails { lapack.Error, Failure } {
+    let rows: Vec<Solution> = []
+    for n in [1u64,2,3,7,15,16,17,31,32,33,63,64,65,129] {
+        for r in [1u64,3,8] {
+            for pad in [0u64,3] {
+                for side in [lapack.Triangle.Lower,lapack.Triangle.Upper] {
+                    let (s,d) = solve_pair(n,r,pad,side)?
+                    rows.push(s)
+                    rows.push(d)
+                }
+            }
+        }
+    }
+    move rows
+}

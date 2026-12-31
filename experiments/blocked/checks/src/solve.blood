@@ -1,0 +1,8 @@
+namespace checks_blocked
+
+pub fn checks_blocked.solve.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let result = provide { blas.Ref, lapack.blocked.Blocked } { contract.solve_grid()? }
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
+    }
+}

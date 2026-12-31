@@ -1,11 +1,13 @@
 namespace contract
 
 /// Each invocation measures one routine and order, in a fresh process.
-/// Only the validated public factorization call falls inside the timer.
+/// Only the validated public POTRF or POTRS call falls inside the timer.
 @derive(std.Json)
 pub struct Timing {
     single: bool,
     n: u64,
+    upper: bool,
+    nrhs: u64,
     times_ns: Vec<u64>,
     max_blood_allocs: u64,
     max_blood_bytes: u64,
@@ -16,11 +18,29 @@ pub struct Timing {
 
 pub fn timing(n: u64, single: bool) -> Timing
     needs { lapack.Lapack } fails { Failure, lapack.Error } {
-    if n == 0 || n > 1024 { fail .BadFactor }
+    measure(n,single,.Lower,0)?
+}
+
+/// nrhs == 0 times factorization. Positive nrhs reuses a factor across trials.
+pub fn measure(n: u64, single: bool, side: lapack.Triangle, nrhs: u64) -> Timing
+    needs { lapack.Lapack } fails { Failure, lapack.Error } {
+    if n == 0 || n > 1024 || nrhs>64 { fail .BadFactor }
     let input = design(n, 7661)
+    let solve = nrhs>0
+    let rhs = if solve { right_sides(input,n,nrhs,nrhs) } else { [] }
     let input_s: Vec<f32> = []
+    let factor: Vec<f64> = if solve && !single { input.clone() } else { [] }
+    let factor_s: Vec<f32> = []
     if single {
-        for v in input { input_s.push(v.to_f32()) }
+        if solve {
+            for v in input { factor_s.push(v.to_f32()) }
+            for v in rhs { input_s.push(v.to_f32()) }
+            lapack.Lapack.spotrf(side,n,mut factor_s,n)?
+        } else {
+            for v in input { input_s.push(v.to_f32()) }
+        }
+    } else if solve {
+        lapack.Lapack.dpotrf(side,n,mut factor,n)?
     }
     let times_ns = Vec.with_capacity<u64>(11)
     let relative_error = 0.0f64
@@ -29,23 +49,29 @@ pub fn timing(n: u64, single: bool) -> Timing
     let max_buffer_copies = 0u64
     let peak_rss_bytes = 0u64
     for trial in 0..14 {
-        let a: Vec<f64> = if single { [] } else { input.clone() }
+        let a: Vec<f64> = if single { [] } else if solve { rhs.clone() } else { input.clone() }
         let b = input_s.clone()
         let before = std.perf.heap_allocs()
         let bytes = std.perf.heap_bytes()
         let copies = std.perf.buffer_copies()
         let start = std.perf.now_ns()
-        if single {
-            lapack.Lapack.spotrf(.Lower, n, mut b, n)?
+        if solve {
+            if single {
+                lapack.Lapack.spotrs(side,n,nrhs,factor_s,n,mut b,nrhs)?
+            } else {
+                lapack.Lapack.dpotrs(side,n,nrhs,factor,n,mut a,nrhs)?
+            }
+        } else if single {
+            lapack.Lapack.spotrf(side,n,mut b,n)?
         } else {
-            lapack.Lapack.dpotrf(.Lower, n, mut a, n)?
+            lapack.Lapack.dpotrf(side,n,mut a,n)?
         }
         let elapsed = std.perf.now_ns() - start
         let allocated = std.perf.heap_allocs() - before
         let allocated_bytes = std.perf.heap_bytes() - bytes
         let copied = std.perf.buffer_copies() - copies
-        let last = if single { b[n*n-1].to_f64() } else { a[n*n-1] }
-        if !last.is_finite() || last <= 0.0 { fail .BadFactor }
+        let last = if single { b[b.len()-1].to_f64() } else { a[a.len()-1] }
+        if !last.is_finite() || (!solve && last<=0.0) { fail .BadFactor }
         if trial >= 3 {
             times_ns.push(elapsed)
             if allocated > max_blood_allocs { max_blood_allocs = allocated }
@@ -58,13 +84,23 @@ pub fn timing(n: u64, single: bool) -> Timing
             if single {
                 for v in b { a.push(v.to_f64()) }
             }
-            relative_error = reconstruction(n, input, a)
+            if solve {
+                let (residual,forward) = errors(input,rhs,a,n,nrhs,nrhs,single)?
+                relative_error = if residual>forward { residual } else { forward }
+            } else {
+                if side == .Upper {
+                    for i in 0..n {
+                        for j in 0..i { a[i*n+j] = a[j*n+i] }
+                    }
+                }
+                relative_error = reconstruction(n, input, a)
+            }
             let eps = if single { 1.1920928955078125e-7f64 } else { 2.220446049250313e-16f64 }
             if !relative_error.is_finite() || relative_error > 50.0 * n.to_f64() * eps {
                 fail .Reconstruction
             }
         }
     }
-    Timing { single, n, times_ns: move times_ns, max_blood_allocs, max_blood_bytes,
+    Timing { single, n, nrhs, upper: side == .Upper, times_ns: move times_ns, max_blood_allocs, max_blood_bytes,
              max_buffer_copies, peak_rss_bytes, relative_error }
 }

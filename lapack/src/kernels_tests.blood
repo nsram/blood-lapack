@@ -1,0 +1,172 @@
+namespace lapack.kernels
+
+test "TRSM solves all side, triangle, transpose and diagonal combinations" {
+    let nan = std.f64.from_bits(0x7ff8000000000001)
+    for side in [Side.Left, Side.Right] {
+        let left = side == .Left
+        let m = if left { 3u64 } else { 2u64 }
+        let n = if left { 2u64 } else { 3u64 }
+        for tri in [lapack.Triangle.Lower, lapack.Triangle.Upper] {
+            for op in [Op.NoTrans, Op.Trans] {
+                for diag in [Diagonal.Unit, Diagonal.NonUnit] {
+                    let a = Vec.filled<f64>(11, nan)
+                    let s = Vec.filled<f32>(11, nan.to_f32())
+                    let matrix = Vec.filled<f64>(9, 0.0)
+                    for i in 0..3u64 {
+                        for j in 0..3u64 {
+                            let used = if tri == .Lower { i>=j } else { i<=j }
+                            if used {
+                                let v = if i == j {
+                                    if diag == .Unit { 1.0f64 } else { 2.0f64 }
+                                } else { i.to_f64() + 2.0*j.to_f64() - 2.0 }
+                                if i!=j || diag!=.Unit {
+                                    a[4*i+j] = v
+                                    s[4*i+j] = v.to_f32()
+                                }
+                                if op == .Trans { matrix[3*j+i] = v } else { matrix[3*i+j] = v }
+                            }
+                        }
+                    }
+                    // Construct B = op(A) X / 2 or X op(A) / 2 from a known X.
+                    let x = [2.0f64,-4.0,6.0,8.0,-10.0,12.0]
+                    let b = Vec.filled<f64>((m-1)*5+n, -99.0)
+                    let r = Vec.filled<f32>((m-1)*5+n, -99.0f32)
+                    for i in 0..m {
+                        for j in 0..n {
+                            let sum = 0.0f64
+                            for k in 0..3u64 {
+                                if left { sum += matrix[3*i+k]*x[k*n+j] }
+                                else { sum += x[i*n+k]*matrix[3*k+j] }
+                            }
+                            b[i*5+j] = sum*0.5
+                            r[i*5+j] = b[i*5+j].to_f32()
+                        }
+                    }
+                    dtrsm(side,tri,op,diag,m,n,2.0,a,4,mut b,5)?
+                    strsm(side,tri,op,diag,m,n,2.0f32,s,4,mut r,5)?
+                    for idx in 0..b.len() {
+                        let i = idx/5
+                        let j = idx%5
+                        let want = if j<n { x[i*n+j] } else { -99.0f64 }
+                        assert b[idx]==want && r[idx]==want.to_f32()
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "SYRK respects transpose, leading dimensions, beta and the unused triangle" {
+    let gram = [5.0f64,1.0,4.0,1.0,10.0,-2.0,4.0,-2.0,4.0]
+    let data = [1.0f64,2.0,3.0,-1.0,0.0,2.0]
+    for op in [Op.NoTrans, Op.Trans] {
+        let a = Vec.filled<f64>(10, -71.0)
+        let s = Vec.filled<f32>(10, -71.0f32)
+        for i in 0..3u64 {
+            for j in 0..2u64 {
+                let at = if op == .NoTrans { i*4+j } else { j*4+i }
+                a[at] = data[i*2+j]
+                s[at] = a[at].to_f32()
+            }
+        }
+        for side in [lapack.Triangle.Lower, lapack.Triangle.Upper] {
+            let c = Vec.filled<f64>(13, 3.0)
+            let t = Vec.filled<f32>(13, 3.0f32)
+            dsyrk(side,op,3,2,2.0,a,4,-1.0,mut c,5)?
+            ssyrk(side,op,3,2,2.0f32,s,4,-1.0f32,mut t,5)?
+            for at in 0..13u64 {
+                let i = at/5
+                let j = at%5
+                let used = j<3 && (if side == .Lower { i>=j } else { i<=j })
+                let want = if used { 2.0 * gram[i*3+j]-3.0 } else { 3.0f64 }
+                assert c[at]==want && t[at]==want.to_f32()
+            }
+        }
+    }
+}
+
+test "zero coefficients suppress reads and bad spans fail before writes" {
+    let nan = std.f64.from_bits(0x7ff8000000000001)
+    let a: Vec<f64> = []
+    let b = Vec.filled<f64>(4,nan)
+    dsyrk(.Lower,.NoTrans,2,5,0.0,a,0,0.0,mut b,2)?
+    assert b[0]==0.0 && !b[1].is_finite() && b[2]==0.0 && b[3]==0.0
+    dtrsm(.Left,.Lower,.NoTrans,.NonUnit,2,2,0.0,a,0,mut b,2)?
+    assert b[1]==0.0
+    let x = [2.0f64,0.0,1.0,0.0]
+    let r = try dtrsm(.Left,.Lower,.NoTrans,.NonUnit,2,2,1.0,x,2,mut b,2)
+    assert r==.Err(lapack.Error.ArithmeticFailure)
+    let z = try dsyrk(.Upper,.Trans,2,3,1.0,x,2,1.0,mut b,2)
+    assert z==.Err(lapack.Error.BufferTooSmall { expected: 6, actual: 4 })
+    let short = try dtrsm(.Right,.Upper,.Trans,.Unit,2,2,1.0,x,2,mut b,1)
+    assert short==.Err(lapack.Error.InvalidLeadingDim { expected: 2, actual: 1 })
+    let bad = try span(std.u64.MAX,1,1,0)
+    assert bad==.Err(lapack.Error.DimensionOverflow)
+    for v in b { assert v==0.0 }
+}
+
+test "packed transposed SYRK writes only the lower triangle with padded inputs" {
+    let a = Vec.filled<f64>(52,-1.0)
+    let b = Vec.filled<f32>(52,-1.0f32)
+    for i in 0..3u64 {
+        for j in 0..16u64 {
+            let value = (i+1).to_f64() * (j+1).to_f64()
+            a[i*18+j] = value
+            b[i*18+j] = value.to_f32()
+        }
+    }
+    let x = Vec.filled<f64>(286, -77.0)
+    let y = Vec.filled<f32>(286, -77.0f32)
+    dsyrk(.Lower,.Trans,16,3,1.0,a,18,0.0,mut x,18)?
+    ssyrk(.Lower,.Trans,16,3,1.0f32,b,18,0.0f32,mut y,18)?
+    for at in 0..x.len() {
+        let i = at/18
+        let j = at%18
+        let want = if j<=i { 14.0*(i+1).to_f64()*(j+1).to_f64() } else { -77.0f64 }
+        assert x[at]==want && y[at]==want.to_f32()
+    }
+}
+
+test "DTRSM handles eight and four vector lanes plus a scalar tail" {
+    let a = [2.0f64,0.0,1.0,2.0]
+    for r in [4u64,5,8,12,13,17] {
+        let ld = r+2
+        let b = Vec.filled<f64>(ld+r,-77.0)
+        for j in 0..r {
+            b[j] = 2.0*(j+1).to_f64()
+            b[ld+j] = (j+1).to_f64()-6.0
+        }
+        dtrsm(.Left,.Lower,.NoTrans,.NonUnit,2,r,1.0,a,2,mut b,ld)?
+        for j in 0..r {
+            assert b[j]==(j+1).to_f64() && b[ld+j]==-3.0
+            b[j] = 2.0*(j+1).to_f64()-3.0
+            b[ld+j] = -6.0
+        }
+        dtrsm(.Left,.Lower,.Trans,.NonUnit,2,r,1.0,a,2,mut b,ld)?
+        for j in 0..r { assert b[j]==(j+1).to_f64() && b[ld+j]==-3.0 }
+        assert b[r]==-77.0 && b[r+1]==-77.0
+    }
+}
+
+test "STRSM keeps the f64 cancellation residual across vectors and a scalar tail" {
+    // (1+2^-23) * (1-2^-23) rounds to 1 in f32. The exact subtraction
+    // leaves 2^-46, which is representable at the output.
+    let plus = std.f32.from_bits(0x3f800001)
+    let minus = std.f32.from_bits(0x3f7ffffe)
+    let want = std.f32.from_bits(0x28800000)
+    let r = 13u64
+    let ld = r+2
+    for op in [Op.NoTrans,Op.Trans] {
+        let a = [1.0f32,plus,plus,1.0]
+        let b = Vec.filled<f32>(ld+r,-91.0f32)
+        let top = if op==.NoTrans { 0u64 } else { ld }
+        let other = ld-top
+        for j in 0..r {
+            b[top+j] = minus
+            b[other+j] = 1.0f32
+        }
+        strsm(.Left,.Lower,op,.NonUnit,2,r,1.0f32,a,2,mut b,ld)?
+        for j in 0..r { assert b[top+j]==minus && b[other+j]==want }
+        assert b[r]==-91.0f32 && b[r+1]==-91.0f32
+    }
+}

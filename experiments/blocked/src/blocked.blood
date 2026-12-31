@@ -1,0 +1,204 @@
+/// Experimental left-looking POTRF. The caller supplies a Blood BLAS layer.
+namespace lapack.blocked
+
+// Two eight-lane f32 vectors or four four-lane f64 vectors.
+priv const WIDTH: u64 = 16u64
+
+priv fn translate(e: blas.Error) -> lapack.Error {
+    match e {
+        .InvalidLeadingDim { expected, actual } => .InvalidLeadingDim { expected, actual },
+        .BufferTooSmall { expected, actual } => .BufferTooSmall { expected, actual },
+        .DimensionOverflow => .DimensionOverflow,
+        .InvalidStride { .. } => .ArithmeticFailure,
+    }
+}
+
+/// Left-looking POTRF. SYRK covers the diagonal tile and GEMM the rectangle.
+/// Compute pivots in Ref order. A small update can be dominated by rounding
+/// of the inner product, so recompute it by sequential subtraction.
+/// This screen is a heuristic, not a guarantee on ill-conditioned inputs.
+pub layer Blocked: lapack.Lapack needs { blas.Blas } {
+    fn spotrf(side: lapack.Triangle, n: u64, mut a: [f32], ld: u64) fails { lapack.Error } {
+        if n <= WIDTH {
+            provide { lapack.Ref } { lapack.Lapack.spotrf(side, n, mut a, ld)? }
+            return
+        }
+        lapack.validate_s(side, n, a, ld)?
+        let lower = side == .Lower
+        let rs = if lower { ld } else { 1u64 }
+        let cs = if lower { 1u64 } else { ld }
+        let op: blas.Transpose = if lower { .NoTrans } else { .Trans }
+        let right = Vec.filled<f32>(n*WIDTH, 0.0f32)
+        let gram = Vec.filled<f32>(n*WIDTH, 0.0f32)
+        // Preserve tiny Schur updates until after division, even for f32.
+        let rhs = Vec.filled<f64>((n-WIDTH)*WIDTH, 0.0)
+        let diag: [f64; 256] = [0.0f64; 256]
+        let start = 0u64
+        while start < n {
+            let w = if n-start < WIDTH { n-start } else { WIDTH }
+            let end = start+w
+            let block = w*w
+            if start > 0 {
+                // Both SYRK and GEMM reuse the same contiguous row prefixes.
+                for c in 0..w {
+                    for q in 0..start { right[q*w+c] = a[(start+c)*rs+q*cs] }
+                }
+                lapack.kernels.ssyrk(.Lower,.Trans,w,start,1.0f32,right,w,
+                    0.0f32,mut gram,w)?
+                for c in 0..w { gram[c*(w+1)] = gram[c*(w+1)].sqrt() }
+                if end < n {
+                    blas.Blas.sgemm(op,.NoTrans,n-end,w,start,1.0f32,a[end*rs..],ld,
+                        right,w,0.0f32,mut gram[block..],w) catch { e => fail translate(e) }
+                }
+            }
+            let cutoff = 4.0 * start.to_f64() * 1.1920928955078125e-7f64
+            // A zero dot can hide the sum of individually underflowing products.
+            let tiny = 4.0 * start.to_f64() * std.f32.from_bits(1).to_f64()
+            for i in start..n {
+                let scale = cutoff * a[i*(rs+cs)].to_f64().abs().sqrt()
+                let stop = if i < end { i+1 } else { end }
+                for j in start..stop {
+                    let at = i*rs+j*cs
+                    let index = (i-start)*w+(j-start)
+                    let t = a[at].to_f64()
+                    let first = 0u64
+                    if start > 0 && i != j {
+                        let delta = t - gram[index].to_f64()
+                        if delta.is_finite() && delta.abs() > tiny + scale * gram[(j-start)*(w+1)].to_f64() {
+                            t = delta
+                            first = start
+                        }
+                    }
+                    // TRSM handles the within-panel terms of the rectangle.
+                    let last = if i < end { j } else { start }
+                    for k in first..last {
+                        t -= a[i*rs+k*cs].to_f64() * a[j*rs+k*cs].to_f64()
+                    }
+                    if !t.is_finite() { fail .ArithmeticFailure }
+                    if i >= end {
+                        rhs[(j-start)*(n-end)+(i-end)] = t
+                    } else {
+                        if i == j {
+                            if t <= 0.0 { fail lapack.Error.NotPositiveDefinite { minor: i+1 } }
+                            a[at] = t.sqrt().to_f32()
+                        } else {
+                            let x = (t / a[j*rs+j*cs].to_f64()).to_f32()
+                            if !x.is_finite() { fail .ArithmeticFailure }
+                            a[at] = x
+                        }
+                        diag[index] = a[at].to_f64()
+                    }
+                }
+            }
+            if end < n {
+                // Solve L11 X^T = (A21 - L20 L10^T)^T across independent SIMD lanes.
+                lapack.kernels.dtrsm(.Left,.Lower,.NoTrans,.NonUnit,w,n-end,1.0,
+                    diag,w,mut rhs,n-end)?
+                for i in end..n {
+                    for c in 0..w {
+                        let value = rhs[c*(n-end)+(i-end)].to_f32()
+                        if !value.is_finite() { fail lapack.Error.ArithmeticFailure }
+                        a[i*rs+(start+c)*cs] = value
+                    }
+                }
+            }
+            start = end
+        }
+    }
+
+    fn dpotrf(side: lapack.Triangle, n: u64, mut a: [f64], ld: u64) fails { lapack.Error } {
+        if n <= WIDTH {
+            provide { lapack.Ref } { lapack.Lapack.dpotrf(side, n, mut a, ld)? }
+            return
+        }
+        lapack.validate_d(side, n, a, ld)?
+        let lower = side == .Lower
+        let rs = if lower { ld } else { 1u64 }
+        let cs = if lower { 1u64 } else { ld }
+        let op: blas.Transpose = if lower { .NoTrans } else { .Trans }
+        let right = Vec.filled<f64>(n*WIDTH, 0.0)
+        let gram = Vec.filled<f64>(n*WIDTH, 0.0)
+        let diag: [f64; 256] = [0.0f64; 256]
+        let start = 0u64
+        while start < n {
+            let w = if n-start < WIDTH { n-start } else { WIDTH }
+            let end = start+w
+            let block = w*w
+            if start > 0 {
+                // Both SYRK and GEMM reuse the same contiguous row prefixes.
+                for c in 0..w {
+                    for q in 0..start { right[q*w+c] = a[(start+c)*rs+q*cs] }
+                }
+                lapack.kernels.dsyrk(.Lower,.Trans,w,start,1.0,right,w,
+                    0.0,mut gram,w)?
+                for c in 0..w { gram[c*(w+1)] = gram[c*(w+1)].sqrt() }
+                if end < n {
+                    blas.Blas.dgemm(op,.NoTrans,n-end,w,start,1.0,a[end*rs..],ld,
+                        right,w,0.0,mut gram[block..],w) catch { e => fail translate(e) }
+                }
+            }
+            let cutoff = 4.0 * start.to_f64() * 2.220446049250313e-16f64
+            for i in start..n {
+                let scale = cutoff * a[i*(rs+cs)].abs().sqrt()
+                let stop = if i < end { i+1 } else { end }
+                for j in start..stop {
+                    let at = i*rs+j*cs
+                    let index = (i-start)*w+(j-start)
+                    let t = a[at]
+                    let first = 0u64
+                    if start > 0 && i != j {
+                        let delta = t - gram[index]
+                        if delta.is_finite() && delta.abs() > scale * gram[(j-start)*(w+1)] {
+                            t = delta
+                            first = start
+                        }
+                    }
+                    // TRSM handles the within-panel terms of the rectangle.
+                    let last = if i < end { j } else { start }
+                    for k in first..last {
+                        t -= a[i*rs+k*cs] * a[j*rs+k*cs]
+                    }
+                    if !t.is_finite() { fail .ArithmeticFailure }
+                    if i >= end {
+                        right[(j-start)*(n-end)+(i-end)] = t
+                    } else {
+                        if i == j {
+                            if t <= 0.0 { fail lapack.Error.NotPositiveDefinite { minor: i+1 } }
+                            a[at] = t.sqrt()
+                        } else {
+                            let x = (t / a[j*rs+j*cs])
+                            if !x.is_finite() { fail .ArithmeticFailure }
+                            a[at] = x
+                        }
+                        diag[index] = a[at]
+                    }
+                }
+            }
+            if end < n {
+                // Solve L11 X^T = (A21 - L20 L10^T)^T across independent SIMD lanes.
+                lapack.kernels.dtrsm(.Left,.Lower,.NoTrans,.NonUnit,w,n-end,1.0,
+                    diag,w,mut right,n-end)?
+                for i in end..n {
+                    for c in 0..w {
+                        let value = right[c*(n-end)+(i-end)]
+                        a[i*rs+(start+c)*cs] = value
+                    }
+                }
+            }
+            start = end
+        }
+    }
+
+    fn spotrs(triangle: lapack.Triangle, n: u64, nrhs: u64,
+        a: [f32], lda: u64, mut b: [f32], ldb: u64) fails { lapack.Error } {
+        provide { lapack.Ref } {
+            lapack.Lapack.spotrs(triangle,n,nrhs,a,lda,mut b,ldb)?
+        }
+    }
+    fn dpotrs(triangle: lapack.Triangle, n: u64, nrhs: u64,
+        a: [f64], lda: u64, mut b: [f64], ldb: u64) fails { lapack.Error } {
+        provide { lapack.Ref } {
+            lapack.Lapack.dpotrs(triangle,n,nrhs,a,lda,mut b,ldb)?
+        }
+    }
+}

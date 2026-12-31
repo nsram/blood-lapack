@@ -1,0 +1,10 @@
+Package {
+    name: "checks_blocked"
+    src: "src"
+    deps: [
+        Dep { name: "lapack" }
+        Dep { name: "blas" }
+        Dep { name: "lapack.blocked" }
+        Dep { name: "contract" }
+    ]
+}
