@@ -1,6 +1,6 @@
 Package {
     name: "lapack.native"
-    version: "0.8.0"
+    version: "0.9.0"
     src: "src"
     caps: []
     deps: [Dep { name: "lapack" }]

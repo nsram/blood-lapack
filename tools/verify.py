@@ -14,8 +14,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BLOOD = os.getenv("BLOOD", "blood")
-PORTABLE_TESTS = 58
-WORKSPACE_TESTS = 124
+PORTABLE_TESTS = 62
+WORKSPACE_TESTS = 128
 KERNEL_TESTS = 7
 PRECISIONS = {"f32": 2**-23, "f64": 2**-52}
 ORDERS = (1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 23, 31, 32, 33, 47, 63, 64,
@@ -60,13 +60,17 @@ def build(tmp, entry, name, wasm=False):
 
 def sweep_result(exe):
     record = json.loads(run(exe)[0])
-    summary = record["summary"] if CI else record
+    return check_sweep(record, CI)
+
+
+def check_sweep(record, detailed):
+    summary = record["summary"] if detailed else record
     if summary["factorizations"] != 744:
         raise ValueError(f"Incomplete sweep {summary}")
     for typ in PRECISIONS:
         if not 0 <= summary["worst_fraction_" + typ] <= 1:
             raise ValueError(f"Failed reconstruction {summary}")
-    if CI:
+    if detailed:
         cases = record["cases"]
         expected = {(n, seed, n+pad, upper) for n in ORDERS for seed in (1, 7661, 62026)
                     for pad in (0, 3) for upper in (False, True)}
@@ -231,6 +235,15 @@ def libraries(exe, kind):
     return names
 
 
+def panel_result(record):
+    grid = check_sweep(record["sweep"], True)
+    solves = solve_result(record["solves"])
+    expected = sum(2*((c["n"]-1)*c["ld"]+c["n"]) for c in grid["cases"])
+    if record["compared"] != expected:
+        raise ValueError("Incomplete bit comparison with scalar Cholesky")
+    return {"compared": expected, "sweep": grid, "solve": solves}
+
+
 def verify(args, tmp, result):
     selections = ["checks_portable"] if args.portable_only else []
     ntests = PORTABLE_TESTS if args.portable_only else WORKSPACE_TESTS
@@ -301,6 +314,14 @@ def verify(args, tmp, result):
         if set(exact) != {"portable", "accelerated"} or any(len(v) != 74 for v in exact.values()):
             raise ValueError("Incomplete exact refinement check")
         result["refine_reference"] = exact
+    panel = build(tmp, "checks_portable.panel.main", "panel")
+    data = result["panel"] = panel_result(json.loads(run(panel)[0]))
+    data["binary_bytes"] = panel.stat().st_size
+    if CI or platform.system() == "Linux":
+        data["libraries"] = libraries(panel, "portable")
+    if not CI:
+        data["sweep"].pop("cases")
+        data["solve"].pop("cases")
     if args.browser:
         contract = build(tmp, "checks_portable.main", "contract", True)
         sweep = build(tmp, "checks_portable.sweep.main", "sweep", True)
@@ -314,9 +335,11 @@ def verify(args, tmp, result):
         rank_ref = build(tmp, "checks_portable.rank.main", "rank-scalar", True)
         rank_simd = build(tmp, "checks_portable.rank_simd.main", "rank-simd", True)
         ref_grid = build(tmp, "checks_portable.refine.main", "refine", True)
+        panel_grid = build(tmp, "checks_portable.panel.main", "panel", True)
         lines = run(sys.executable, ROOT / "tools" / "browser.py", contract, sweep, "--lu", lu,
                     "--qr", qr, "--svd", scalar, simd, "--eigen", eig_ref, eig_simd,
-                    "--eigen-compare", eig_compare, "--rank", rank_ref, rank_simd, "--refine", ref_grid)[0]
+                    "--eigen-compare", eig_compare, "--rank", rank_ref, rank_simd, "--refine", ref_grid,
+                    "--panel", panel_grid)[0]
         result["browser"] = [json.loads(line) for line in lines.splitlines()]
     if args.bench or CI:
         for kind in kinds:
@@ -328,6 +351,8 @@ def verify(args, tmp, result):
             qr = build(tmp, f"checks_{kind}.qr_timing.main", "qr-timing-" + kind)
             for routine in QR_ROUTINES:
                 timings["sizes"].extend(benchmark(qr, args.gnu_time, qr=routine)["sizes"])
+        exe = build(tmp, "checks_portable.panel_timing.main", "timing-panel")
+        result["panel"]["timing"] = benchmark(exe, args.gnu_time)
         if len(kinds) == 2:
             for ref, live in zip(*(result[k]["timing"]["sizes"] for k in kinds)):
                 live["speedup_vs_portable"] = ref["median_ns"] / live["median_ns"]

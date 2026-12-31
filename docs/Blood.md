@@ -1,6 +1,6 @@
 # What blood-lapack has taught us about Blood
 
-Working notes for the Blood maintainers · 31 December 2026 · through blood-lapack 0.8.0
+Working notes for the Blood maintainers · 31 December 2026 · through blood-lapack 0.9.0
 
 Can a single improvement to Blood BLAS speed up several independent algorithms? We tested that question by keeping the compiler, standard library and panel code fixed while changing the GEMM implementation. The SVD experiment then isolates two other operations, paired rotations and vector reductions. The symmetric eigensolver tests how much the same rotation helps when the data layout changes. Reusing the SVD for least squares connects the kernel measurements to the coefficients a user sees. Iterative refinement tests how much more we can learn about a solution from the arithmetic of its residual.
 
@@ -96,13 +96,29 @@ We combined that product correction with the compensated addition from the SVD s
 A concrete next experiment would keep the factors fixed and time just the residual on one, four and eight RHS columns. Compare the current scalar FMA with contiguous SIMD across RHS columns and a conventional GEMV or GEMM residual. Include the one-element cancellation example, unequal column scales and the [exact error measurements](../evidence/refine-reference.json). A faster reduction that silently changes a stopping decision needs that difference documented.
 
 
+## What explains a tenfold gap?
+
+At order 512 the original f64 Cholesky loop took 27.81 ms in Blood. Comparable C took 22.38 ms, while the native library took 2.78 ms. These single-thread controls make the native library a poor proxy for the speed of C. The C loop itself took eight times as long as OpenBLAS.
+
+We [followed the Linux native call](../experiments/scaling/README.md#following-the-native-call). The OpenBLAS driver solves triangular panels, packs data and calls matrix multiplication inside a symmetric update. At order 128 the triangular solve kernel accounted for the most CPU samples. At 1024, 526 of 730 samples landed in the matrix multiplication kernel. A useful benchmark needs several sizes.
+
+[The new Blood provider](../lapack/src/panel.blood) packs prefixes so one coefficient can update several independent outputs. It retains each entry's scalar arithmetic order. At order 512, its 4.45 ms narrowed a 9.99× gap to 1.60×. At 1024 the corresponding gap fell from 14.79× to 2.10×. It costs a 16 × n f64 buffer above order 32. The scalar layer is still available without that allocation. The two matched on every checked bit across both precisions and storage orientations.
+
+**Three concrete questions for the compiler and library teams**
+
+1. **When does a fixed loop lose vectorization?** Changing the width from 16 to 32 took the 512 case from 4.45 ms to 21.98 ms. The 32-wide function had no packed multiply instructions. The [reproducer](../experiments/scaling/README.md#what-the-compiler-did) gives the flags, exact inputs and paired controls. Check the LLVM unrolling and vectorization decisions before attributing this to the Blood frontend.
+2. **Can explicit SIMD keep the same safety with fewer checks?** In a separate rank-one update, ordinary Blood loops compiled to four groups of four doubles. The explicit f64x4 version updated four doubles at a time with checks still in the loop. Inspect whether a validated contiguous span can cover a whole sequence of loads and stores. Preserve the tail cases and avoid changing reduction order silently.
+3. **Can a fixed buffer use the same named constant as the loop?** Blood 0.0.28 and 0.0.29 accept the constant in an index expression. Both reject it in the array type and repeat count. The experiment must change four literals alongside the panel constant. [Issue #863](https://github.com/anomalyco/blood/issues/863) already describes the request.
+
+These controls isolate single-thread work. They make no claim that Cholesky explains the entire gap for Jacobi SVD or symmetric eigenproblems, whose native algorithms also differ.
+
 ## What could be reused
 
 1. **TRSM and SYRK contracts.** Both BLAS snapshots already expose NRM2, GEMV and GEMM. We needed [local triangular solves and symmetric updates](../lapack/src/kernels.blood). The [kernel tests](../lapack/src/kernels_tests.blood) cover left and right solves, transpose, ignored diagonals, padding, zero coefficients, unused triangles and scalar tails. They can serve as acceptance criteria for upstream primitives.
 2. **A consumer for testing kernels.** The [blocked QR update](../experiments/blocked/src/qr.blood) combines two GEMMs, one SYRK and one unit triangular solve. Its [independent checker](../tests/shared/src/qr_grid.blood) measures reconstruction, orthogonality and the effect of applying Q. Changing the same kernel can be checked against three factorizations without sharing their numerical oracles.
 3. **Small range probes.** The [LU](../tools/probe_subnormal.c) and [QR](../tools/probe_qr_range.c) programs reproduce numerical failures directly in the tested external libraries. They run without Blood. They show why successful vendor status alone is insufficient and why we retained a pure reference layer.
 
-Blood’s service model let the same consumer choose the portable, blocked or native implementation. The pure checks also ran in Chromium. The native layer still needed explicit layout conversion, checked workspace lengths and platform linking. The [0.6.0 rerun](https://github.com/nsram/blood-lapack/actions/runs/53031399668) and [0.7.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53031606991) passed on all three platforms. The 0.8.0 measurements here are from Linux. The cross-build checks cover object generation and Windows symbol resolution. Windows and Apple Silicon runtime tests remain pending for this version.
+Blood’s service model let the same consumer choose the portable, blocked or native implementation. The pure checks also ran in Chromium. The native layer still needed explicit layout conversion, checked workspace lengths and platform linking. The [0.6.0 rerun](https://github.com/nsram/blood-lapack/actions/runs/53031399668) and [0.7.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53031606991) passed on all three platforms. The [0.8.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53035573535) also passed. The 0.9.0 measurements here are from Linux. The cross-build checks cover object generation and Windows symbol resolution. Windows and Apple Silicon runtime tests remain pending for this version.
 
 ## Reproduce
 

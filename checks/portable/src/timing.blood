@@ -1,7 +1,15 @@
 namespace checks_portable
 
 pub fn checks_portable.timing.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
-    let args = provide { std.sys.SystemEnv } { std.os.args() }
+    provide { std.sys.Host, lapack.Ref } { time_cholesky()? }
+}
+
+pub fn checks_portable.panel_timing.main() fails { lapack.Error,contract.Failure,std.sys.IoError } {
+    provide { std.sys.Host, lapack.Panel } { time_cholesky()? }
+}
+
+priv fn time_cholesky() needs { lapack.Lapack,std.sys.Stdio,std.sys.Env } fails { lapack.Error,contract.Failure,std.sys.IoError } {
+    let args = std.os.args()
     if (args.len() != 2 && args.len() != 4) || (args[0] != "f32" && args[0] != "f64") { fail contract.Failure.BadFactor }
     let n = std.num.parse_u64(args[1]) ?? 0u64
     let side: lapack.Triangle = .Lower
@@ -10,10 +18,6 @@ pub fn checks_portable.timing.main() fails { lapack.Error, contract.Failure, std
         if args[2]=="upper" { side = .Upper } else if args[2]!="lower" { fail contract.Failure.BadFactor }
         r = std.num.parse_u64(args[3]) ?? 65u64
     }
-    let result = provide { lapack.Ref } {
-        contract.measure(n, args[0] == "f32", side, r)?
-    }
-    provide { std.sys.Host } {
-        std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
-    }
+    let result = contract.measure(n, args[0] == "f32", side, r)?
+    std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
 }

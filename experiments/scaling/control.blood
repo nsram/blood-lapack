@@ -1,0 +1,93 @@
+// Temporary experiment entry. The root workspace never builds this file.
+namespace checks_portable
+
+// Restrict the scalar loop to a packed lower triangle. Give the optimizer
+// the two equal-length contiguous prefixes as slices.
+priv fn prefixes(n: u64,mut a: [f64]) fails { lapack.Error } {
+    lapack.validate_d(.Lower,n,a,n)?
+    for i in 0..n {
+        for j in 0..=i {
+            let at = i*n+j
+            let value = a[at]
+            let row = a[i*n..i*n+j]
+            let previous = a[j*n..j*n+j]
+            for k in 0..j { value -= row[k]*previous[k] }
+            if !value.is_finite() { fail .ArithmeticFailure }
+            if i==j {
+                if value<=0.0 { fail lapack.Error.NotPositiveDefinite { minor: i+1 } }
+                a[at] = value.sqrt()
+            } else {
+                let next = value/a[j*n+j]
+                if !next.is_finite() { fail .ArithmeticFailure }
+                a[at] = next
+            }
+        }
+    }
+}
+
+// Right-looking rank-one updates. A packed column lets independent entries
+// share a vector instruction without changing any entry's subtraction order.
+priv fn update(n: u64,mut a: [f64],lanes: bool) fails { lapack.Error } {
+    lapack.validate_d(.Lower,n,a,n)?
+    let col = Vec.filled<f64>(n,0.0)
+    for j in 0..n {
+        let pivot = a[j*n+j]
+        if !pivot.is_finite() { fail .ArithmeticFailure }
+        if pivot<=0.0 { fail lapack.Error.NotPositiveDefinite { minor: j+1 } }
+        let diagonal = pivot.sqrt()
+        a[j*n+j] = diagonal
+        for i in (j+1)..n {
+            let row = i*n
+            let value = a[row+j]/diagonal
+            if !value.is_finite() { fail .ArithmeticFailure }
+            a[row+j] = value
+            col[i] = value
+            let k = j+1
+            if lanes {
+                let factor = std.simd.f64x4.splat(value)
+                while k+4<=i+1 {
+                    let current = std.simd.f64x4.load_slice(a,row+k)
+                    let delta = factor*std.simd.f64x4.load_slice(col,k)
+                    std.simd.f64x4.store_slice(current-delta,mut a,row+k)
+                    k += 4
+                }
+            }
+            while k<=i {
+                a[row+k] -= value*col[k]
+                k += 1
+            }
+        }
+    }
+}
+
+pub fn checks_portable.control.main() fails { lapack.Error,contract.Failure,std.sys.IoError } {
+    let args = provide { std.sys.SystemEnv } { std.os.args() }
+    if args.len()!=2 { fail contract.Failure.BadFactor }
+    let n = std.num.parse_u64(args[0]) ?? 0u64
+    if n==0 || n>1024 { fail contract.Failure.BadFactor }
+    let method = args[1]
+    let raw = contract.design(n,7661)
+    let expected = raw.clone()
+    provide { lapack.Ref } { lapack.Lapack.dpotrf(.Lower,n,mut expected,n)? }
+    if method=="bits" {
+        let bits: Vec<u64> = []
+        for v in expected { bits.push(v.to_bits()) }
+        provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(bits)}\n")? }
+        return
+    }
+    if method!="prefixes" && method!="update" && method!="simd" { fail contract.Failure.BadFactor }
+    let lanes = method=="simd"
+    let times = Vec.with_capacity<u64>(11)
+    for trial in 0..14 {
+        let a = raw.clone()
+        let start = std.perf.now_ns()
+        if method=="prefixes" { prefixes(n,mut a)? }
+        else { update(n,mut a,lanes)? }
+        let elapsed = std.perf.now_ns()-start
+        for i in 0..a.len() {
+            if a[i].to_bits()!=expected[i].to_bits() { fail contract.Failure.BadFactor }
+        }
+        if trial>=3 { times.push(elapsed) }
+    }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(times)}\n")? }
+}

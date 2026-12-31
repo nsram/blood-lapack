@@ -1,0 +1,49 @@
+namespace checks_portable
+
+@derive(std.Json)
+priv struct PanelReport {
+    sweep: contract.Report, solves: Vec<contract.Solution>, compared: u64,
+}
+
+// Leave the ignored half and row gaps poisoned and omit final row padding.
+priv fn panel_bits(c: contract.Observation) -> u64 fails { lapack.Error,contract.Failure } {
+    let n = c.n
+    let ld = c.ld
+    let side: lapack.Triangle = if c.upper { .Upper } else { .Lower }
+    let raw = contract.design(n,c.seed)
+    let len = (n-1)*ld+n
+    let a = Vec.filled<f64>(len,std.f64.from_bits(0x7ff8000000001234))
+    let b = Vec.filled<f32>(len,std.f32.from_bits(0x7fc01234))
+    for i in 0..n {
+        for j in 0..=i {
+            let at = if c.upper { j*ld+i } else { i*ld+j }
+            a[at] = raw[i*n+j]
+            b[at] = raw[i*n+j].to_f32()
+        }
+    }
+    let d = a.clone()
+    let s = b.clone()
+    provide { lapack.Ref } {
+        lapack.Lapack.dpotrf(side,n,mut d,ld)?
+        lapack.Lapack.spotrf(side,n,mut s,ld)?
+    }
+    provide { lapack.Panel } {
+        lapack.Lapack.dpotrf(side,n,mut a,ld)?
+        lapack.Lapack.spotrf(side,n,mut b,ld)?
+    }
+    for j in 0..len {
+        if a[j].to_bits()!=d[j].to_bits() || b[j].to_bits()!=s[j].to_bits() {
+            fail contract.Failure.BadFactor
+        }
+    }
+    2*len
+}
+
+pub fn checks_portable.panel.main() fails { lapack.Error,contract.Failure,std.sys.IoError } {
+    let sweep = provide { lapack.Panel } { contract.run_sweep(true)? }
+    let solves = provide { lapack.Panel } { contract.solve_grid()? }
+    let compared = 0u64
+    for c in sweep.cases { compared += panel_bits(c)? }
+    let report = PanelReport { sweep: move sweep, solves: move solves, compared }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(report)}\n")? }
+}

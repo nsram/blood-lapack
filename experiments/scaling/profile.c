@@ -1,0 +1,69 @@
+// Linux x86-64. Sample only the calling process, only during our DPOTRF
+// bridge call. Resolve program counters after sampling, outside the handler.
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/time.h>
+#include <ucontext.h>
+
+extern int32_t blapack_dpotrf(int32_t, int32_t, double *, int32_t);
+extern const char *openblas_get_config(void);
+extern const char *openblas_get_corename(void);
+extern int openblas_get_num_threads(void);
+
+enum { capacity = 32768 };
+static _Atomic(uintptr_t) pcs[capacity];
+static volatile sig_atomic_t inside, used;
+
+static void sample(int signal, siginfo_t *info, void *context) {
+    (void)signal;
+    (void)info;
+    if (inside && used < capacity) {
+        const ucontext_t *state = context;
+        atomic_store_explicit(&pcs[used], (uintptr_t)state->uc_mcontext.gregs[REG_RIP], memory_order_relaxed);
+        used++;
+    }
+}
+
+int main(int argc, char **argv) {
+    if (argc != 3 || openblas_get_num_threads() != 1 || !atomic_is_lock_free(&pcs[0])) return 1;
+    long n = strtol(argv[1], NULL, 10), reps = strtol(argv[2], NULL, 10);
+    if (n < 1 || n > 4096 || reps < 1 || reps > 50000) return 2;
+    size_t bytes = (size_t)n*n*sizeof(double);
+    double *a = malloc(bytes), *raw = malloc(bytes);
+    if (!a || !raw) return 3;
+    uint64_t state = 7661;
+    for (long i = 0; i < n; ++i) {
+        raw[i*n+i] = 1.0+n/2.0;
+        for (long j = 0; j < i; ++j) {
+            state = (48271*state) % 2147483647;
+            raw[i*n+j] = raw[j*n+i] = (state%257)/256.0-0.5;
+        }
+    }
+    fprintf(stderr, "%s, core %s, n=%ld, calls=%ld\n", openblas_get_config(), openblas_get_corename(), n, reps);
+    struct sigaction sa = { .sa_flags = SA_SIGINFO, .sa_sigaction = sample };
+    sigemptyset(&sa.sa_mask);
+    struct itimerval timer = { {0, 1000}, {0, 1000} }, off = {0};
+    if (sigaction(SIGPROF, &sa, NULL) || setitimer(ITIMER_PROF, &timer, NULL)) return 4;
+    for (long i = 0; i < reps; ++i) {
+        memcpy(a, raw, bytes);
+        inside = 1;
+        int rc = blapack_dpotrf(1, (int32_t)n, a, (int32_t)n);
+        inside = 0;
+        if (rc || !(a[n*n-1] > 0)) return 5;
+    }
+    if (setitimer(ITIMER_PROF, &off, NULL) || used == 0 || used == capacity) return 6;
+    for (int i = 0; i < used; ++i) {
+        Dl_info d;
+        uintptr_t pc = atomic_load_explicit(&pcs[i], memory_order_relaxed);
+        puts(dladdr((const void *)pc, &d) && d.dli_sname ? d.dli_sname : "unresolved");
+    }
+    free(a);
+    free(raw);
+    return 0;
+}

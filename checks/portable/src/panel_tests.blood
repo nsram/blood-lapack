@@ -1,0 +1,87 @@
+namespace checks_portable
+
+test "panel validates shape, finite inputs and zero order before writing" {
+    provide { lapack.Panel } {
+        contract.empty()?
+        contract.invalid()?
+        contract.nonfinite()?
+        contract.exact()?
+    }
+    let a = Vec.filled<f64>(35*35,4.0)
+    a[35*35-1] = std.f64.INFINITY
+    let err = provide { lapack.Panel } { try lapack.Lapack.dpotrf(.Lower,35,mut a,35) }
+    assert err==.Err(lapack.Error.NonFinite { row: 34,col: 34 })
+    assert a[0]==4.0
+}
+
+test "panel reports an earlier failing pivot before overflow in a later row" {
+    for side in [lapack.Triangle.Lower,lapack.Triangle.Upper] {
+        let n = 35u64
+        let at = if side==.Lower { (n-1)*n } else { n-1 }
+        let a = Vec.filled<f64>(n*n,0.0)
+        let b = Vec.filled<f32>(n*n,0.0f32)
+        for i in 0..n {
+            a[i*n+i] = 1.0
+            b[i*n+i] = 1.0f32
+        }
+        a[0] = 0.25
+        b[0] = 0.25f32
+        a[at] = std.f64.MAX
+        b[at] = std.f32.MAX
+        let c = a.clone()
+        let d = b.clone()
+        a[18*(n+1)] = -1.0
+        b[18*(n+1)] = -1.0f32
+        let pivot = lapack.Error.NotPositiveDefinite { minor: 19 }
+        provide { lapack.Panel } {
+            assert (try lapack.Lapack.dpotrf(side,n,mut a,n))==.Err(pivot)
+            assert (try lapack.Lapack.spotrf(side,n,mut b,n))==.Err(pivot)
+            assert (try lapack.Lapack.dpotrf(side,n,mut c,n))==.Err(.ArithmeticFailure)
+            assert (try lapack.Lapack.spotrf(side,n,mut d,n))==.Err(.ArithmeticFailure)
+        }
+    }
+}
+
+test "panel has exact factor bits on padded rows and a short final panel" {
+    for upper in [true,false] {
+        let count = panel_bits(contract.Observation {
+            n: 33,ld: 36,seed: 7661,upper,f32_error: 0.0,f64_error: 0.0,
+        })?
+        assert count==2*(32*36+33)
+    }
+}
+
+// A rounded dot product would lose the 31 small squares after the leading one.
+test "panel preserves the sign of a tiny final pivot in both precisions" {
+    let n = 33u64
+    for upper in [false,true] {
+        let side: lapack.Triangle = if upper { .Upper } else { .Lower }
+        for positive in [false,true] {
+            let a = Vec.filled<f64>(n*n,0.0)
+            let b = Vec.filled<f32>(n*n,0.0f32)
+            let h = 1.0f64/268435456.0
+            let g = 1.0f32/8192.0f32
+            for k in 0..(n-1) {
+                let at = if upper { k*n+n-1 } else { (n-1)*n+k }
+                a[k*(n+1)] = 1.0
+                b[k*(n+1)] = 1.0f32
+                a[at] = if k==0 { 1.0f64 } else { h }
+                b[at] = if k==0 { 1.0f32 } else { g }
+            }
+            let last = n*n-1
+            a[last] = std.f64.from_bits(if positive { 0x3ff0000000000002u64 } else { 0x3ff0000000000001u64 })
+            b[last] = std.f32.from_bits(if positive { 0x3f800004u32 } else { 0x3f800001u32 })
+            provide { lapack.Panel } {
+                if positive {
+                    lapack.Lapack.dpotrf(side,n,mut a,n)?
+                    lapack.Lapack.spotrf(side,n,mut b,n)?
+                    assert a[last]==h && b[last]==g
+                } else {
+                    let pivot = lapack.Error.NotPositiveDefinite { minor: n }
+                    assert (try lapack.Lapack.dpotrf(side,n,mut a,n))==.Err(pivot)
+                    assert (try lapack.Lapack.spotrf(side,n,mut b,n))==.Err(pivot)
+                }
+            }
+        }
+    }
+}

@@ -295,6 +295,35 @@ def eigen_summary(out, md, providers):
     write_csv(out / "eigen-samples.csv", samples)
 
 
+def panel_summary(out, md, result):
+    data = result["panel"]
+    md.extend(["", "### Single-thread panel Cholesky", "",
+               f"Matched {data['compared']:,} storage elements bit for bit against scalar Blood, "
+               f"including padding. Passed {data['sweep']['factorizations']} reconstruction checks "
+               f"and {data['solve']['solves']} solves."])
+    write_csv(out / "panel-accuracy.csv", data["sweep"]["cases"])
+    write_csv(out / "panel-solves.csv", data["solve"]["cases"])
+    if "timing" not in data:
+        return
+    md.extend(["", "| Type | n | Scalar ms | Panel ms | Native ms | Scalar / panel | Panel / native | Panel heap bytes |",
+               "|---|---:|---:|---:|---:|---:|---:|---:|"])
+    lookup = {(k, t["precision"], t["n"]): t["median_ns"] for k in ("portable", "accelerated")
+              for t in result[k]["timing"]["sizes"] if t["routine"] == "potrf"}
+    rows, samples = [], []
+    for t in data["timing"]["sizes"]:
+        typ, n, median = t["precision"], t["n"], t["median_ns"]
+        base = lookup["portable", typ, n]
+        native = lookup["accelerated", typ, n]
+        rows.append(dict(scalar_ns=base, native_ns=native, speedup=base/median,
+                         **{k: v for k, v in t.items() if k != "times_ns"}))
+        samples.extend(dict(precision=typ, n=n, sample=i, ns=value)
+                       for i, value in enumerate(t["times_ns"], 1))
+        md.append(f"| {typ} | {n} | {base/1e6:.4f} | {median/1e6:.4f} | {native/1e6:.4f} | "
+                  f"{base/median:.2f}× | {median/native:.2f}× | {t['max_blood_bytes']:,} |")
+    write_csv(out / "panel-timings.csv", rows)
+    write_csv(out / "panel-samples.csv", samples)
+
+
 def save(out, result):
     (out / "results.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     env = result.get("environment", {})
@@ -360,6 +389,8 @@ def save(out, result):
         write_csv(out / "refine-reference.csv", rows)
         md.extend(["", f"Exact rational checks verified {len(rows)} reported backward errors. "
                    "Forward errors include ill-conditioned examples and are reported separately."])
+    if "panel" in result:
+        panel_summary(out, md, result)
     if "eigen_comparison" in result:
         comparison = result["eigen_comparison"]
         md.extend(["", f"Scalar and SIMD bit differences on this runner totaled {comparison['mismatches']:,} "

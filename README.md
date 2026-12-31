@@ -1,6 +1,6 @@
 # blood-lapack
 
-**Cholesky, LU, QR, least squares, thin SVD and symmetric eigenproblems for Blood 0.0.28** · Package version 0.8.0
+**Cholesky, LU, QR, least squares, thin SVD and symmetric eigenproblems for Blood 0.0.28** · Package version 0.9.0
 
 Factor a real matrix, solve a system or compute a pseudoinverse. [Iterative refinement](docs/Refinement.md) adds per-column error checks and an optional mixed-precision solve for LU and Cholesky. The [SVD least-squares guide](docs/Rank.md) shows when dropping one weak direction changes the answer and how to reuse factors across solves. Both precisions use row-major slices with optional row padding. Choose a pure Blood provider or the host's numerical library at the application boundary, following [Blood's BLAS design](https://github.com/anomalyco/blood/tree/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/blas).
 
@@ -17,6 +17,18 @@ Factor a real matrix, solve a system or compute a pseudoinverse. [Iterative refi
 
 GETRF accepts square, tall and wide matrices. LU solves require a square system. GETRS supports both A and Aᵀ. The `s` prefix selects f32 and `d` selects f64.
 
+## Single-thread Cholesky in 0.9.0
+
+Choose `lapack.Panel` in place of `lapack.Ref` for packed Cholesky in either precision. The scalar reference remains unchanged. Panel uses one linear workspace above order 32. It preserves the order of subtraction within each factor entry and reuses the reference solves. No external BLAS or additional threads are required.
+
+```blood
+provide { lapack.Panel } {
+    lapack.Lapack.dpotrf(.Lower,n,mut a,ld)?
+}
+```
+
+On one Linux x86-64 host at n = 512, f64 lower Cholesky took 27.81 ms with Ref, 4.45 ms with Panel and 2.78 ms with OpenBLAS. The [single-thread study](experiments/scaling/README.md) compares Blood and C, follows the native call into its kernels and tests the effect of changing the panel width. [Notes for Blood maintainers](docs/Blood.md#what-explains-a-tenfold-gap) summarize what we learned.
+
 ## GitHub Actions
 
 The [CI workflow](.github/workflows/ci.yml) runs on pushes and pull requests. To run it manually, select **Actions → Blood LAPACK CI → Run workflow**. The separate [Cholesky experiment](.github/workflows/experiment.yml) runs only on manual dispatch. Run it once the workflow is on the default branch. It compares the scalar provider, blocked Cholesky, LU and QR with two versions of Blood BLAS, and native LAPACK on the same three platforms. See [results and reproduction](experiments/blocked/README.md).
@@ -27,13 +39,14 @@ The [CI workflow](.github/workflows/ci.yml) runs on pushes and pull requests. To
 | `windows-2025` | x64 | OpenBLAS 0.3.34 with LAPACKE, MSVC and LLVM |
 | `macos-15` | Apple Silicon ARM64 | Apple Accelerate |
 
-Each job installs the checksum-pinned Blood 0.0.28 release, checks architecture and linkage, and runs both providers. The jobs run independently. A failure on one runner leaves the others running. No repository secrets are required.
+Each job installs the checksum-pinned Blood 0.0.28 release, checks architecture and linkage, and runs the reference, panel and native Cholesky checks. The jobs run independently. A failure on one runner leaves the others running. No repository secrets are required.
 
 Each job checks the following.
 
-- Type and ownership checks, lint, 58 portable VM tests, 124 native release tests and two examples. Linux also repeats the native suite with both heap guard modes.
+- Type and ownership checks, lint, 62 portable VM tests, 128 native release tests and two examples. Linux also repeats the native suite with both heap guard modes.
 - 744 Cholesky factorizations per provider across 31 orders, three seeds, two strides, both triangles and both precisions. CI checks the complete case grid and compares each relative Frobenius residual against `50 × n × machine epsilon`.
 - 336 Cholesky solve checks per provider across 14 sizes, both precisions and triangles, two strides and 1, 3 or 8 right-hand sides. Check the known solution, reconstruct B and verify read-only factors and untouched padding.
+- The panel provider runs the same factor and solve grids. Compare 9,762,576 storage elements with the scalar implementation bit for bit. Time lower POTRF at orders 64, 256 and 512 for all three providers.
 - 648 LU records per provider. They cover 108 GETRF reconstructions, 180 GETRS solves for A, 180 for Aᵀ and 180 GESV calls. The grid checks pivot ranges, solution errors and residuals, including on padded buffers.
 - 328 QR checks and 224 least-squares cases per provider. The grids check column permutations, reconstruction, orthogonality, applying Q on either side, numerical rank, residual stationarity and minimum-norm solutions.
 - 320 known-spectrum SVD cases and 1,125 scaled f64 cases for each of scalar Blood, SIMD Blood and native GESDD. Compare reconstruction, orthogonality, spectra and repeated-value subspaces. Measure both precisions at 16×16, 64×64, 128×128, 128×32 and 32×128.
@@ -66,6 +79,8 @@ Open the workflow summary for pass counts, worst and median reconstruction error
 | `refine-columns.csv` | 2,688 RHS columns with starting and final backward error, steps, retry status, forward error and residual |
 | `refine-reference.csv` | 148 checks on binary inputs with exact rational solutions and backward errors |
 | `refine-timings.csv`, `refine-samples.csv` | 120 configurations and 1,320 timed calls with five solve methods |
+| `panel-accuracy.csv`, `panel-solves.csv` | 372 paired-precision cases and 336 solves for the single-thread panel provider |
+| `panel-timings.csv`, `panel-samples.csv` | Six measurements alongside scalar and native medians, with 66 individual panel timings |
 | `timings.csv` | 84 benchmark configurations with mean, median, standard deviation, quartiles, range, approximate GFLOP/s, speedup, numerical error, peak RSS, Blood allocation counts, bytes and copies |
 | `samples.csv` | 924 timed calls for Cholesky, LU and QR in nanoseconds |
 | `commands.log` | Command output, exit status and elapsed time for verification steps |
@@ -74,7 +89,7 @@ The SVD and symmetric eigenvalue ratios divide the two named median times on the
 
 ### Validation status
 
-Version 0.8.0 was tested on Linux x86-64 with OpenBLAS and reference LAPACK. The scalar and SIMD SVD, symmetric eigenvalue, minimum-norm solve, pseudoinverse and portable refinement grids also ran in Chromium via WebAssembly. Native Windows x64 and Apple Silicon execution is pending for this version. The [0.7.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53031606991) passed all three platforms. See [refinement accuracy, fallback and cost](docs/Refinement.md), [rank, NIST comparisons and performance](docs/Rank.md), [symmetric eigenvalue results](docs/Eigen.md), [SVD accuracy, independent references and performance](docs/SVD.md), [QR tests, NIST results and timings](docs/QR.md), [Blood integration notes](docs/Blood.md), [LU tests and measurements](docs/LU.md), [0.2.0 Cholesky measurements](experiments/blocked/README.md) and [0.1.0 validation notes](docs/Validation.md).
+Version 0.9.0 was tested on Linux x86-64 with OpenBLAS and reference LAPACK. The panel Cholesky, scalar and SIMD SVD, symmetric eigenvalue, minimum-norm solve, pseudoinverse and portable refinement grids also ran in Chromium via WebAssembly. Native Windows x64 and Apple Silicon execution is pending for this version. The [0.8.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53035573535) passed all three platforms. See [refinement accuracy, fallback and cost](docs/Refinement.md), [rank, NIST comparisons and performance](docs/Rank.md), [symmetric eigenvalue results](docs/Eigen.md), [SVD accuracy, independent references and performance](docs/SVD.md), [QR tests, NIST results and timings](docs/QR.md), [Blood integration notes](docs/Blood.md), [LU tests and measurements](docs/LU.md), [0.2.0 Cholesky measurements](experiments/blocked/README.md) and [0.1.0 validation notes](docs/Validation.md).
 
 [Platform setup](docs/Platforms.md) · [Reference implementation](lapack/src/ref.blood) · [Native bridge](lapack/native/bridge.c)
 

@@ -1,0 +1,128 @@
+/// Single-thread Cholesky with packed row prefixes and ordered subtraction.
+namespace lapack
+
+// Blood 0.0.28 needs literal array lengths. Keep both row arrays at this width.
+priv const PANEL: u64 = 16;
+
+/// The scalar reference and Panel use the same POTRS solves and layout.
+pub layer Panel: Lapack {
+    fn spotrf(triangle: Triangle,n: u64,mut a: [f32],ld: u64) fails { Error } {
+        if n<=32 {
+            provide { Ref } { Lapack.spotrf(triangle,n,mut a,ld)? }
+        } else { spanel(triangle,n,mut a,ld)? }
+    }
+
+    fn spotrs(triangle: Triangle,n: u64,nrhs: u64,a: [f32],lda: u64,mut b: [f32],ldb: u64)
+        fails { Error } {
+        provide { Ref } { Lapack.spotrs(triangle,n,nrhs,a,lda,mut b,ldb)? }
+    }
+
+    fn dpotrf(triangle: Triangle,n: u64,mut a: [f64],ld: u64) fails { Error } {
+        if n<=32 {
+            provide { Ref } { Lapack.dpotrf(triangle,n,mut a,ld)? }
+        } else { dpanel(triangle,n,mut a,ld)? }
+    }
+
+    fn dpotrs(triangle: Triangle,n: u64,nrhs: u64,a: [f64],lda: u64,mut b: [f64],ldb: u64)
+        fails { Error } {
+        provide { Ref } { Lapack.dpotrs(triangle,n,nrhs,a,lda,mut b,ldb)? }
+    }
+}
+
+// Pack the completed prefixes of a panel transposed. Each inner iteration
+// updates independent entries. Keep k increasing for every destination.
+priv fn spanel(triangle: Triangle,n: u64,mut a: [f32],ld: u64) fails { Error } {
+    validate_s(triangle,n,a,ld)?
+    let rs = if triangle==.Lower { ld } else { 1u64 }
+    let cs = if triangle==.Lower { 1u64 } else { ld }
+    let packed = Vec.filled<f64>(PANEL*n,0.0)
+    // A later row may overflow before we reach an earlier failing pivot.
+    // Defer that error and finish the earlier rows in reference order.
+    let limit = n
+    let first = 0u64
+    while first<limit {
+        let w = if limit-first<PANEL { limit-first } else { PANEL }
+        for j in 0..w {
+            for k in 0..first {
+                packed[k*PANEL+j] = a[(first+j)*rs+k*cs].to_f64()
+            }
+        }
+        for i in first..limit {
+            let row: [f64; 16] = [0.0f64; 16]
+            let len = if i-first<w { i-first+1 } else { w }
+            let start = i*rs+first*cs
+            for j in 0..len { row[j] = a[start+j*cs].to_f64() }
+            for k in 0..first {
+                let value = a[i*rs+k*cs].to_f64()
+                let prefix = packed[k*PANEL..(k+1)*PANEL]
+                for j in 0..PANEL { row[j] -= value*prefix[j] }
+            }
+            // Finish the short triangular solve in the original precision.
+            for j in 0..len {
+                let t = row[j]
+                let other = (first+j)*rs+first*cs
+                for k in 0..j { t -= a[start+k*cs].to_f64()*a[other+k*cs].to_f64() }
+                if !t.is_finite() { limit = i; break }
+                if first+j==i {
+                    if t<=0.0 { fail Error.NotPositiveDefinite { minor: i+1 } }
+                    a[start+j*cs] = t.sqrt().to_f32()
+                } else {
+                    let value = (t/a[other+j*cs].to_f64()).to_f32()
+                    if !value.is_finite() { limit = i; break }
+                    a[start+j*cs] = value
+                }
+            }
+            if limit==i { break }
+        }
+        first += w
+    }
+    if limit<n { fail .ArithmeticFailure }
+}
+
+priv fn dpanel(triangle: Triangle,n: u64,mut a: [f64],ld: u64) fails { Error } {
+    validate_d(triangle,n,a,ld)?
+    let rs = if triangle==.Lower { ld } else { 1u64 }
+    let cs = if triangle==.Lower { 1u64 } else { ld }
+    let packed = Vec.filled<f64>(PANEL*n,0.0)
+    // A later row may overflow before we reach an earlier failing pivot.
+    // Defer that error and finish the earlier rows in reference order.
+    let limit = n
+    let first = 0u64
+    while first<limit {
+        let w = if limit-first<PANEL { limit-first } else { PANEL }
+        for j in 0..w {
+            for k in 0..first {
+                packed[k*PANEL+j] = a[(first+j)*rs+k*cs]
+            }
+        }
+        for i in first..limit {
+            let row: [f64; 16] = [0.0f64; 16]
+            let len = if i-first<w { i-first+1 } else { w }
+            let start = i*rs+first*cs
+            for j in 0..len { row[j] = a[start+j*cs] }
+            for k in 0..first {
+                let value = a[i*rs+k*cs]
+                let prefix = packed[k*PANEL..(k+1)*PANEL]
+                for j in 0..PANEL { row[j] -= value*prefix[j] }
+            }
+            // Finish the short triangular solve in the original precision.
+            for j in 0..len {
+                let t = row[j]
+                let other = (first+j)*rs+first*cs
+                for k in 0..j { t -= a[start+k*cs]*a[other+k*cs] }
+                if !t.is_finite() { limit = i; break }
+                if first+j==i {
+                    if t<=0.0 { fail Error.NotPositiveDefinite { minor: i+1 } }
+                    a[start+j*cs] = t.sqrt()
+                } else {
+                    let value = (t/a[other+j*cs])
+                    if !value.is_finite() { limit = i; break }
+                    a[start+j*cs] = value
+                }
+            }
+            if limit==i { break }
+        }
+        first += w
+    }
+    if limit<n { fail .ArithmeticFailure }
+}

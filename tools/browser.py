@@ -42,7 +42,11 @@ def run(browser, path, sweep, validator=None):
     page.close()
     if validator:
         result = validator(result)
-        result.pop("cases")
+        if "compared" in result and "sweep" in result:
+            result["sweep"].pop("cases")
+            result["solve"].pop("cases")
+        else:
+            result.pop("cases")
     elif sweep:
         if result["factorizations"] != 744 or max(result["worst_fraction_f32"], result["worst_fraction_f64"]) > 1:
             raise RuntimeError(result)
@@ -59,6 +63,7 @@ if __name__ == "__main__":
     parser.add_argument("--svd", type=Path, nargs="+")
     parser.add_argument("--eigen", type=Path, nargs="+")
     parser.add_argument("--refine", type=Path)
+    parser.add_argument("--panel", type=Path)
     parser.add_argument("--rank", type=Path, nargs="+")
     parser.add_argument("--eigen-compare", type=Path)
     args = parser.parse_args()
@@ -88,6 +93,9 @@ if __name__ == "__main__":
         if args.refine:
             import refine
             run(chromium, args.refine, True, refine.validate)
+        if args.panel:
+            import verify
+            run(chromium, args.panel, True, verify.panel_result)
         if args.eigen_compare:
             import eigen
             run(chromium, args.eigen_compare, True, eigen.comparison)
