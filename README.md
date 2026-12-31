@@ -1,6 +1,6 @@
 # blood-lapack
 
-**Cholesky, LU, QR, least squares, thin SVD and symmetric eigenproblems for Blood 0.0.28** · Package version 0.9.0
+**Cholesky, LU, QR, least squares, thin SVD and symmetric eigenproblems for Blood 0.0.28** · Package version 0.10.0
 
 Factor a real matrix, solve a system or compute a pseudoinverse. [Iterative refinement](docs/Refinement.md) adds per-column error checks and an optional mixed-precision solve for LU and Cholesky. The [SVD least-squares guide](docs/Rank.md) shows when dropping one weak direction changes the answer and how to reuse factors across solves. Both precisions use row-major slices with optional row padding. Choose a pure Blood provider or the host's numerical library at the application boundary, following [Blood's BLAS design](https://github.com/anomalyco/blood/tree/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/blas).
 
@@ -16,6 +16,18 @@ Factor a real matrix, solve a system or compute a pseudoinverse. [Iterative refi
 | [Real symmetric eigenproblem](docs/Eigen.md) | `lapack.Eigen` | `ssyevd`, `dsyevd` | Ascending eigenvalues and orthonormal eigenvectors | `ssyevd_values`, `dsyevd_values` skip vectors |
 
 GETRF accepts square, tall and wide matrices. LU solves require a square system. GETRS supports both A and Aᵀ. The `s` prefix selects f32 and `d` selects f64.
+
+## Single-thread LU in 0.10.0
+
+Choose `lapack.LuPanel` for a pure Blood LU factorization with partial pivoting in f32 or f64. It packs a 32 × 32 block and updates independent columns with SIMD. Each entry keeps the subtraction order of `lapack.LuRef`. GETRS uses the existing triangular solves. The scalar and native providers remain available.
+
+```blood
+provide { lapack.LuPanel } {
+    lapack.Lu.dgetrf(m,n,mut a,lda,mut piv)?
+}
+```
+
+On one Linux x86-64 host, 512 × 512 GETRF took 4.35 ms in f32 and 7.56 ms in f64, 8.01× and 5.47× faster than scalar Blood. The native provider took 3.36 and 6.99 ms. The [LU measurements](experiments/lu/README.md) separate the cost of converting native inputs from the cost of computation. The [maintainer notes](docs/Blood.md#when-rounding-changes-a-pivot) show how rounding changed the reported singularity of a 66 × 66 matrix.
 
 ## Single-thread Cholesky in 0.9.0
 
@@ -39,15 +51,16 @@ The [CI workflow](.github/workflows/ci.yml) runs on pushes and pull requests. To
 | `windows-2025` | x64 | OpenBLAS 0.3.34 with LAPACKE, MSVC and LLVM |
 | `macos-15` | Apple Silicon ARM64 | Apple Accelerate |
 
-Each job installs the checksum-pinned Blood 0.0.28 release, checks architecture and linkage, and runs the reference, panel and native Cholesky checks. The jobs run independently. A failure on one runner leaves the others running. No repository secrets are required.
+Each job installs the checksum-pinned Blood 0.0.28 release, checks architecture and linkage, and runs the reference, panel and native checks for Cholesky and LU. The jobs run independently. A failure on one runner leaves the others running. No repository secrets are required.
 
 Each job checks the following.
 
-- Type and ownership checks, lint, 62 portable VM tests, 128 native release tests and two examples. Linux also repeats the native suite with both heap guard modes.
+- Type and ownership checks, lint, 67 portable VM tests, 133 native release tests and two examples. Linux also repeats the native suite with both heap guard modes.
 - 744 Cholesky factorizations per provider across 31 orders, three seeds, two strides, both triangles and both precisions. CI checks the complete case grid and compares each relative Frobenius residual against `50 × n × machine epsilon`.
 - 336 Cholesky solve checks per provider across 14 sizes, both precisions and triangles, two strides and 1, 3 or 8 right-hand sides. Check the known solution, reconstruct B and verify read-only factors and untouched padding.
-- The panel provider runs the same factor and solve grids. Compare 9,762,576 storage elements with the scalar implementation bit for bit. Time lower POTRF at orders 64, 256 and 512 for all three providers.
+- The Cholesky panel provider runs the same factor and solve grids. Compare 9,762,576 storage elements with the scalar implementation bit for bit. Time lower POTRF at orders 64, 256 and 512 for all three providers.
 - 648 LU records per provider. They cover 108 GETRF reconstructions, 180 GETRS solves for A, 180 for Aᵀ and 180 GESV calls. The grid checks pivot ranges, solution errors and residuals, including on padded buffers.
+- Compare `LuPanel` with `LuRef` on 1,932,840 slots including pivot sentinels and row padding. Record a separate rounding-sensitive pivot decision for each provider. Time GETRF and GESV on all three paths.
 - 328 QR checks and 224 least-squares cases per provider. The grids check column permutations, reconstruction, orthogonality, applying Q on either side, numerical rank, residual stationarity and minimum-norm solutions.
 - 320 known-spectrum SVD cases and 1,125 scaled f64 cases for each of scalar Blood, SIMD Blood and native GESDD. Compare reconstruction, orthogonality, spectra and repeated-value subspaces. Measure both precisions at 16×16, 64×64, 128×128, 128×32 and 32×128.
 - 1,152 symmetric matrices per provider. For each, check both eigenpairs and eigenvalues alone. Exercise signed, repeated, clustered, rank-deficient, zero and positive spectra, both input triangles, NaN guards and extreme scales. Compare scalar and SIMD output bits separately. Benchmark both jobs at orders 16, 64 and 128 in each precision.
@@ -79,6 +92,8 @@ Open the workflow summary for pass counts, worst and median reconstruction error
 | `refine-columns.csv` | 2,688 RHS columns with starting and final backward error, steps, retry status, forward error and residual |
 | `refine-reference.csv` | 148 checks on binary inputs with exact rational solutions and backward errors |
 | `refine-timings.csv`, `refine-samples.csv` | 120 configurations and 1,320 timed calls with five solve methods |
+| `lu-panel-accuracy.csv`, `lu-rounding.csv` | 648 LU records for the panel provider and six pivot decisions from the rounding experiment |
+| `lu-panel-timings.csv`, `lu-panel-samples.csv` | 12 GETRF and GESV comparisons with the scalar and native providers, plus 132 panel samples |
 | `panel-accuracy.csv`, `panel-solves.csv` | 372 paired-precision cases and 336 solves for the single-thread panel provider |
 | `panel-timings.csv`, `panel-samples.csv` | Six measurements alongside scalar and native medians, with 66 individual panel timings |
 | `timings.csv` | 84 benchmark configurations with mean, median, standard deviation, quartiles, range, approximate GFLOP/s, speedup, numerical error, peak RSS, Blood allocation counts, bytes and copies |
@@ -89,7 +104,7 @@ The SVD and symmetric eigenvalue ratios divide the two named median times on the
 
 ### Validation status
 
-Version 0.9.0 was tested on Linux x86-64 with OpenBLAS and reference LAPACK. The panel Cholesky, scalar and SIMD SVD, symmetric eigenvalue, minimum-norm solve, pseudoinverse and portable refinement grids also ran in Chromium via WebAssembly. Native Windows x64 and Apple Silicon execution is pending for this version. The [0.8.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53035573535) passed all three platforms. See [refinement accuracy, fallback and cost](docs/Refinement.md), [rank, NIST comparisons and performance](docs/Rank.md), [symmetric eigenvalue results](docs/Eigen.md), [SVD accuracy, independent references and performance](docs/SVD.md), [QR tests, NIST results and timings](docs/QR.md), [Blood integration notes](docs/Blood.md), [LU tests and measurements](docs/LU.md), [0.2.0 Cholesky measurements](experiments/blocked/README.md) and [0.1.0 validation notes](docs/Validation.md).
+Version 0.10.0 was tested on Linux x86-64 with OpenBLAS and reference LAPACK. The panel LU and Cholesky, scalar and SIMD SVD, symmetric eigenvalue, minimum-norm solve, pseudoinverse and portable refinement grids also ran in Chromium via WebAssembly. Native Windows x64 and Apple Silicon execution is pending for this version. The [0.9.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53040463455) passed all three platforms. See [refinement accuracy, fallback and cost](docs/Refinement.md), [rank, NIST comparisons and performance](docs/Rank.md), [symmetric eigenvalue results](docs/Eigen.md), [SVD accuracy, independent references and performance](docs/SVD.md), [QR tests, NIST results and timings](docs/QR.md), [Blood integration notes](docs/Blood.md), [LU tests and measurements](docs/LU.md), [0.2.0 Cholesky measurements](experiments/blocked/README.md) and [0.1.0 validation notes](docs/Validation.md).
 
 [Platform setup](docs/Platforms.md) · [Reference implementation](lapack/src/ref.blood) · [Native bridge](lapack/native/bridge.c)
 
@@ -223,7 +238,7 @@ provide { lapack.LuRef } {
 // b now holds [1, 2]. A and piv contain the reusable factorization.
 ```
 
-For the native implementation, use `provide { lapack.native.Sys, lapack.native.LuLive }`. The [LU guide](docs/LU.md) explains pivot order, transpose solves, numerical limits and the experimental blocked provider.
+For single-thread packed LU, use `provide { lapack.LuPanel }`. For native LU, use `provide { lapack.native.Sys, lapack.native.LuLive }`. The [LU guide](docs/LU.md) explains pivot order, transpose solves, numerical limits and the experimental blocked provider.
 
 ## Factor once and solve with Cholesky
 
@@ -265,6 +280,8 @@ The factor is read-only. A nonpositive diagonal yields `InvalidFactor` with a on
 | `checks` | Provider wiring, cross-provider comparison and runnable test entry points |
 | `examples` | Minimal clients showing both dependency declarations |
 | `tools` | Optional test orchestration and in-browser execution |
+| `experiments/lu` | Single-thread LU benchmarks, pivot decisions and code generation |
+| `experiments/scaling` | Cholesky analysis and the single-thread native profiler |
 | `experiments/blocked` | Opt-in blocked Cholesky, LU and QR, benchmark script and Linux measurements |
 
 This release covers real Cholesky, partial-pivoting LU, QR, least squares, thin SVD, spectral condition numbers, pseudoinverses, iterative refinement for square solves and real symmetric eigendecomposition. Full singular-vector bases, nonsymmetric and generalized eigenproblems, condition estimates from LU or Cholesky factors, forward-error bounds and a GELSY-compatible rank policy remain outside its scope. For least squares, forming normal equations and then applying Cholesky can square the condition number.

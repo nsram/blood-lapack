@@ -32,7 +32,7 @@ blood run checks_accelerated.sweep.main --release
 python3 tools/verify.py --bench > macos-arm64.json
 ```
 
-The first required native evidence is a successful SDK build and link, then 128 passing tests plus 744 Cholesky factorizations, 336 Cholesky solves, 648 LU observations, 328 QR cases and 224 least-squares checks per provider. Also expect 1,445 SVD observations for each of scalar Blood, SIMD Blood and native LAPACK. Each symmetric eigenvalue grid has 1,152 inputs and 2,304 calls. The SVD solve grids add 896 fits and 336 pseudoinverses across the providers. The two refinement grids add 1,344 systems. The standard CI command checks 148 reported backward errors against exact rational calculations. The [single-thread panel checks](../experiments/scaling/README.md) repeat both Cholesky grids, including bitwise comparisons with Ref. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
+The first required native evidence is a successful SDK build and link, then 133 passing tests plus 744 Cholesky factorizations, 336 Cholesky solves, 648 LU observations, 328 QR cases and 224 least-squares checks per provider. Also expect 1,445 SVD observations for each of scalar Blood, SIMD Blood and native LAPACK. Each symmetric eigenvalue grid has 1,152 inputs and 2,304 calls. The SVD solve grids add 896 fits and 336 pseudoinverses across the providers. The two refinement grids add 1,344 systems. The standard CI command checks 148 reported backward errors against exact rational calculations. The [single-thread panel checks](../experiments/scaling/README.md) repeat both Cholesky grids, including bitwise comparisons with Ref. [Panel LU](../experiments/lu/README.md) repeats all 648 LU checks with bit comparisons against LuRef. The rounding probe reports the backend decision on a separate ill-conditioned input. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
 
 ## Windows x64 · native verification pending
 
@@ -69,9 +69,12 @@ blood build checks_portable.eigen_simd.main --target wasm32-wasip1 --release -o 
 blood build checks_portable.eigen_compare.main --target wasm32-wasip1 --release -o eigen-compare.wasm
 blood build checks_portable.rank.main --target wasm32-wasip1 --release -o rank.wasm
 blood build checks_portable.rank_simd.main --target wasm32-wasip1 --release -o rank-simd.wasm
-blood build checks_portable.panel_timing.main --target wasm32-wasip1 --release -o refine.wasm
+blood build checks_portable.refine.main --target wasm32-wasip1 --release -o refine.wasm
+blood build checks_portable.panel.main --target wasm32-wasip1 --release -o panel.wasm
+blood build checks_portable.lu_panel.main --target wasm32-wasip1 --release -o lu-panel.wasm
 python3 tools/browser.py contract.wasm sweep.wasm --lu lu.wasm --qr qr.wasm --svd svd.wasm simd.wasm \
-  --eigen eigen.wasm eigen-simd.wasm --eigen-compare eigen-compare.wasm --rank rank.wasm rank-simd.wasm --refine refine.wasm
+  --eigen eigen.wasm eigen-simd.wasm --eigen-compare eigen-compare.wasm --rank rank.wasm rank-simd.wasm \
+  --refine refine.wasm --panel panel.wasm --lu-panel lu-panel.wasm
 ```
 
 ## ABI and storage
@@ -84,11 +87,11 @@ The [thin SVD provider](SVD.md) uses GESDD with JOBZ=S. It packs a private copy 
 
 ## Cross-build checks from Linux
 
-The 0.9.0 object checks use `checks_portable.panel.main` and `checks_portable.panel_timing.main` from the root workspace. For each entry and each target `macos-arm64` and `windows-x64`, emit IR and compile every shard with the exact flags from Blood's manifest. The following example uses Bash, Clang 19 and a fresh output directory.
+The 0.10.0 object checks use `checks_portable.lu_panel.main` and `checks_portable.lu_panel_timing.main` from the root workspace. For each entry and each target `macos-arm64` and `windows-x64`, emit IR and compile every shard with the exact flags from Blood's manifest. The following example uses Bash, Clang 19 and a fresh output directory.
 
 ```bash
 target=macos-arm64
-entry=checks_portable.panel.main
+entry=checks_portable.lu_panel.main
 dir="ir-$target-$entry"
 blood build "$entry" --release --target "$target" --emit ir -o "$dir"
 read -r -a flags <<< "$(sed -n 's/^cflags: //p' "$dir/MANIFEST.txt")"

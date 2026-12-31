@@ -324,6 +324,45 @@ def panel_summary(out, md, result):
     write_csv(out / "panel-samples.csv", samples)
 
 
+def lu_panel_summary(out, md, result):
+    data = result["lu_panel"]
+    md.extend(["", "### Single-thread panel LU", "",
+               f"Passed {data['observations']} cases. Matched scalar Blood bit for bit on "
+               f"{data['factors']:,} factor, {data['pivots']:,} pivot and {data['solutions']:,} "
+               "solution slots, including guards. GETRS shares the scalar solve."])
+    write_csv(out / "lu-panel-accuracy.csv", data["cases"])
+    if "lu_decisions" in result:
+        decisions = result["lu_decisions"]
+        write_csv(out / "lu-rounding.csv", [dict(provider=k, **row)
+                                            for k, rows in decisions.items() for row in rows])
+        md.extend(["", "Ill-conditioned 66×66 diagnostic. Each cell shows the pivot row at step 65 "
+                   "and the first zero pivot (0 means success). Native choices can vary with rounding.",
+                   "", "| Type | Scalar | Panel | Native |", "|---|---:|---:|---:|"])
+        for i, typ in enumerate(("f32", "f64")):
+            cells = [f"{decisions[k][i]['pivot']} / {decisions[k][i]['info']}"
+                     for k in ("scalar", "panel", "native")]
+            md.append(f"| {typ} | " + " | ".join(cells) + " |")
+    if "timing" not in data:
+        return
+    md.extend(["", "| Routine | Type | n | Scalar ms | Panel ms | Native ms | Scalar / panel | "
+               "Panel / native | Panel heap bytes |", "|---|---|---:|---:|---:|---:|---:|---:|---:|"])
+    lookup = {(k, t["routine"], t["precision"], t["n"]): t["median_ns"]
+              for k in ("portable", "accelerated") for t in result[k]["timing"]["sizes"]}
+    rows, samples = [], []
+    for t in data["timing"]["sizes"]:
+        op, typ, n, median = t["routine"], t["precision"], t["n"], t["median_ns"]
+        scalar = lookup["portable", op, typ, n]
+        native = lookup["accelerated", op, typ, n]
+        rows.append(dict(scalar_ns=scalar, native_ns=native, speedup=scalar/median,
+                         panel_over_native=median/native, **{k: v for k, v in t.items() if k != "times_ns"}))
+        samples.extend(dict(routine=op, precision=typ, n=n, sample=i, ns=value)
+                       for i, value in enumerate(t["times_ns"], 1))
+        md.append(f"| {op} | {typ} | {n} | {scalar/1e6:.4f} | {median/1e6:.4f} | {native/1e6:.4f} | "
+                  f"{scalar/median:.2f}× | {median/native:.2f}× | {t['max_blood_bytes']:,} |")
+    write_csv(out / "lu-panel-timings.csv", rows)
+    write_csv(out / "lu-panel-samples.csv", samples)
+
+
 def save(out, result):
     (out / "results.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     env = result.get("environment", {})
@@ -391,6 +430,8 @@ def save(out, result):
                    "Forward errors include ill-conditioned examples and are reported separately."])
     if "panel" in result:
         panel_summary(out, md, result)
+    if "lu_panel" in result:
+        lu_panel_summary(out, md, result)
     if "eigen_comparison" in result:
         comparison = result["eigen_comparison"]
         md.extend(["", f"Scalar and SIMD bit differences on this runner totaled {comparison['mismatches']:,} "

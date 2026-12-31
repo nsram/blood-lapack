@@ -19,3 +19,16 @@ pub fn checks_accelerated.lu_timing.main() fails { lapack.Error, contract.Failur
         std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
     }
 }
+
+@derive(std.Json)
+priv struct LuDecisions {
+    scalar: Vec<contract.LuDecision>, panel: Vec<contract.LuDecision>, native: Vec<contract.LuDecision>,
+}
+
+pub fn checks_accelerated.lu_rounding.main() fails { lapack.Error,std.sys.IoError } {
+    let scalar = provide { lapack.LuRef } { contract.lu_rounding()? }
+    let panel = provide { lapack.LuPanel } { contract.lu_rounding()? }
+    let native = provide { lapack.native.Sys,lapack.native.LuLive } { contract.lu_rounding()? }
+    let report = LuDecisions { scalar: move scalar, panel: move panel, native: move native }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(report)}\n")? }
+}

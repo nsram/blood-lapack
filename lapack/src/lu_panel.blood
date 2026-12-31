@@ -1,0 +1,175 @@
+/// Single-threaded right-looking LU with ordered updates and partial pivoting.
+namespace lapack
+
+// Blood 0.0.28 needs literal array lengths. Keep active[STEP], row[STRIP]
+// and packed[STEP*STRIP] in sync. Each SIMD group spans a full 32-column strip.
+priv const LU_STEP: u64 = 32;
+priv const LU_STRIP: u64 = 32;
+
+/// LuPanel changes GETRF and the factorization inside GESV. GETRS uses
+/// the same pivot validation and triangular solves as LuRef.
+pub layer LuPanel: Lu {
+    fn sgetrf(m: u64,n: u64,mut a: [f32],lda: u64,mut piv: [i32]) fails { Error } {
+        sfactor_panels(m,n,mut a,lda,mut piv)?
+    }
+
+    fn sgetrs(op: Transpose,n: u64,nrhs: u64,a: [f32],lda: u64,
+        piv: [i32],mut b: [f32],ldb: u64) fails { Error } {
+        lu.ssolve(op,n,nrhs,a,lda,piv,mut b,ldb)?
+    }
+
+    fn sgesv(n: u64,nrhs: u64,mut a: [f32],lda: u64,mut piv: [i32],
+        mut b: [f32],ldb: u64) fails { Error } {
+        if n==0 { return }
+        lu.scheck_rhs(n,nrhs,b,ldb)?
+        sfactor_panels(n,n,mut a,lda,mut piv)?
+        lu.ssubstitute(.NoTrans,n,nrhs,a,lda,piv,mut b,ldb)?
+    }
+
+    fn dgetrf(m: u64,n: u64,mut a: [f64],lda: u64,mut piv: [i32]) fails { Error } {
+        dfactor_panels(m,n,mut a,lda,mut piv)?
+    }
+
+    fn dgetrs(op: Transpose,n: u64,nrhs: u64,a: [f64],lda: u64,
+        piv: [i32],mut b: [f64],ldb: u64) fails { Error } {
+        lu.dsolve(op,n,nrhs,a,lda,piv,mut b,ldb)?
+    }
+
+    fn dgesv(n: u64,nrhs: u64,mut a: [f64],lda: u64,mut piv: [i32],
+        mut b: [f64],ldb: u64) fails { Error } {
+        if n==0 { return }
+        lu.dcheck_rhs(n,nrhs,b,ldb)?
+        dfactor_panels(n,n,mut a,lda,mut piv)?
+        lu.dsubstitute(.NoTrans,n,nrhs,a,lda,piv,mut b,ldb)?
+    }
+}
+
+// The panel factorization swaps entire rows, including the unfinished
+// rectangle. Within a strip, the top rows solve L11 U12 = A12. Each
+// nonzero-pivot row enters packed immediately. Lower rows use the same loop
+// for A22 -= L21 U12. SIMD lanes span independent columns. The depth
+// loop preserves the scalar subtraction order for every entry. Stage only
+// live columns from A and zero-fill inactive lanes in the last strip.
+priv fn sfactor_panels(m: u64,n: u64,mut a: [f32],ld: u64,mut piv: [i32]) fails { Error } {
+    if m==0 || n==0 { return }
+    lu.scheck_input(m,n,a,ld,piv.len())?
+    let rank = lu.rank_bound(m,n)
+    if rank<=LU_STEP {
+        lu.spanel(m,n,0,rank,n,mut a,ld,mut piv)?
+    } else {
+        let packed: [f32; 1024] = [0.0f32; 1024]
+        let first = 0u64
+        while first<rank {
+            let w = if rank-first<LU_STEP { rank-first } else { LU_STEP }
+            let end = first+w
+            lu.spanel(m,n,first,end,end,mut a,ld,mut piv)?
+            let col = end
+            while col<n {
+                let count = if n-col<LU_STRIP { n-col } else { LU_STRIP }
+                let active: [u64; 32] = [0u64; 32]
+                let depth = 0u64
+                for i in first..m {
+                    let at = i*ld+col
+                    let row: [f32; 32] = [0.0f32; 32]
+                    for j in 0..count { row[j] = a[at+j] }
+                    let x0 = std.simd.f32x8.load_slice(row,0)
+                    let x1 = std.simd.f32x8.load_slice(row,8)
+                    let x2 = std.simd.f32x8.load_slice(row,16)
+                    let x3 = std.simd.f32x8.load_slice(row,24)
+                    for k in 0..depth {
+                        let value = a[i*ld+active[k]]
+                        let u = packed[k*LU_STRIP..(k+1)*LU_STRIP]
+                        let scale = std.simd.f32x8.splat(value)
+                        x0 = x0 - scale*std.simd.f32x8.load_slice(u,0)
+                        x1 = x1 - scale*std.simd.f32x8.load_slice(u,8)
+                        x2 = x2 - scale*std.simd.f32x8.load_slice(u,16)
+                        x3 = x3 - scale*std.simd.f32x8.load_slice(u,24)
+                    }
+                    std.simd.f32x8.store_slice(x0,mut row,0)
+                    std.simd.f32x8.store_slice(x1,mut row,8)
+                    std.simd.f32x8.store_slice(x2,mut row,16)
+                    std.simd.f32x8.store_slice(x3,mut row,24)
+                    for j in 0..count { a[at+j] = row[j] }
+                    // Zero pivots contribute no updates, including to signed zeros.
+                    if i<end && a[i*(ld+1)]!=0.0f32 {
+                        active[depth] = i
+                        let offset = depth*LU_STRIP
+                        depth += 1
+                        for j in 0..LU_STRIP { packed[offset+j] = row[j] }
+                    }
+                }
+                col += count
+            }
+            first = end
+        }
+    }
+    lu.sfinish(m,n,a,ld,piv)?
+}
+
+priv fn dfactor_panels(m: u64,n: u64,mut a: [f64],ld: u64,mut piv: [i32]) fails { Error } {
+    if m==0 || n==0 { return }
+    lu.dcheck_input(m,n,a,ld,piv.len())?
+    let rank = lu.rank_bound(m,n)
+    if rank<=LU_STEP {
+        lu.dpanel(m,n,0,rank,n,mut a,ld,mut piv)?
+    } else {
+        let packed: [f64; 1024] = [0.0; 1024]
+        let first = 0u64
+        while first<rank {
+            let w = if rank-first<LU_STEP { rank-first } else { LU_STEP }
+            let end = first+w
+            lu.dpanel(m,n,first,end,end,mut a,ld,mut piv)?
+            let col = end
+            while col<n {
+                let count = if n-col<LU_STRIP { n-col } else { LU_STRIP }
+                let active: [u64; 32] = [0u64; 32]
+                let depth = 0u64
+                for i in first..m {
+                    let at = i*ld+col
+                    let row: [f64; 32] = [0.0; 32]
+                    for j in 0..count { row[j] = a[at+j] }
+                    let x0 = std.simd.f64x4.load_slice(row,0)
+                    let x1 = std.simd.f64x4.load_slice(row,4)
+                    let x2 = std.simd.f64x4.load_slice(row,8)
+                    let x3 = std.simd.f64x4.load_slice(row,12)
+                    let x4 = std.simd.f64x4.load_slice(row,16)
+                    let x5 = std.simd.f64x4.load_slice(row,20)
+                    let x6 = std.simd.f64x4.load_slice(row,24)
+                    let x7 = std.simd.f64x4.load_slice(row,28)
+                    for k in 0..depth {
+                        let value = a[i*ld+active[k]]
+                        let u = packed[k*LU_STRIP..(k+1)*LU_STRIP]
+                        let scale = std.simd.f64x4.splat(value)
+                        x0 = x0 - scale*std.simd.f64x4.load_slice(u,0)
+                        x1 = x1 - scale*std.simd.f64x4.load_slice(u,4)
+                        x2 = x2 - scale*std.simd.f64x4.load_slice(u,8)
+                        x3 = x3 - scale*std.simd.f64x4.load_slice(u,12)
+                        x4 = x4 - scale*std.simd.f64x4.load_slice(u,16)
+                        x5 = x5 - scale*std.simd.f64x4.load_slice(u,20)
+                        x6 = x6 - scale*std.simd.f64x4.load_slice(u,24)
+                        x7 = x7 - scale*std.simd.f64x4.load_slice(u,28)
+                    }
+                    std.simd.f64x4.store_slice(x0,mut row,0)
+                    std.simd.f64x4.store_slice(x1,mut row,4)
+                    std.simd.f64x4.store_slice(x2,mut row,8)
+                    std.simd.f64x4.store_slice(x3,mut row,12)
+                    std.simd.f64x4.store_slice(x4,mut row,16)
+                    std.simd.f64x4.store_slice(x5,mut row,20)
+                    std.simd.f64x4.store_slice(x6,mut row,24)
+                    std.simd.f64x4.store_slice(x7,mut row,28)
+                    for j in 0..count { a[at+j] = row[j] }
+                    // Zero pivots contribute no updates, including to signed zeros.
+                    if i<end && a[i*(ld+1)]!=0.0 {
+                        active[depth] = i
+                        let offset = depth*LU_STRIP
+                        depth += 1
+                        for j in 0..LU_STRIP { packed[offset+j] = row[j] }
+                    }
+                }
+                col += count
+            }
+            first = end
+        }
+    }
+    lu.dfinish(m,n,a,ld,piv)?
+}

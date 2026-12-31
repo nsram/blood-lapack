@@ -1,4 +1,4 @@
-// Linux x86-64. Sample only the calling process, only during our DPOTRF
+// Linux x86-64. Sample only the calling process, only during the DPOTRF or DGETRF
 // bridge call. Resolve program counters after sampling, outside the handler.
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -12,6 +12,7 @@
 #include <ucontext.h>
 
 extern int32_t blapack_dpotrf(int32_t, int32_t, double *, int32_t);
+extern int32_t blapack_dgetrf(int32_t, int32_t, double *, int32_t *);
 extern const char *openblas_get_config(void);
 extern const char *openblas_get_corename(void);
 extern int openblas_get_num_threads(void);
@@ -31,14 +32,24 @@ static void sample(int signal, siginfo_t *info, void *context) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3 || openblas_get_num_threads() != 1 || !atomic_is_lock_free(&pcs[0])) return 1;
+    int lu = argc == 4 && strcmp(argv[3], "lu") == 0;
+    if ((argc != 3 && !lu) || openblas_get_num_threads() != 1 || !atomic_is_lock_free(&pcs[0])) return 1;
     long n = strtol(argv[1], NULL, 10), reps = strtol(argv[2], NULL, 10);
     if (n < 1 || n > 4096 || reps < 1 || reps > 50000) return 2;
     size_t bytes = (size_t)n*n*sizeof(double);
     double *a = malloc(bytes), *raw = malloc(bytes);
-    if (!a || !raw) return 3;
+    int32_t *piv = lu ? malloc((size_t)n*sizeof(*piv)) : NULL;
+    if (!a || !raw || (lu && !piv)) return 3;
     uint64_t state = 7661;
     for (long i = 0; i < n; ++i) {
+        if (lu) {
+            // Same pivoting input as contract.lu_design, stored column-major.
+            for (long j = 0; j < n; ++j) {
+                state = (48271*state) % 2147483647;
+                raw[i+j*n] = (state%257)/256.0-0.5 + (j == (i+1)%n ? 1.0+n/2.0 : 0.0);
+            }
+            continue;
+        }
         raw[i*n+i] = 1.0+n/2.0;
         for (long j = 0; j < i; ++j) {
             state = (48271*state) % 2147483647;
@@ -53,9 +64,10 @@ int main(int argc, char **argv) {
     for (long i = 0; i < reps; ++i) {
         memcpy(a, raw, bytes);
         inside = 1;
-        int rc = blapack_dpotrf(1, (int32_t)n, a, (int32_t)n);
+        int rc = lu ? blapack_dgetrf((int32_t)n, (int32_t)n, a, piv)
+                    : blapack_dpotrf(1, (int32_t)n, a, (int32_t)n);
         inside = 0;
-        if (rc || !(a[n*n-1] > 0)) return 5;
+        if (rc || (lu ? piv[n-1] != n : !(a[n*n-1] > 0))) return 5;
     }
     if (setitimer(ITIMER_PROF, &off, NULL) || used == 0 || used == capacity) return 6;
     for (int i = 0; i < used; ++i) {
@@ -63,6 +75,7 @@ int main(int argc, char **argv) {
         uintptr_t pc = atomic_load_explicit(&pcs[i], memory_order_relaxed);
         puts(dladdr((const void *)pc, &d) && d.dli_sname ? d.dli_sname : "unresolved");
     }
+    free(piv);
     free(a);
     free(raw);
     return 0;

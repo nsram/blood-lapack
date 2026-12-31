@@ -1,0 +1,88 @@
+namespace checks_portable
+
+test "LU panel reuses validation, empty and solve contracts" {
+    provide { lapack.LuPanel } {
+        contract.lu_swaps()?
+        contract.lu_invalid()?
+        contract.lu_empty()?
+        contract.lu_singular()?
+        contract.lu_scale()?
+    }
+}
+
+test "LU panel keeps the pivot when a grouped sum loses a small product" {
+    let rows = provide { lapack.LuPanel } { contract.lu_rounding()? }
+    let baseline = provide { lapack.LuRef } { contract.lu_rounding()? }
+    for i in 0..2u64 {
+        let h = if i==0 { 1.0f64/8192.0 } else { 1.0f64/134217728.0 }
+        assert rows[i].first==1 && rows[i].pivot==65 && rows[i].info==0
+        assert rows[i].diagonal== -h*h && rows[i].multiplier== -0.5
+        assert baseline[i].pivot==65 && baseline[i].info==0 && baseline[i].diagonal== -h*h
+    }
+}
+
+test "LU panel skips zero pivots and still completes late swaps without changing RHS" {
+    let n = 65u64
+    let a = Vec.filled<f64>(n*n,0.0)
+    let piv = Vec.filled<i32>(n,-1)
+    let rhs = Vec.filled<f64>(n,3.0)
+    for i in 0..n { a[i*(n+1)] = 1.0 }
+    a[5*(n+1)] = 0.0
+    a[5*n+64] = 1.0
+    a[47*n+5] = -0.0
+    a[47*n+64] = -0.0
+    a[64*n+63] = 2.0
+    let b = a.clone()
+    let ref_piv = piv.clone()
+    let want = lapack.Error.Singular { pivot: 6 }
+    provide { lapack.LuRef } {
+        assert (try lapack.Lu.dgetrf(n,n,mut b,n,mut ref_piv))==.Err(want)
+    }
+    provide { lapack.LuPanel } {
+        assert (try lapack.Lu.dgesv(n,1,mut a,n,mut piv,mut rhs,1))==.Err(want)
+    }
+    assert piv[63]==65
+    for i in 0..n { assert piv[i]==ref_piv[i] && rhs[i]==3.0 }
+    for i in 0..a.len() { assert a[i].to_bits()==b[i].to_bits() }
+}
+
+test "LU panel divides directly by subnormal pivots and catches overflow in a short strip" {
+    let n = 65u64
+    let a = Vec.filled<f32>(n*n,0.0f32)
+    let piv = Vec.filled<i32>(n,-1)
+    for i in 0..n { a[i*(n+1)] = 1.0f32 }
+    let b = a.clone()
+    a[0] = std.f32.from_bits(2)
+    a[64*n] = std.f32.from_bits(1)
+    a[64] = 1.0f32
+    b[64*n] = 1.0f32
+    b[64] = std.f32.MAX
+    b[64*n+64] = -std.f32.MAX
+    provide { lapack.LuPanel } {
+        lapack.Lu.sgetrf(n,n,mut a,n,mut piv)?
+        assert a[64*n]==0.5f32 && a[64*n+64]==0.5f32
+        assert (try lapack.Lu.sgetrf(n,n,mut b,n,mut piv))==.Err(.ArithmeticFailure)
+    }
+}
+
+test "LU panel matches dense pivoting on tall and wide matrices with a partial final strip" {
+    for m in [41u64,73] {
+        let n = 114-m
+        let ld = n+3
+        let a = Vec.filled<f64>((m-1)*ld+n,std.f64.from_bits(0x7ff8000000001234))
+        let state = 8911u64
+        for i in 0..m {
+            for j in 0..n {
+                state = (state*48271)%2147483647
+                a[i*ld+j] = state.to_f64()/2147483647.0-0.5
+            }
+        }
+        let b = a.clone()
+        let p = Vec.filled<i32>(42,-1)
+        let q = p.clone()
+        provide { lapack.LuPanel } { lapack.Lu.dgetrf(m,n,mut a,ld,mut p)? }
+        provide { lapack.LuRef } { lapack.Lu.dgetrf(m,n,mut b,ld,mut q)? }
+        for i in 0..a.len() { assert a[i].to_bits()==b[i].to_bits() }
+        for i in 0..p.len() { assert p[i]==q[i] }
+    }
+}

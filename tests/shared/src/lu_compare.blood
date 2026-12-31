@@ -1,0 +1,157 @@
+namespace contract
+
+/// Independently repeat each LU grid case with both Blood providers.
+/// Compare all storage, including NaN row guards and the extra pivot slot.
+pub fn lu_panel_bits(c: LuObservation) -> (u64,u64,u64) fails { lapack.Error, Failure } {
+    let a = lu_design(c.m,c.n)
+    let r = c.nrhs
+    let rhs: Vec<f64> = []
+    if r!=0 {
+        let system = a.clone()
+        if c.op==2 {
+            for i in 0..c.n {
+                for j in 0..c.n { system[i*c.n+j] = a[j*c.n+i] }
+            }
+        }
+        rhs = right_sides(system,c.n,r,r+c.pad)
+    }
+    if c.single { return slu_compare(c,a,rhs)? }
+    dlu_compare(c,a,rhs)?
+}
+
+priv fn slu_run(c: LuObservation,mut a: [f32],mut piv: [i32],mut b: [f32])
+    needs { lapack.Lu } fails { lapack.Error } {
+    let n = c.n
+    let ld = n+c.pad
+    let ldb = c.nrhs+c.pad
+    if c.op==3 {
+        lapack.Lu.sgesv(n,c.nrhs,mut a,ld,mut piv,mut b,ldb)?
+    } else {
+        lapack.Lu.sgetrf(c.m,n,mut a,ld,mut piv)?
+        if c.op!=0 {
+            let op: lapack.Transpose = if c.op==2 { .Trans } else { .NoTrans }
+            lapack.Lu.sgetrs(op,n,c.nrhs,a,ld,piv,mut b,ldb)?
+        }
+    }
+}
+
+priv fn slu_compare(c: LuObservation,input: [f64],rhs: [f64])
+    -> (u64,u64,u64) fails { lapack.Error, Failure } {
+    let ld = c.n+c.pad
+    let ldb = c.nrhs+c.pad
+    let rank = if c.m<c.n { c.m } else { c.n }
+    let guard = std.f32.from_bits(0x7fc01031)
+    let a = Vec.filled<f32>((c.m-1)*ld+c.n,guard)
+    let b = Vec.filled<f32>(rhs.len(),guard)
+    let piv = Vec.filled<i32>(rank+1,-1)
+    for i in 0..c.m {
+        for j in 0..c.n { a[i*ld+j] = input[i*c.n+j].to_f32() }
+    }
+    for j in 0..rhs.len() {
+        if j%ldb<c.nrhs { b[j] = rhs[j].to_f32() }
+    }
+    let ref_a = a.clone()
+    let ref_b = b.clone()
+    let ref_piv = piv.clone()
+    provide { lapack.LuRef } { slu_run(c,mut ref_a,mut ref_piv,mut ref_b)? }
+    provide { lapack.LuPanel } { slu_run(c,mut a,mut piv,mut b)? }
+    for i in 0..a.len() { if a[i].to_bits()!=ref_a[i].to_bits() { fail .BadFactor } }
+    for i in 0..piv.len() { if piv[i]!=ref_piv[i] { fail .BadFactor } }
+    for i in 0..b.len() { if b[i].to_bits()!=ref_b[i].to_bits() { fail .BadFactor } }
+    (a.len(),piv.len(),b.len())
+}
+
+priv fn dlu_run(c: LuObservation,mut a: [f64],mut piv: [i32],mut b: [f64])
+    needs { lapack.Lu } fails { lapack.Error } {
+    let n = c.n
+    let ld = n+c.pad
+    let ldb = c.nrhs+c.pad
+    if c.op==3 {
+        lapack.Lu.dgesv(n,c.nrhs,mut a,ld,mut piv,mut b,ldb)?
+    } else {
+        lapack.Lu.dgetrf(c.m,n,mut a,ld,mut piv)?
+        if c.op!=0 {
+            let op: lapack.Transpose = if c.op==2 { .Trans } else { .NoTrans }
+            lapack.Lu.dgetrs(op,n,c.nrhs,a,ld,piv,mut b,ldb)?
+        }
+    }
+}
+
+priv fn dlu_compare(c: LuObservation,input: [f64],rhs: [f64])
+    -> (u64,u64,u64) fails { lapack.Error, Failure } {
+    let ld = c.n+c.pad
+    let ldb = c.nrhs+c.pad
+    let rank = if c.m<c.n { c.m } else { c.n }
+    let guard = std.f64.from_bits(0x7ff8000000001031)
+    let a = Vec.filled<f64>((c.m-1)*ld+c.n,guard)
+    let b = Vec.filled<f64>(rhs.len(),guard)
+    let piv = Vec.filled<i32>(rank+1,-1)
+    for i in 0..c.m {
+        for j in 0..c.n { a[i*ld+j] = input[i*c.n+j] }
+    }
+    for j in 0..rhs.len() {
+        if j%ldb<c.nrhs { b[j] = rhs[j] }
+    }
+    let ref_a = a.clone()
+    let ref_b = b.clone()
+    let ref_piv = piv.clone()
+    provide { lapack.LuRef } { dlu_run(c,mut ref_a,mut ref_piv,mut ref_b)? }
+    provide { lapack.LuPanel } { dlu_run(c,mut a,mut piv,mut b)? }
+    for i in 0..a.len() { if a[i].to_bits()!=ref_a[i].to_bits() { fail .BadFactor } }
+    for i in 0..piv.len() { if piv[i]!=ref_piv[i] { fail .BadFactor } }
+    for i in 0..b.len() { if b[i].to_bits()!=ref_b[i].to_bits() { fail .BadFactor } }
+    (a.len(),piv.len(),b.len())
+}
+
+/// Observe the decision at one-based step 65 on an ill-conditioned matrix.
+/// A rounded zero in the final column is a valid diagnostic for other backends.
+@derive(std.Json, Copy)
+pub struct LuDecision {
+    single: bool, first: i32, pivot: i32, diagonal: f64, multiplier: f64, info: u64,
+}
+
+priv fn lu_status(result: Result<(),lapack.Error>) -> u64 fails { lapack.Error } {
+    match result {
+        .Ok(_) => 0u64,
+        .Err(e) => {
+            let singular = lapack.Error.Singular { pivot: 66 }
+            if e!=singular { fail e }
+            66u64
+        },
+    }
+}
+
+pub fn lu_rounding() -> Vec<LuDecision> needs { lapack.Lu } fails { lapack.Error } {
+    // After the first two columns the (64,64) entry is (1-1)-h*h.
+    // Grouping the products into 1-(1+h*h) instead gives zero, making
+    // row 66 win the next pivot over row 65 (one-based).
+    let n = 66u64
+    let a = Vec.filled<f32>(n*n,0.0f32)
+    let b = Vec.filled<f64>(n*n,0.0)
+    let p = Vec.filled<i32>(n,-1)
+    let q = p.clone()
+    let s = 1.0f32/8192.0f32
+    let d = 1.0f64/134217728.0
+    for i in 0..n {
+        a[i*(n+1)] = 1.0f32
+        b[i*(n+1)] = 1.0
+    }
+    a[64*n] = 1.0f32
+    b[64*n] = 1.0
+    a[64] = 1.0f32
+    b[64] = 1.0
+    a[64*n+1] = s
+    b[64*n+1] = d
+    a[n+64] = s
+    b[n+64] = d
+    a[65*n+64] = s*s/2.0f32
+    b[65*n+64] = d*d/2.0
+    let es = lu_status(try lapack.Lu.sgetrf(n,n,mut a,n,mut p))?
+    let ed = lu_status(try lapack.Lu.dgetrf(n,n,mut b,n,mut q))?
+    let rows: Vec<LuDecision> = []
+    rows.push(LuDecision { single: true, first: p[0], pivot: p[64], diagonal: a[64*n+64].to_f64(),
+        multiplier: a[65*n+64].to_f64(), info: es })
+    rows.push(LuDecision { single: false, first: q[0], pivot: q[64], diagonal: b[64*n+64],
+        multiplier: b[65*n+64], info: ed })
+    move rows
+}

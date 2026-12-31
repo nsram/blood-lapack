@@ -1,0 +1,21 @@
+namespace checks_portable
+
+@derive(std.Json)
+priv struct LuPanelReport {
+    cases: Vec<contract.LuObservation>, factors: u64, pivots: u64, solutions: u64,
+}
+
+pub fn checks_portable.lu_panel.main() fails { lapack.Error,contract.Failure,std.sys.IoError } {
+    let cases = provide { lapack.LuPanel } { contract.lu_grid()? }
+    let factors = 0u64
+    let pivots = 0u64
+    let solutions = 0u64
+    for c in cases {
+        let (a,p,b) = contract.lu_panel_bits(c)?
+        factors += a
+        pivots += p
+        solutions += b
+    }
+    let report = LuPanelReport { cases: move cases, factors, pivots, solutions }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(report)}\n")? }
+}

@@ -14,8 +14,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BLOOD = os.getenv("BLOOD", "blood")
-PORTABLE_TESTS = 62
-WORKSPACE_TESTS = 128
+PORTABLE_TESTS = 67
+WORKSPACE_TESTS = 133
 KERNEL_TESTS = 7
 PRECISIONS = {"f32": 2**-23, "f64": 2**-52}
 ORDERS = (1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 23, 31, 32, 33, 47, 63, 64,
@@ -235,6 +235,39 @@ def libraries(exe, kind):
     return names
 
 
+def lu_decisions(record):
+    # Native kernels may round the two updates differently. Record either decision.
+    if set(record) != {"scalar", "panel", "native"} or record["scalar"] != record["panel"]:
+        raise ValueError("Panel LU changed the reference pivot decision")
+    for provider, pair in record.items():
+        if [c["single"] for c in pair] != [True, False]:
+            raise ValueError("Missing precision in LU rounding probe")
+        for row in pair:
+            if (row["first"] not in (1, 65) or row["pivot"] not in (65, 66)
+                    or row["info"] not in (0, 66) or not math.isfinite(row["diagonal"])
+                    or not math.isfinite(row["multiplier"])):
+                raise ValueError(f"Invalid LU probe output for {provider}")
+            if provider == "scalar":
+                h = 2.0**(-13 if row["single"] else -27)
+                if (row["first"], row["pivot"], row["diagonal"], row["multiplier"],
+                        row["info"]) != (1, 65, -h*h, -0.5, 0):
+                    raise ValueError("Unexpected scalar LU rounding result")
+    return record
+
+
+def lu_panel_result(record):
+    summary = lu_result(record["cases"])
+    rows = summary["cases"]
+    counts = {
+        "factors": sum(c["m"]*(c["n"]+c["pad"])-c["pad"] for c in rows),
+        "pivots": sum(min(c["m"], c["n"])+1 for c in rows),
+        "solutions": sum(c["n"]*(c["nrhs"]+c["pad"])-c["pad"] for c in rows if c["nrhs"]),
+    }
+    if any(record[k] != v for k, v in counts.items()):
+        raise ValueError("Incomplete factor, pivot or solution comparison with scalar LU")
+    return {**summary, **counts}
+
+
 def panel_result(record):
     grid = check_sweep(record["sweep"], True)
     solves = solve_result(record["solves"])
@@ -322,6 +355,16 @@ def verify(args, tmp, result):
     if not CI:
         data["sweep"].pop("cases")
         data["solve"].pop("cases")
+    lu_panel = build(tmp, "checks_portable.lu_panel.main", "lu-panel")
+    data = result["lu_panel"] = lu_panel_result(json.loads(run(lu_panel)[0]))
+    data["binary_bytes"] = lu_panel.stat().st_size
+    if CI or platform.system() == "Linux":
+        data["libraries"] = libraries(lu_panel, "portable")
+    if not CI:
+        data.pop("cases")
+    if not args.portable_only:
+        probe = build(tmp, "checks_accelerated.lu_rounding.main", "lu-rounding")
+        result["lu_decisions"] = lu_decisions(json.loads(run(probe)[0]))
     if args.browser:
         contract = build(tmp, "checks_portable.main", "contract", True)
         sweep = build(tmp, "checks_portable.sweep.main", "sweep", True)
@@ -336,10 +379,11 @@ def verify(args, tmp, result):
         rank_simd = build(tmp, "checks_portable.rank_simd.main", "rank-simd", True)
         ref_grid = build(tmp, "checks_portable.refine.main", "refine", True)
         panel_grid = build(tmp, "checks_portable.panel.main", "panel", True)
+        lu_panel_grid = build(tmp, "checks_portable.lu_panel.main", "lu-panel", True)
         lines = run(sys.executable, ROOT / "tools" / "browser.py", contract, sweep, "--lu", lu,
                     "--qr", qr, "--svd", scalar, simd, "--eigen", eig_ref, eig_simd,
                     "--eigen-compare", eig_compare, "--rank", rank_ref, rank_simd, "--refine", ref_grid,
-                    "--panel", panel_grid)[0]
+                    "--panel", panel_grid, "--lu-panel", lu_panel_grid)[0]
         result["browser"] = [json.loads(line) for line in lines.splitlines()]
     if args.bench or CI:
         for kind in kinds:
@@ -353,6 +397,11 @@ def verify(args, tmp, result):
                 timings["sizes"].extend(benchmark(qr, args.gnu_time, qr=routine)["sizes"])
         exe = build(tmp, "checks_portable.panel_timing.main", "timing-panel")
         result["panel"]["timing"] = benchmark(exe, args.gnu_time)
+        exe = build(tmp, "checks_portable.lu_panel_timing.main", "timing-lu-panel")
+        # GETRS uses exactly the same implementation as LuRef.
+        timings = benchmark(exe, args.gnu_time, lu_op=0)
+        timings["sizes"].extend(benchmark(exe, args.gnu_time, lu_op=3)["sizes"])
+        result["lu_panel"]["timing"] = timings
         if len(kinds) == 2:
             for ref, live in zip(*(result[k]["timing"]["sizes"] for k in kinds)):
                 live["speedup_vs_portable"] = ref["median_ns"] / live["median_ns"]

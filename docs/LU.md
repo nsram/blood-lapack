@@ -1,10 +1,11 @@
-# Partial-pivoting LU in blood-lapack 0.3.0
+# Partial-pivoting LU in blood-lapack
 
 Use [`lapack.Lu`](../lapack/src/lu.blood) for dense, general real matrices in single or double precision. The Cholesky interface remains independent. Choose a provider at the call site.
 
 | Provider | Use | Implementation |
 |---|---|---|
 | `lapack.LuRef` | Portable reference | In-place scalar factorization and shared pure Blood triangular solves |
+| `lapack.LuPanel` | Portable single-thread LU | 32-column panels, packed SIMD updates, scalar-order arithmetic |
 | `lapack.native.Sys, lapack.native.LuLive` | Native applications | LAPACKE or Apple Accelerate, with layout conversion included |
 | `blas.Ref, lapack.blocked.LuBlocked` | [Optional benchmark workspace](../experiments/blocked/README.md) | 16-column panels, pure Blood TRSM and Blood BLAS GEMM |
 
@@ -39,6 +40,10 @@ Use `sgesv` or `dgesv` for a single normal solve that also stores the factor. Th
 
 The [reference panel](../lapack/src/lu_core.blood) chooses the first largest absolute entry in the remaining column and swaps entire active rows. It divides each multiplier directly by the pivot to handle tiny values. The f32 panel updates in f32. The triangular solves accumulate f32 products in f64. For four or more adjacent RHS columns, both unit and non-unit left solves with unit scale use four f64 SIMD lanes at a time and scalar tails. A unit solve ignores the stored diagonal.
 
+The [LuPanel provider](../lapack/src/lu_panel.blood) in 0.10.0 uses the scalar path when k ≤ 32. Above that point, the scalar panel factors 32 columns at a time and applies each row interchange across the entire active matrix. A strip of up to 32 trailing columns is solved from the top down. A completed upper row enters the packed buffer only if its pivot is nonzero. Lower rows use those same packed rows to update the remaining matrix. The final panel on a wide matrix may have only the upper solve left.
+
+A strip holds 32 × 32 values plus one 32-value row and 32 indices. The scratch size is independent of the matrix dimensions. Only live columns are copied from and returned to the input. GETRS is shared with LuRef and GESV changes only the factorization. See [measurements, the pivot example and the storage checks](../experiments/lu/README.md).
+
 The [blocked provider](../experiments/blocked/src/lu.blood) uses the scalar factorization when k ≤ 16. Larger inputs need two reusable panels totaling `16*(m+n)` elements. It solves L₁₁ U₁₂ = A₁₂ and updates A₂₂ ← A₂₂ − L₂₁ U₁₂ with GEMM. A wide final panel can still require the triangular solve. The two pinned BLAS revisions differ in GEMM. The newer one supports contiguous SIMD products. The triangular solves live in [this package](../lapack/src/kernels.blood).
 
 The [native layer](../lapack/native/src/lu.blood) packs general matrices into column-major scratch buffers, including the read-only factor for GETRS. These copies are deliberate. The Cholesky transpose shortcut depends on symmetry. The vendor performs the numerical work, with no scalar fallback.
@@ -71,11 +76,15 @@ The [grid](../tests/shared/src/lu_grid.blood) generates nonsymmetric matrices wi
 
 The checker independently replays the swaps, forms L U, verifies untouched padding and pivot sentinels and tests immutable inputs. It constructs B from a known X with exactly representable dyadic values. Relative Frobenius errors for reconstruction, the solve residual and the recovered X must each be finite and at most `50 × max(m,n) × machine epsilon`. These are well-conditioned test problems. [Separate tests](../tests/shared/src/lu_cases.blood) exercise noncommuting pivots, singular panels, validation, empty dimensions, a one-ulp perturbation, subnormals and overflow.
 
+The [direct comparison](../tests/shared/src/lu_compare.blood) repeats each case with LuRef and LuPanel. It compares every stored bit of the factors and solutions and every pivot, including padding and guard slots. The [panel tests](../checks/portable/src/lu_panel_tests.blood) also cover dense rectangular matrices, an exact tie, a singular panel followed by a swap, subnormal division and overflow in the last strip. The scalar match is an extra check alongside the reconstruction and solve tests.
+
+### Historical results for 0.3.0
+
 Linux passed 44/44 workspace tests with OpenBLAS and again with reference LAPACK. Both heap guards passed with OpenBLAS. The portable VM suite passed 15/15 and the kernel VM suite passed 7/7. Each blocked build passed 21/21 in the VM, release and both heap guards. The full LU grid passed for all four benchmark configurations, for reference LAPACK and for all three pure configurations in Chromium.
 
 Cross-compilation produced 35 native-provider and 39 blocked-provider Blood objects per target for Windows x64 and macOS arm64. The Windows C bridge linked against the OpenBLAS 0.3.34 import library. Both targets still need native execution on their own hosts. The Apple SDK and Accelerate link have not been tested here.
 
-## Timings on Linux x86-64
+## Historical 0.3.0 timings on Linux x86-64
 
 The [measurements](../experiments/blocked/lu-linux-x64.json) include 4,224 LU timing samples, summaries for all three sizes, environment details and a separate unit-diagonal kernel comparison. The run used Blood 0.0.28, Clang 19.1.7 and an AMD EPYC 9V74 with affinity to logical CPU 4. The native library was OpenBLAS pthread 0.3.29+ds-3 with one thread requested. The system package query reported unavailable because the packages were extracted locally. The local_test_commit field identifies the local test build before documentation edits.
 

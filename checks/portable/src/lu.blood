@@ -8,14 +8,19 @@ pub fn checks_portable.lu.main() fails { lapack.Error, contract.Failure, std.sys
 }
 
 pub fn checks_portable.lu_timing.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
-    let args = provide { std.sys.SystemEnv } { std.os.args() }
+    provide { std.sys.Host,lapack.LuRef } { time_lu()? }
+}
+
+pub fn checks_portable.lu_panel_timing.main() fails { lapack.Error,contract.Failure,std.sys.IoError } {
+    provide { std.sys.Host,lapack.LuPanel } { time_lu()? }
+}
+
+priv fn time_lu() needs { lapack.Lu,std.sys.Env,std.sys.Stdio }
+    fails { lapack.Error,contract.Failure,std.sys.IoError } {
+    let args = std.os.args()
     if args.len()!=3 || (args[0]!="f32" && args[0]!="f64") { fail contract.Failure.BadFactor }
     let n = std.num.parse_u64(args[1]) ?? 0u64
     let op = std.num.parse_u64(args[2]) ?? 4u64
-    let result = provide { lapack.LuRef } {
-        contract.measure_lu(n,args[0]=="f32",op)?
-    }
-    provide { std.sys.Host } {
-        std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
-    }
+    let result = contract.measure_lu(n,args[0]=="f32",op)?
+    std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
 }
