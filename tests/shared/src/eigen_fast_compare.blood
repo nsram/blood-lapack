@@ -1,0 +1,117 @@
+namespace contract
+
+// Isolate a tiny signed eigenvalue in the two opposite corners. The
+// interior has repeated blocks and exact zeros between active rotations.
+priv fn eigen_blocks(n: u64) -> Vec<f64> {
+    let a = Vec.filled<f64>(n*n,0.0)
+    a[0] = 1.0
+    if n>1 {
+        let tiny = 1.0f64/1152921504606846976.0
+        a[n-1] = tiny
+        a[(n-1)*n] = tiny
+        for j in 1..(n-1) {
+            a[j*n+j] = if j%2==0 { -2.0 } else { 2.0 }
+            if j>1 && j%3!=1 {
+                a[j*n+j-1] = 0.25
+                a[(j-1)*n+j] = 0.25
+            }
+        }
+    }
+    move a
+}
+
+// These two layers share a Jacobi schedule on a given target. Keep this
+// check separate from eigen_grid, which allows other bases and signs.
+pub fn eigen_fast_bits() -> (u64,u64,u64,u64) fails { Failure,lapack.Error } {
+    let sizes = [1u64,2,3,4,5,7,8,9,15,16,17,25,31,32,33,48,63,64,65,127,128]
+    let matrices = 0u64
+    let values = 0u64
+    let vectors = 0u64
+    let values_only = 0u64
+    for n in sizes {
+        let dense = eigen_dense(n,eigen_spectrum(n,0))
+        let blocks = eigen_blocks(n)
+        for upper in [false,true] {
+            for sparse in [false,true] {
+                let a = if sparse { blocks[0..n*n] } else { dense[0..n*n] }
+                let (sw,sq,sv) = seigen_fast_bits(n,a,upper)?
+                let (dw,dq,dv) = deigen_fast_bits(n,a,upper)?
+                matrices += 2
+                values += sw+dw
+                vectors += sq+dq
+                values_only += sv+dv
+            }
+        }
+    }
+    (matrices,values,vectors,values_only)
+}
+
+priv fn seigen_fast_bits(n: u64,input: [f64],upper: bool)
+    -> (u64,u64,u64) fails { Failure,lapack.Error } {
+    let triangle: lapack.Triangle = if upper { .Upper } else { .Lower }
+    let guard = std.f32.from_bits(0x7fc01031)
+    let lda = n+2
+    let ldq = n+3
+    let a = Vec.filled<f32>((n-1)*lda+n,guard)
+    for i in 0..n {
+        for j in 0..n {
+            if (upper && i<=j) || (!upper && i>=j) { a[i*lda+j] = input[i*n+j].to_f32() }
+        }
+    }
+    let original = a.clone()
+    let w = Vec.filled<f32>(n+1,guard)
+    let v = w.clone()
+    let q = Vec.filled<f32>((n-1)*ldq+n,guard)
+    let rw = w.clone()
+    let rv = v.clone()
+    let rq = q.clone()
+    provide { lapack.EigenSimd } {
+        lapack.Eigen.ssyevd(triangle,n,a,lda,mut rw,mut rq,ldq)?
+        lapack.Eigen.ssyevd_values(triangle,n,a,lda,mut rv)?
+    }
+    provide { lapack.EigenFast } {
+        lapack.Eigen.ssyevd(triangle,n,a,lda,mut w,mut q,ldq)?
+        lapack.Eigen.ssyevd_values(triangle,n,a,lda,mut v)?
+    }
+    for i in 0..a.len() { if a[i].to_bits()!=original[i].to_bits() { fail .GuardChanged } }
+    for i in 0..w.len() {
+        if w[i].to_bits()!=rw[i].to_bits() || v[i].to_bits()!=rv[i].to_bits() { fail .BadFactor }
+    }
+    for i in 0..q.len() { if q[i].to_bits()!=rq[i].to_bits() { fail .BadFactor } }
+    (w.len(),q.len(),v.len())
+}
+
+priv fn deigen_fast_bits(n: u64,input: [f64],upper: bool)
+    -> (u64,u64,u64) fails { Failure,lapack.Error } {
+    let triangle: lapack.Triangle = if upper { .Upper } else { .Lower }
+    let guard = std.f64.from_bits(0x7ff8000000001031)
+    let lda = n+2
+    let ldq = n+3
+    let a = Vec.filled<f64>((n-1)*lda+n,guard)
+    for i in 0..n {
+        for j in 0..n {
+            if (upper && i<=j) || (!upper && i>=j) { a[i*lda+j] = input[i*n+j] }
+        }
+    }
+    let original = a.clone()
+    let w = Vec.filled<f64>(n+1,guard)
+    let v = w.clone()
+    let q = Vec.filled<f64>((n-1)*ldq+n,guard)
+    let rw = w.clone()
+    let rv = v.clone()
+    let rq = q.clone()
+    provide { lapack.EigenSimd } {
+        lapack.Eigen.dsyevd(triangle,n,a,lda,mut rw,mut rq,ldq)?
+        lapack.Eigen.dsyevd_values(triangle,n,a,lda,mut rv)?
+    }
+    provide { lapack.EigenFast } {
+        lapack.Eigen.dsyevd(triangle,n,a,lda,mut w,mut q,ldq)?
+        lapack.Eigen.dsyevd_values(triangle,n,a,lda,mut v)?
+    }
+    for i in 0..a.len() { if a[i].to_bits()!=original[i].to_bits() { fail .GuardChanged } }
+    for i in 0..w.len() {
+        if w[i].to_bits()!=rw[i].to_bits() || v[i].to_bits()!=rv[i].to_bits() { fail .BadFactor }
+    }
+    for i in 0..q.len() { if q[i].to_bits()!=rq[i].to_bits() { fail .BadFactor } }
+    (w.len(),q.len(),v.len())
+}

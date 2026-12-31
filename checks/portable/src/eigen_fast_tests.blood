@@ -1,0 +1,58 @@
+namespace checks_portable
+
+test "EigenFast preserves the signed spectrum and reads only the chosen triangle" {
+    provide { lapack.EigenFast } {
+        contract.eigen_known()?
+        contract.eigen_weak()?
+    }
+}
+
+test "EigenFast checks both jobs before writing and rejects output overflow" {
+    provide { lapack.EigenFast } {
+        contract.eigen_reject()?
+        contract.eigen_range()?
+    }
+}
+
+test "EigenFast absolute eigenvalues agree with the fused Jacobi SVD" {
+    provide { lapack.EigenFast, lapack.SvdFast } { contract.eigen_svd()? }
+}
+
+test "EigenFast retains a weak corner coupling next to independent extreme diagonals" {
+    // A single rotation on rows 0 and 8. A global stopping threshold would
+    // lose the negative root of the corner block and still pass a residual.
+    let delta = 1.0f64/1152921504606846976.0
+    let a = Vec.filled<f64>(81,0.0)
+    a[0] = 1.0
+    a[8] = delta
+    a[72] = delta
+    a[10] = 1e200
+    a[20] = -1e-200
+    for i in 3..8 { a[10*i] = 2.0 }
+    let w = Vec.filled<f64>(9,0.0)
+    let q = Vec.filled<f64>(81,0.0)
+    let v = Vec.filled<f64>(9,0.0)
+    provide { lapack.EigenFast } {
+        lapack.Eigen.dsyevd(.Lower,9,a,9,mut w,mut q,9)?
+        lapack.Eigen.dsyevd_values(.Upper,9,a,9,mut v)?
+    }
+    assert (w[0]/(delta*delta)+1.0).abs()<1e-14
+    assert w[1]==-1e-200 && w[8]==1e200
+    assert q[72].abs()==1.0 && (q[0]/q[72]/delta+1.0).abs()<1e-14
+    for j in 0..9 { assert w[j].to_bits()==v[j].to_bits() }
+}
+
+test "EigenFast rejects irreversible range scaling without changing outputs" {
+    // Scaling the peak down loses the second direction. Keeping the peak
+    // unscaled would exceed the common Jacobi headroom limit.
+    let tiny = std.f64.from_bits(1)
+    let a = [1e300f64,0.0,0.0,tiny]
+    let w = [7.0f64,8.0,9.0]
+    let q = Vec.filled<f64>(5,-4.0)
+    provide { lapack.EigenFast } {
+        assert (try lapack.Eigen.dsyevd(.Upper,2,a,2,mut w,mut q,3))==.Err(.ArithmeticFailure)
+        assert (try lapack.Eigen.dsyevd_values(.Lower,2,a,2,mut w))==.Err(.ArithmeticFailure)
+    }
+    assert w[0]==7.0 && w[1]==8.0 && w[2]==9.0
+    for value in q { assert value== -4.0 }
+}

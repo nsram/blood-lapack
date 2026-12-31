@@ -32,7 +32,7 @@ blood run checks_accelerated.sweep.main --release
 python3 tools/verify.py --bench > macos-arm64.json
 ```
 
-The first required native evidence is a successful SDK build and link, then 144 passing tests plus 744 Cholesky factorizations, 336 Cholesky solves, 648 LU observations, 328 QR cases and 224 least-squares checks per provider. Also expect 1,445 SVD observations for each of the three Blood providers and native LAPACK. The [SVD study](../experiments/svd/README.md) also compares 545,616 output slots between the two SIMD implementations. Each symmetric eigenvalue grid has 1,152 inputs and 2,304 calls. The SVD solve grids add 896 fits and 336 pseudoinverses across the providers. The two refinement grids add 1,344 systems. The standard CI command checks 148 reported backward errors against exact rational calculations. The [single-thread panel checks](../experiments/scaling/README.md) repeat both Cholesky grids, including bitwise comparisons with Ref. [Panel LU](../experiments/lu/README.md) repeats all 648 LU checks with bit comparisons against LuRef. The rounding probe reports the backend decision on a separate ill-conditioned input. The [QR comparison](../experiments/qr/README.md) also checks both full grids against QrRef and records factorization timings. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
+The first required native evidence is a successful SDK build and link, then 154 passing tests plus 744 Cholesky factorizations, 336 Cholesky solves, 648 LU observations, 328 QR cases and 224 least-squares checks per provider. Also expect 1,445 SVD observations for each of the three Blood providers and native LAPACK. The [SVD study](../experiments/svd/README.md) also compares 545,616 output slots between the two SIMD implementations. Each of the five symmetric eigenvalue grids has 1,152 inputs and 2,304 calls. The [eigenvalue study](../experiments/eigen/README.md) also compares 442,552 slots for tiled and SIMD Jacobi. The SVD solve grids add 896 fits and 336 pseudoinverses across the providers. The two refinement grids add 1,344 systems. The standard CI command checks 148 reported backward errors against exact rational calculations. The [single-thread panel checks](../experiments/scaling/README.md) repeat both Cholesky grids, including bitwise comparisons with Ref. [Panel LU](../experiments/lu/README.md) repeats all 648 LU checks with bit comparisons against LuRef. The rounding probe reports the backend decision on a separate ill-conditioned input. The [QR comparison](../experiments/qr/README.md) also checks both full grids against QrRef and records factorization timings. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
 
 ## Windows x64 · native verification pending
 
@@ -67,6 +67,8 @@ blood build checks_portable.svd_simd.main --target wasm32-wasip1 --release -o si
 blood build checks_portable.svd_fast.main --target wasm32-wasip1 --release -o svd-fast.wasm
 blood build checks_portable.eigen.main --target wasm32-wasip1 --release -o eigen.wasm
 blood build checks_portable.eigen_simd.main --target wasm32-wasip1 --release -o eigen-simd.wasm
+blood build checks_portable.eigen_fast.main --target wasm32-wasip1 --release -o eigen-fast.wasm
+blood build checks_portable.eigen_ql.main --target wasm32-wasip1 --release -o eigen-ql.wasm
 blood build checks_portable.eigen_compare.main --target wasm32-wasip1 --release -o eigen-compare.wasm
 blood build checks_portable.rank.main --target wasm32-wasip1 --release -o rank.wasm
 blood build checks_portable.rank_simd.main --target wasm32-wasip1 --release -o rank-simd.wasm
@@ -75,7 +77,7 @@ blood build checks_portable.panel.main --target wasm32-wasip1 --release -o panel
 blood build checks_portable.lu_panel.main --target wasm32-wasip1 --release -o lu-panel.wasm
 blood build checks_portable.qr_panel.main --target wasm32-wasip1 --release -o qr-panel.wasm
 python3 tools/browser.py contract.wasm sweep.wasm --lu lu.wasm --qr qr.wasm --svd svd.wasm simd.wasm --svd-fast svd-fast.wasm \
-  --eigen eigen.wasm eigen-simd.wasm --eigen-compare eigen-compare.wasm --rank rank.wasm rank-simd.wasm \
+  --eigen eigen.wasm eigen-simd.wasm eigen-ql.wasm --eigen-fast eigen-fast.wasm --eigen-compare eigen-compare.wasm --rank rank.wasm rank-simd.wasm \
   --refine refine.wasm --panel panel.wasm --lu-panel lu-panel.wasm --qr-panel qr-panel.wasm
 ```
 
@@ -89,11 +91,11 @@ The [thin SVD provider](SVD.md) uses GESDD with JOBZ=S. It packs a private copy 
 
 ## Cross-build checks from Linux
 
-The 0.12.0 object checks use `checks_portable.svd_fast.main` and `checks_portable.svd_fast_timing.main` from the root workspace. For each entry and each target `macos-arm64` and `windows-x64`, emit IR and compile every shard with the exact flags from Blood's manifest. The following example uses Bash, Clang 19 and a fresh output directory.
+The 0.13.0 object checks use `checks_portable.eigen_fast.main`, `checks_portable.eigen_fast_timing.main`, `checks_portable.eigen_ql.main` and `checks_portable.eigen_ql_timing.main` from the root workspace. For each entry and each target `macos-arm64` and `windows-x64`, emit IR and compile every shard with the exact flags from Blood's manifest. The following example uses Bash, Clang 19 and a fresh output directory.
 
 ```bash
 target=macos-arm64
-entry=checks_portable.svd_fast.main
+entry=checks_portable.eigen_ql.main
 dir="ir-$target-$entry"
 blood build "$entry" --release --target "$target" --emit ir -o "$dir"
 read -r -a flags <<< "$(sed -n 's/^cflags: //p' "$dir/MANIFEST.txt")"

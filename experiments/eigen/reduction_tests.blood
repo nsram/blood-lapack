@@ -1,0 +1,45 @@
+namespace lapack.eigen
+test "tridiagonal similarity test" {
+    let seed = 2411u64
+    for n in [1u64,2,3,4,5,6,7,8,9,10,15,16,17,31,32,33,63,64,65,127,128,129] {
+        for kind in 0..5u64 {
+            let b = Vec.filled<f64>(n*n,0.0)
+            for i in 0..n {
+                for j in 0..(i+1) {
+                    seed = (seed*48271)%2147483647
+                    let x = (seed%1025).to_f64()/512.0-1.0
+                    if kind==0 || (kind==1 && i<=j+1) || (kind==2 && i==j) ||
+                        (kind==3 && (i==j || i%3!=0)) || (kind==4 && i%2==0 && j%2==0) {
+                        b[i*n+j] = x
+                    }
+                }
+            }
+            let a = b.clone()
+            let d = Vec.filled<f64>(n,0.0)
+            let e = Vec.filled<f64>(n,0.0)
+            let q = Vec.filled<f64>(n*n,0.0)
+            tridiagonal(n,mut b,mut d,mut e,mut q)?
+            assert e[n-1]==0.0
+            for i in 0..n {
+                for j in 0..n {
+                    let z = -d[i]*q[i*n+j]
+                    if i>0 { z -= e[i-1]*q[(i-1)*n+j] }
+                    if i+1<n { z -= e[i]*q[(i+1)*n+j] }
+                    let norm = if i==j { -1.0f64 } else { 0.0f64 }
+                    for l in 0..n {
+                        z += q[i*n+l]*(if l>=j { a[l*n+j] } else { a[j*n+l] })
+                        norm += q[i*n+l]*q[j*n+l]
+                    }
+                    assert z.abs()<=1e-14*n.to_f64()
+                    assert norm.abs()<=1e-14*n.to_f64()
+                }
+            }
+            let only = a.clone()
+            let d2 = d.clone()
+            let e2 = e.clone()
+            let none: Vec<f64> = []
+            tridiagonal(n,mut only,mut d2,mut e2,mut none)?
+            for i in 0..n { assert d[i]==d2[i] && e[i]==e2[i] }
+        }
+    }
+}

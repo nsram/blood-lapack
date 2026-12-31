@@ -1,4 +1,4 @@
-# Symmetric eigenvalue decomposition · 0.6.0
+# Symmetric eigenvalue decomposition · 0.13.0
 
 For real symmetric A, compute **A = Q diag(w) Qᵀ** or just the signed eigenvalues w. The [example](../README.md#compute-signed-eigenvalues-and-eigenvectors) gives −1 and 5. The singular values of that same matrix are 5 and 1. The distinction matters when checking positive definiteness or interpreting a negative direction.
 
@@ -15,15 +15,25 @@ Only the selected `.Lower` or `.Upper` triangle defines A. The other half may co
 
 Order zero is a no-op. Otherwise, each matrix needs `ld ≥ n`, `n*ld ≤ 2,147,483,647` and at least `(n−1)*ld+n` elements. The first n entries of the values buffer are used. The providers preserve padding and extra entries. They validate the active triangle and output layout before computation and commit only on success.
 
-`NonFinite` gives the zero-based input location. `ArithmeticFailure` covers unsafe scaling or unrepresentable results. `NoConvergence` covers an exhausted Jacobi iteration and positive native INFO. Negative INFO gives `Backend`. Storage errors use the existing `lapack.Error` variants. LP64 bounds do not guarantee enough available memory.
+`NonFinite` gives the zero-based input location. `ArithmeticFailure` covers unsafe scaling or unrepresentable results. `NoConvergence` covers exhaustion of the Jacobi or QL budget and positive native INFO. Negative INFO gives `Backend`. Storage errors use the existing `lapack.Error` variants. LP64 bounds do not guarantee enough available memory.
 
 ## Implementation choices
 
 [Scalar and SIMD Blood](../lapack/src/eigen_core.blood) use two-sided cyclic Jacobi. They store the lower triangle in `n(n+1)/2` f64 elements and, for eigenvectors, accumulate Qᵀ in another `n²` elements. Both use f64 intermediates for f32 inputs. A power-of-two multiplier normalizes the data when this can be done reversibly. Results are sorted by signed value, carrying the vectors with them.
 
-Each step annihilates one off-diagonal entry with an orthogonal similarity transformation. `EigenSimd` applies the [same four-lane rotation as SVD](../lapack/src/jacobi.blood) to contiguous row prefixes and entire rows of Qᵀ. The middle and trailing sections of the stored triangle still contain strided entries. Those updates and scalar tails use ordinary arithmetic. `EigenRef` keeps every operation scalar. Neither pure layer imports a BLAS library.
+Each step annihilates one off-diagonal entry with an orthogonal similarity transformation. `EigenSimd` applies the [same four-lane rotation as SVD](../lapack/src/jacobi.blood) to contiguous row prefixes and entire rows of Qᵀ. The middle and trailing sections of the stored triangle still contain strided entries. Those updates and scalar tails use ordinary arithmetic. `EigenRef` keeps every operation scalar. All four pure layers run without a BLAS library.
+
+[EigenFast](../lapack/src/eigen_fast.blood) keeps the 64-sweep Jacobi limit, pivot order and stopping rule. It gathers one pivot row in n extra f64 elements after the packed triangle. Groups of up to eight pivots share a pass over later rows. This preserves the sequence of updates to each entry. A [separate check](../tests/shared/src/eigen_fast_compare.blood) compares it bit for bit against `EigenSimd` within each target.
+
+[EigenQl](../lapack/src/eigen_ql.blood) starts with a [symmetric Householder reduction](../lapack/src/eigen_reduce.blood) and uses implicit shifted QL with up to 64n steps. It needs n² + 2n f64 elements for the matrix, diagonal and off-diagonal, plus n² for Qᵀ if requested. On values-only calls it skips forming Q and applying rotations to Q. It uses f64 working precision even for f32. The input checks, reversible power-of-two scaling, final ordering and output commit are shared with Jacobi. Eigenvector signs, bases and rounded eigenvalues can differ.
 
 [EigenLive](../lapack/native/src/eigen.blood) uses `lapack.native.Sys` and [LAPACK SYEVD](https://github.com/Reference-LAPACK/lapack/blob/v3.12.1/SRC/dsyevd.f). It copies only the chosen input triangle into lower column-major storage. Both work arrays are queried and checked. With vectors, `2n² + 6n + 1` real entries exceed LP64 at n = 32,767. Without vectors, the documented minimum is `2n + 1` for n > 1. The native comparison uses the requested precision and a different algorithm. See [platform setup](Platforms.md).
+
+## Two tests near zero
+
+Take diagonals 1 + δ and 1 − δ with unit off-diagonal, where δ = 2⁻²⁷. The exact determinant is −2⁻⁵⁴. Multiplying the diagonals in f64 rounds to one, erasing the determinant if we then subtract one. On this two-by-two problem, all three Jacobi layers and the tested native SYEVD returned zero for the smaller root. QL used a [compensated determinant](../lapack/src/eigen_ql.blood) divided by the larger root and recovered −2⁻⁵⁵ to rounding. The [test](../checks/portable/src/eigen_ql_tests.blood) checks both jobs.
+
+A larger problem shows the limit of this correction. On the 12×12 Hilbert matrix rounded to f64, the root nearest zero was about 1.06749×10⁻¹⁶. The relative error for that root was 1.38% for Jacobi, 1.98% for native and **183% for QL**. Every provider passed the whole-spectrum check. Rounding in earlier transformations can already exceed the quantity of interest. If a decision depends on a tiny eigenvalue, compare providers and check the original rounded input at higher precision. See the [100-digit study](../experiments/eigen/README.md#accuracy) and [raw results](../experiments/eigen/linux-x64.json).
 
 ## The small eigenvalue that a residual missed
 
@@ -39,12 +49,16 @@ This value is normal in both precisions. Initially the pure solver skipped an of
 
 ## Coverage and reproducibility
 
+For 0.13.0 see the [five-provider experiment](../experiments/eigen/README.md) and [native driver comparison](../experiments/eigen/native.md). Use `python3 tools/eigen.py --fast --rounds 10` and `python3 tools/eigen_reference.py --fast` to include the new layers. The original 0.6.0 results follow for comparison.
+
+### Original 0.6.0 checks
+
 - Each provider ran [1,152 inputs](../tests/shared/src/eigen_grid.blood) in both modes. There are 18 orders, two triangles, two padding choices, two precisions and eight spectrum/scale combinations. Six families use unit scale. The indefinite family also runs at 10⁻³⁰ and 10³⁰ in f32 and 10⁻³⁰⁰ and 10³⁰⁰ in f64.
 - The grid checks `AQ − QΛ` and `A − QΛQᵀ` relative to the Frobenius norm of A, `QᵀQ − I` divided by √n, both spectra relative to their prescribed norm and the projector onto the repeated lowest pair. Zero input requires exact zero residuals. The limit is `50 n ε` at the requested precision. The checker removes the input scale before squaring and verifies the ignored triangle, padding and input bits.
 - A [separate comparison](../checks/portable/src/eigen_compare.blood) found zero scalar versus SIMD bit differences in 24,984 output elements on Linux x64 and independently in Chromium. This is a within-target diagnostic. It does not establish cross-target identity. The optional reference run compared 1,636 more elements with zero differences.
 - Linux passed 41 portable VM tests, all 93 release tests and both heap-guard reruns. Reference LAPACK passed the 93 tests and the eigenvalue grid. The Windows x64 and macOS arm64 Blood objects compiled. The Windows import-library probe resolved 22 bridge exports. Native execution on those systems remains for CI.
 
-## Timings
+## Timings for 0.6.0
 
 [Raw samples and environment](../evidence/eigen-linux-x64.json) · AMD EPYC 9V74 · Blood 0.0.28 · Clang 19.1.7 · OpenBLAS 0.3.29 · one pinned logical CPU. Times are milliseconds per public call. “Vectors” includes eigenvalues. Each cell is the median of six round medians, with three warmups and 11 samples per fresh process. The starting provider rotates and the job order alternates. Setup and reference checks are outside the timer.
 

@@ -14,8 +14,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BLOOD = os.getenv("BLOOD", "blood")
-PORTABLE_TESTS = 78
-WORKSPACE_TESTS = 144
+PORTABLE_TESTS = 88
+WORKSPACE_TESTS = 154
 KERNEL_TESTS = 7
 PRECISIONS = {"f32": 2**-23, "f64": 2**-52}
 ORDERS = (1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 23, 31, 32, 33, 47, 63, 64,
@@ -345,7 +345,8 @@ def verify(args, tmp, result):
     import eigen
     result["eigen"] = {}
     eigen.exercise(tmp, result["eigen"], build, run, libraries if CI or platform.system() == "Linux" else None,
-                   portable=args.portable_only, detailed=CI, rounds=int(args.bench or CI))
+                   portable=args.portable_only, detailed=CI, rounds=int(args.bench or CI),
+                   providers=eigen.WITH_FAST)
     comparison = build(tmp, "checks_portable.eigen_compare.main", "eigen-compare")
     result["eigen_comparison"] = eigen.comparison(json.loads(run(comparison)[0]))
     if CI or platform.system() == "Linux":
@@ -398,6 +399,8 @@ def verify(args, tmp, result):
         fast = build(tmp, "checks_portable.svd_fast.main", "svd-fast", True)
         eig_ref = build(tmp, "checks_portable.eigen.main", "eigen-scalar", True)
         eig_simd = build(tmp, "checks_portable.eigen_simd.main", "eigen-simd", True)
+        eig_fast = build(tmp, "checks_portable.eigen_fast.main", "eigen-fast", True)
+        eig_ql = build(tmp, "checks_portable.eigen_ql.main", "eigen-ql", True)
         eig_compare = build(tmp, "checks_portable.eigen_compare.main", "eigen-compare", True)
         rank_ref = build(tmp, "checks_portable.rank.main", "rank-scalar", True)
         rank_simd = build(tmp, "checks_portable.rank_simd.main", "rank-simd", True)
@@ -407,7 +410,7 @@ def verify(args, tmp, result):
         qr_panel_grid = build(tmp, "checks_portable.qr_panel.main", "qr-panel", True)
         lines = run(sys.executable, ROOT / "tools" / "browser.py", contract, sweep, "--lu", lu,
                     "--qr", qr, "--svd", scalar, simd, "--svd-fast", fast,
-                    "--eigen", eig_ref, eig_simd,
+                    "--eigen", eig_ref, eig_simd, eig_ql, "--eigen-fast", eig_fast,
                     "--eigen-compare", eig_compare, "--rank", rank_ref, rank_simd, "--refine", ref_grid,
                     "--panel", panel_grid, "--lu-panel", lu_panel_grid, "--qr-panel", qr_panel_grid)[0]
         result["browser"] = [json.loads(line) for line in lines.splitlines()]

@@ -1,0 +1,135 @@
+/// Implicit shifted QL on a symmetric tridiagonal. d contains the diagonal,
+/// e[i] couples positions i and i+1, and e[n-1] is a spare zero.
+namespace lapack.eigen
+
+// Normalize (x,y) before forming either very large or very small squares.
+// Return the rotation even when the rounded length would be subnormal.
+@inline(always)
+priv fn givens(x: f64,y: f64) -> (f64,f64,f64) {
+    let a = if x.abs()>y.abs() { x.abs() } else { y.abs() }
+    if a==0.0 { return (1.0,0.0,0.0) }
+    if a>=1e-140 && a<=1e140 {
+        let r = (x*x+y*y).sqrt()
+        return (x/r,y/r,r)
+    }
+    let u = x/a
+    let v = y/a
+    let h = (u*u+v*v).sqrt()
+    (u/h,v/h,a*h)
+}
+
+// The two rows of Q transpose are contiguous and disjoint. The QL chase
+// can generate rotations close to 90 degrees, so keep both coefficients.
+@inline(always)
+priv fn rotate_basis(mut qt: [f64],n: u64,j: u64,c: f64,s: f64) {
+    let x = j*n
+    let y = x+n
+    let cv = std.simd.f64x4.splat(c)
+    let sv = std.simd.f64x4.splat(s)
+    for chunk in 0..(n/4) {
+        let i = chunk*4
+        let l = std.simd.f64x4.load_slice(qt,x+i)
+        let r = std.simd.f64x4.load_slice(qt,y+i)
+        std.simd.f64x4.store_slice(cv*l-sv*r,mut qt,x+i)
+        std.simd.f64x4.store_slice(sv*l+cv*r,mut qt,y+i)
+    }
+    for i in (n/4*4)..n {
+        let l = qt[x+i]
+        let r = qt[y+i]
+        qt[x+i] = c*l-s*r
+        qt[y+i] = s*l+c*r
+    }
+}
+
+// Near cancellation, recover the smaller root from the product of roots.
+// Compute x*y-z*z with the low bits of z*z restored. Outside the safe
+// product range the tangent update still handles isolated weak couplings.
+priv fn finish_pair(n: u64,i: u64,z: f64,mut d: [f64],mut qt: [f64]) {
+    let x = d[i]
+    let y = d[i+1]
+    let t = tangent(y-x,z)
+    let a = x-t*z
+    let b = y+t*z
+    if z.abs()>=1e-130 && z.abs()<=1e130 && x.abs()<=1e140 && y.abs()<=1e140 {
+        let square = z*z
+        let det = std.f64.fma(x,y,-square)-std.f64.fma(z,z,-square)
+        if a.abs()>b.abs() { b = det/a }
+        else if b!=0.0 { a = det/b }
+    }
+    d[i] = a
+    d[i+1] = b
+    if qt.len()!=0 {
+        let c = 1.0/(1.0+t*t).sqrt()
+        lapack.jacobi.rotate(mut qt,i*n,(i+1)*n,n,c,t,true)
+    }
+}
+
+priv fn ql_steps(n: u64,mut d: [f64],mut e: [f64],mut qt: [f64],budget: u64)
+    fails { lapack.Error } {
+    let vectors = qt.len()!=0
+    let steps = 0u64
+    for lo in 0..n {
+        while lo+1<n {
+            // Split at a negligible coupling using a relative geometric
+            // threshold. In particular, keep a coupling to a zero diagonal.
+            let hi = lo
+            while hi+1<n {
+                let off = e[hi].abs()
+                if off==0.0 { break }
+                let x = d[hi].abs()
+                let y = d[hi+1].abs()
+                let peak = if x>y { x } else { y }
+                if off<=1.1102230246251565e-16*peak &&
+                    off<=1.1102230246251565e-16*(x.sqrt()*y.sqrt()) {
+                    e[hi] = 0.0
+                    break
+                }
+                hi += 1
+            }
+            if hi==lo { break }
+            if hi==lo+1 {
+                finish_pair(n,lo,e[lo],mut d,mut qt)
+                e[lo] = 0.0
+                break
+            }
+            if steps>=budget { fail lapack.Error.NoConvergence }
+            steps += 1
+            // Wilkinson shift from the leading pair. Form the difference
+            // directly instead of subtracting two nearby shifted diagonals.
+            let t = tangent(d[lo+1]-d[lo],e[lo])
+            let g = (d[hi]-d[lo])+t*e[lo]
+            let c = 1.0f64
+            let s = 1.0f64
+            let shift = 0.0f64
+            let i = hi
+            while i>lo {
+                i -= 1
+                let f = s*e[i]
+                let carry = c*e[i]
+                let (cosine,sine,length) = givens(g,f)
+                c = cosine
+                s = sine
+                if i+1<hi { e[i+1] = length }
+                let diag = d[i+1]-shift
+                let update = s*(d[i]-diag)+2.0*c*carry
+                shift = s*update
+                d[i+1] = diag+shift
+                g = c*update-carry
+                if vectors { rotate_basis(mut qt,n,i,c,s) }
+            }
+            d[lo] -= shift
+            e[lo] = g
+            if !g.is_finite() || !d[lo].is_finite() { fail lapack.Error.ArithmeticFailure }
+        }
+    }
+}
+
+priv fn ql(n: u64,mut b: [f64],mut qt: [f64]) fails { lapack.Error } {
+    let d = Vec.filled<f64>(n,0.0)
+    let e = Vec.filled<f64>(n,0.0)
+    tridiagonal(n,mut b,mut d,mut e,mut qt)?
+    ql_steps(n,mut d,mut e,mut qt,64*n)?
+    for x in qt { if !x.is_finite() { fail lapack.Error.ArithmeticFailure } }
+    // The common unscale, sort and copy routines consume packed offsets.
+    for i in 0..n { b[start(i)+i] = d[i] }
+}

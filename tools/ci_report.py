@@ -283,20 +283,33 @@ def eigen_summary(out, md, providers):
             for i, ns in enumerate(rec["times_ns"], 1):
                 samples.append(dict(provider=name, precision=key[0], n=key[1], job=key[2], trial=i, ns=ns))
     md.extend(["", "Each input runs both SYEVD jobs. Errors are maxima with a limit of 50 × n × epsilon. "
-               "Projectors check the repeated lowest eigenvalue.", "",
-               "| Type | n | Job | Scalar ms | SIMD ms | Native ms | Scalar / SIMD | SIMD / native | "
-               "Blood heap KiB | Peak MiB |", "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|"])
-    for (typ, n, job), group in by_job.items():
-        names = ("scalar", "simd", "native")
-        if not all(p in group for p in names):
-            continue
-        a, b, c = (group[p]["median_ns"] / 1e6 for p in names)
-        peaks = " / ".join(mib(group[p]["peak_rss_bytes"]) for p in names)
-        heap = " / ".join(f"{group[p]['max_blood_bytes']/1024:.2f}" for p in names)
-        md.append(f"| {typ} | {n} | {job} | {a:.5f} | {b:.5f} | {c:.5f} | "
-                  f"{a/b:.2f}× | {b/c:.2f}× | {heap} | {peaks} |")
-    md.extend(["", "Memory entries follow scalar / SIMD / native order. Both pure jobs use f64 scratch. "
-               "Peak RSS includes setup. Blood heap counters exclude allocations inside the native library."])
+               "Projectors check the repeated lowest eigenvalue."])
+    counts = providers.get("fast", {}).get("accuracy", {}).get("comparison")
+    if counts:
+        md.extend(["", f"EigenFast matched EigenSimd bit for bit on {counts['matrices']:,} additional matrices. "
+                   f"Compared {counts['values']:,} eigenvalue slots with Q, {counts['values_only']:,} without Q "
+                   f"and {counts['vectors']:,} Q slots, including guards and padding."])
+    if by_job:
+        names = ("scalar", "simd", "fast", "ql", "native")
+        md.extend(["", "| Type | n | Job | Scalar ms | SIMD ms | Fast ms | QL ms | Native ms | "
+                   "Blood heap KiB | Peak MiB |", "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|"])
+        for (typ, n, job), group in by_job.items():
+            times = " | ".join(f"{group[p]['median_ns']/1e6:.5f}" if p in group else "—" for p in names)
+            heap = " / ".join(f"{group[p]['max_blood_bytes']/1024:.2f}" if p in group else "—" for p in names)
+            peaks = " / ".join(mib(group[p]["peak_rss_bytes"]) if p in group else "—" for p in names)
+            md.append(f"| {typ} | {n} | {job} | {times} | {heap} | {peaks} |")
+        md.extend(["", "Memory entries follow scalar / SIMD / fast / QL / native order. "
+                   "Peak RSS includes setup. Blood heap counters exclude allocations inside the native library.",
+                   "", "Each ratio divides median times. Fast and SIMD use Jacobi. QL changes the algorithm.", ""])
+        ratios = (("scalar", "simd"), ("simd", "native"), ("scalar", "fast"), ("scalar", "ql"),
+                  ("simd", "fast"), ("simd", "ql"), ("fast", "native"), ("ql", "native"))
+        md.extend(["| Type | n | Job | Scalar / SIMD | SIMD / native | Scalar / fast | Scalar / QL | "
+                   "SIMD / fast | SIMD / QL | Fast / native | QL / native |",
+                   "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|"])
+        for (typ, n, job), group in by_job.items():
+            cells = " | ".join(f"{group[a]['median_ns']/group[b]['median_ns']:.2f}×"
+                               if a in group and b in group else "—" for a, b in ratios)
+            md.append(f"| {typ} | {n} | {job} | {cells} |")
     write_csv(out / "eigen.csv", cases)
     write_csv(out / "eigen-timings.csv", timings)
     write_csv(out / "eigen-samples.csv", samples)

@@ -1,0 +1,59 @@
+namespace checks_portable
+
+test "EigenQl returns signed eigenvalues and respects the selected triangle" {
+    provide { lapack.EigenQl } {
+        contract.eigen_known()?
+        contract.eigen_weak()?
+    }
+}
+
+test "EigenQl validates both jobs and preserves the outputs on error" {
+    provide { lapack.EigenQl } {
+        contract.eigen_reject()?
+        contract.eigen_range()?
+        let a = [1e300f64,0.0,0.0,std.f64.from_bits(1)]
+        let d = [-7.0f64,8.0]
+        let q = Vec.filled<f64>(4,-2.0)
+        assert (try lapack.Eigen.dsyevd(.Lower,2,a,2,mut d,mut q,2))==.Err(.ArithmeticFailure)
+        assert (try lapack.Eigen.dsyevd_values(.Upper,2,a,2,mut d))==.Err(.ArithmeticFailure)
+        assert d[0]== -7.0 && d[1]==8.0
+        for v in q { assert v== -2.0 }
+    }
+}
+
+test "EigenQl absolute eigenvalues agree with the independent Jacobi SVD" {
+    provide { lapack.EigenQl, lapack.SvdFast } { contract.eigen_svd()? }
+}
+
+test "EigenQl retains the negative root when the product of diagonals rounds to one" {
+    let delta = 1.0f64/134217728.0
+    let x = 1.0+delta
+    let y = 1.0-delta
+    assert x*y==1.0
+    // Exact determinant -2^-54, larger root rounds to two.
+    let target = -0.5*delta*delta
+    let a = [x,1.0,1.0,y]
+    let d = [0.0f64,0.0]
+    let v = [0.0f64,0.0]
+    let q = Vec.filled<f64>(4,0.0)
+    provide { lapack.EigenQl } {
+        lapack.Eigen.dsyevd(.Upper,2,a,2,mut d,mut q,2)?
+        lapack.Eigen.dsyevd_values(.Lower,2,a,2,mut v)?
+    }
+    assert d[0]<0.0 && (d[0]/target-1.0).abs()<1e-14
+    assert (d[1]-2.0).abs()<1e-14 && (v[0]/target-1.0).abs()<1e-14
+}
+
+test "EigenQl splits disconnected blocks without forming an eigenvector matrix for values" {
+    let a = Vec.filled<f64>(49,0.0)
+    for i in 0..7 { a[i*7+i] = 2.0 }
+    // Two copies of the 3-node path and an isolated coordinate.
+    for i in [1u64,2,5,6] { a[i*7+i-1] = -1.0 }
+    let w = Vec.filled<f64>(7,0.0)
+    let t = 2.0f64.sqrt()
+    let expected = [2.0-t,2.0-t,2.0,2.0,2.0,2.0+t,2.0+t]
+    provide { lapack.EigenQl } {
+        lapack.Eigen.dsyevd_values(.Lower,7,a,7,mut w)?
+    }
+    for i in 0..7 { assert (w[i]-expected[i]).abs()<1e-14 }
+}

@@ -75,9 +75,20 @@ priv fn sweep(n: u64,mut b: [f64],mut qt: [f64],simd: bool,limit: u64)
     fail lapack.Error.NoConvergence
 }
 
-priv fn solve(n: u64,mut b: [f64],mut qt: [f64],simd: bool) fails { lapack.Error } {
+@derive(std.Eq, Copy)
+pub enum Method { Scalar, Simd, Fast, Ql }
+
+priv fn storage(n: u64,method: Method) -> u64 {
+    if method==.Ql { return n*n }
+    if method==.Fast { return start(n)+n }
+    start(n)
+}
+
+priv fn solve(n: u64,mut b: [f64],mut qt: [f64],method: Method) fails { lapack.Error } {
     let scale = lapack.jacobi.rescale(mut b)?
-    sweep(n,mut b,mut qt,simd,64)?
+    if method==.Ql { ql(n,mut b,mut qt)? }
+    else if method==.Fast { fast_sweep(n,mut b,mut qt,64)? }
+    else { sweep(n,mut b,mut qt,method==.Simd,64)? }
     // Unscale once, then sort signed eigenvalues and their corresponding rows.
     for j in 0..n {
         let index = start(j)+j
@@ -113,17 +124,24 @@ pub fn scheck(triangle: lapack.Triangle,n: u64,a: [f32],lda: u64,nvalues: u64,
 
 pub fn sdecompose(triangle: lapack.Triangle,n: u64,a: [f32],lda: u64,mut values: [f32],
     mut q: [f32],ldq: u64,job: Job,simd: bool) fails { lapack.Error } {
+    let method = if simd { Method.Simd } else { Method.Scalar }
+    scompute(triangle,n,a,lda,mut values,mut q,ldq,job,method)?
+}
+
+pub fn scompute(triangle: lapack.Triangle,n: u64,a: [f32],lda: u64,mut values: [f32],
+    mut q: [f32],ldq: u64,job: Job,method: Method) fails { lapack.Error } {
     if n==0 { return }
     scheck(triangle,n,a,lda,values.len(),ldq,q.len(),job)?
-    let b = Vec.filled<f64>(start(n),0.0)
+    let b = Vec.filled<f64>(storage(n,method),0.0)
     for i in 0..n {
+        let row = if method==.Ql { i*n } else { start(i) }
         for j in 0..(i+1) {
             let at = if triangle==.Lower { i*lda+j } else { j*lda+i }
-            b[start(i)+j] = a[at].to_f64()
+            b[row+j] = a[at].to_f64()
         }
     }
     let qt = Vec.filled<f64>(if job==.Vectors { n*n } else { 0 },0.0)
-    solve(n,mut b,mut qt,simd)?
+    solve(n,mut b,mut qt,method)?
     for j in 0..n {
         if !b[start(j)+j].to_f32().is_finite() { fail lapack.Error.ArithmeticFailure }
     }
@@ -142,17 +160,24 @@ pub fn dcheck(triangle: lapack.Triangle,n: u64,a: [f64],lda: u64,nvalues: u64,
 
 pub fn ddecompose(triangle: lapack.Triangle,n: u64,a: [f64],lda: u64,mut values: [f64],
     mut q: [f64],ldq: u64,job: Job,simd: bool) fails { lapack.Error } {
+    let method = if simd { Method.Simd } else { Method.Scalar }
+    dcompute(triangle,n,a,lda,mut values,mut q,ldq,job,method)?
+}
+
+pub fn dcompute(triangle: lapack.Triangle,n: u64,a: [f64],lda: u64,mut values: [f64],
+    mut q: [f64],ldq: u64,job: Job,method: Method) fails { lapack.Error } {
     if n==0 { return }
     dcheck(triangle,n,a,lda,values.len(),ldq,q.len(),job)?
-    let b = Vec.filled<f64>(start(n),0.0)
+    let b = Vec.filled<f64>(storage(n,method),0.0)
     for i in 0..n {
+        let row = if method==.Ql { i*n } else { start(i) }
         for j in 0..(i+1) {
             let at = if triangle==.Lower { i*lda+j } else { j*lda+i }
-            b[start(i)+j] = a[at]
+            b[row+j] = a[at]
         }
     }
     let qt = Vec.filled<f64>(if job==.Vectors { n*n } else { 0 },0.0)
-    solve(n,mut b,mut qt,simd)?
+    solve(n,mut b,mut qt,method)?
     for j in 0..n {
         values[j] = b[start(j)+j]
         if job==.Vectors { for i in 0..n { q[i*ldq+j] = qt[j*n+i] } }

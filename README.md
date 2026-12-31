@@ -1,6 +1,6 @@
 # blood-lapack
 
-**Cholesky, LU, QR, least squares, thin SVD and symmetric eigenproblems for Blood 0.0.28** · Package version 0.12.0
+**Cholesky, LU, QR, least squares, thin SVD and symmetric eigenproblems for Blood 0.0.28** · Package version 0.13.0
 
 Factor a real matrix, solve a system or compute a pseudoinverse. [Iterative refinement](docs/Refinement.md) adds per-column error checks and an optional mixed-precision solve for LU and Cholesky. The [SVD least-squares guide](docs/Rank.md) shows when dropping one weak direction changes the answer and how to reuse factors across solves. Both precisions use row-major slices with optional row padding. Choose a pure Blood provider or the host's numerical library at the application boundary, following [Blood's BLAS design](https://github.com/anomalyco/blood/tree/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/blas).
 
@@ -16,6 +16,17 @@ Factor a real matrix, solve a system or compute a pseudoinverse. [Iterative refi
 | [Real symmetric eigenproblem](docs/Eigen.md) | `lapack.Eigen` | `ssyevd`, `dsyevd` | Ascending eigenvalues and orthonormal eigenvectors | `ssyevd_values`, `dsyevd_values` skip vectors |
 
 GETRF accepts square, tall and wide matrices. LU solves require a square system. GETRS supports both A and Aᵀ. The `s` prefix selects f32 and `d` selects f64.
+
+## Single-thread symmetric eigenproblems in 0.13.0
+
+Two new pure Blood providers use the existing `lapack.Eigen` interface. Use `lapack.EigenFast` to keep the Jacobi rotation order and improve memory access. Try `lapack.EigenQl` for dense problems when you can afford a larger work array. It reduces the matrix to tridiagonal form and solves that smaller representation with shifted QL. Both support f32 and f64, either triangle and both jobs.
+
+| 128 × 128 f64, Linux | SIMD Jacobi | Tiled Jacobi | Shifted QL | Native SYEVD |
+|---|---:|---:|---:|---:|
+| Eigenvalues, ms | 10.155 | 7.043 | 0.616 | 0.603 |
+| With vectors, ms | 14.406 | 10.585 | 1.633 | 1.370 |
+
+These are ten-round medians on one shared x86-64 machine. Tiled Jacobi matched SIMD Jacobi on 442,552 output slots including guards. QL changes the arithmetic. In one ill-conditioned example it gave a good reconstruction but a large relative error in the smallest eigenvalue. See the [timings and controls](experiments/eigen/README.md), [accuracy examples](docs/Eigen.md#two-tests-near-zero) and [maintainer notes](docs/Blood.md#what-changed-the-eigenvalue-timings).
 
 ## Single-thread SVD in 0.12.0
 
@@ -73,7 +84,7 @@ Each job installs the checksum-pinned Blood 0.0.28 release, checks architecture 
 
 Each job checks the following.
 
-- Type and ownership checks, lint, 78 portable VM tests, 144 native release tests and two examples. Linux also repeats the native suite with both heap guard modes.
+- Type and ownership checks, lint, 88 portable VM tests, 154 native release tests and two examples. Linux also repeats the native suite with both heap guard modes.
 - 744 Cholesky factorizations per provider across 31 orders, three seeds, two strides, both triangles and both precisions. CI checks the complete case grid and compares each relative Frobenius residual against `50 × n × machine epsilon`.
 - 336 Cholesky solve checks per provider across 14 sizes, both precisions and triangles, two strides and 1, 3 or 8 right-hand sides. Check the known solution, reconstruct B and verify read-only factors and untouched padding.
 - The Cholesky panel provider runs the same factor and solve grids. Compare 9,762,576 storage elements with the scalar implementation bit for bit. Time lower POTRF at orders 64, 256 and 512 for all three providers.
@@ -82,7 +93,7 @@ Each job checks the following.
 - 328 QR checks and 224 least-squares cases per provider. The grids check column permutations, reconstruction, orthogonality, applying Q on either side, numerical rank, residual stationarity and minimum-norm solutions.
 - Compare `QrPanel` and `QrRef` bit for bit across 595,728 factor, reflector, permutation and solution slots. Check the fitted ranks and time both unpivoted and pivoted QR.
 - 320 known-spectrum SVD cases and 1,125 scaled f64 cases for each of `SvdRef`, `SvdSimd`, `SvdFast` and native GESDD. Compare `SvdFast` to `SvdSimd` bit for bit on 184 more inputs, including padded outputs. Compare reconstruction, orthogonality, spectra and repeated-value subspaces. Measure both precisions at 16×16, 64×64, 128×128, 128×32 and 32×128.
-- 1,152 symmetric matrices per provider. For each, check both eigenpairs and eigenvalues alone. Exercise signed, repeated, clustered, rank-deficient, zero and positive spectra, both input triangles, NaN guards and extreme scales. Compare scalar and SIMD output bits separately. Benchmark both jobs at orders 16, 64 and 128 in each precision.
+- 1,152 symmetric matrices for each of `EigenRef`, `EigenSimd`, `EigenFast`, `EigenQl` and native SYEVD. For each, check both eigenpairs and eigenvalues alone. Exercise signed, repeated, clustered, rank-deficient, zero and positive spectra, both input triangles, NaN guards and extreme scales. Compare scalar and SIMD output bits separately. Require `EigenFast` to match `EigenSimd` bit for bit on 168 additional inputs. Benchmark both jobs at orders 16, 64 and 128 in each precision.
 - 224 minimum-norm solves per path using scalar Blood, SIMD Blood, native GESDD with the Blood solver and direct native GELSD. Each of the first three paths also checks 112 pseudoinverses against the four Moore–Penrose identities and known solutions. Time fresh solves and factor reuse separately.
 - 672 refined systems per provider, including both LU orientations and both Cholesky triangles. Report componentwise backward error and iteration counts for every RHS. Compare plain f32 and f64 with same-precision and mixed refinement. Independently recompute 148 backward errors using exact rational arithmetic.
 - Both precisions at orders 64, 256 and 512 for lower POTRF, GETRF, GETRS for A and Aᵀ, GESV and GEQRF. Pivoted GEQP3 uses 64, 128 and 256. Each provider, size and precision runs in a fresh process with three warmups and 11 samples. One numerical library thread is requested. Performance is reported without a fixed speed threshold.
@@ -105,9 +116,9 @@ Open the workflow summary for pass counts, worst and median reconstruction error
 | `svd.csv` | 1,280 thin SVD checks for geometric, repeated, rank-deficient and zero spectra |
 | `svd-range.csv` | 4,500 f64 checks with scale factors from 10⁻³⁰⁰ to 10³⁰⁰ |
 | `svd-timings.csv`, `svd-samples.csv` | 40 SVD configurations and 440 timed calls, including allocation and memory statistics |
-| `eigen.csv` | 3,456 symmetric inputs and 6,912 SYEVD calls with six accuracy checks |
+| `eigen.csv` | 5,760 symmetric input records and 11,520 SYEVD calls with six accuracy checks |
 | `eigen-comparison.csv` | 32 scalar and SIMD comparisons covering 24,984 output elements |
-| `eigen-timings.csv`, `eigen-samples.csv` | 36 configurations and 396 timed SYEVD calls, including allocation and memory statistics |
+| `eigen-timings.csv`, `eigen-samples.csv` | 60 configurations and 660 timed SYEVD calls, including allocation and memory statistics |
 | `rank-fits.csv`, `rank-pinv.csv` | 896 solves with expected ranks and 336 pseudoinverses with five residuals each |
 | `rank-timings.csv`, `rank-samples.csv` | 84 configurations and 924 timed calls, separating factorization plus solve from factor reuse |
 | `refine-columns.csv` | 2,688 RHS columns with starting and final backward error, steps, retry status, forward error and residual |
@@ -125,7 +136,7 @@ The SVD and symmetric eigenvalue ratios divide the two named median times on the
 
 ### Validation status
 
-Version 0.12.0 was tested on Linux x86-64 with OpenBLAS and reference LAPACK. The panel QR, LU and Cholesky, all three pure SVD providers, symmetric eigenvalue, minimum-norm solve, pseudoinverse and portable refinement grids also ran in Chromium via WebAssembly. Native Windows x64 and Apple Silicon execution is pending for this version. The [0.11.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53049033548) passed all three platforms. See [refinement accuracy, fallback and cost](docs/Refinement.md), [rank, NIST comparisons and performance](docs/Rank.md), [symmetric eigenvalue results](docs/Eigen.md), [SVD accuracy, independent references and performance](docs/SVD.md), [QR tests, NIST results and timings](docs/QR.md), [Blood integration notes](docs/Blood.md), [LU tests and measurements](docs/LU.md), [0.2.0 Cholesky measurements](experiments/blocked/README.md) and [0.1.0 validation notes](docs/Validation.md).
+Version 0.13.0 was tested on Linux x86-64 with OpenBLAS and reference LAPACK. The panel QR, LU and Cholesky, all three pure SVD providers, all four pure symmetric eigenvalue providers, minimum-norm solve, pseudoinverse and portable refinement grids also ran in Chromium via WebAssembly. Native Windows x64 and Apple Silicon execution is pending for this version. The [0.12.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53051139185) passed all three platforms. See [refinement accuracy, fallback and cost](docs/Refinement.md), [rank, NIST comparisons and performance](docs/Rank.md), [symmetric eigenvalue results](docs/Eigen.md), [SVD accuracy, independent references and performance](docs/SVD.md), [QR tests, NIST results and timings](docs/QR.md), [Blood integration notes](docs/Blood.md), [LU tests and measurements](docs/LU.md), [0.2.0 Cholesky measurements](experiments/blocked/README.md) and [0.1.0 validation notes](docs/Validation.md).
 
 [Platform setup](docs/Platforms.md) · [Reference implementation](lapack/src/ref.blood) · [Native bridge](lapack/native/bridge.c)
 
@@ -147,6 +158,8 @@ blood run checks_portable.svd_simd.main --release
 blood run checks_portable.svd_fast.main --release
 blood run checks_portable.eigen.main --release
 blood run checks_portable.eigen_simd.main --release
+blood run checks_portable.eigen_fast.main --release
+blood run checks_portable.eigen_ql.main --release
 blood run checks_portable.eigen_compare.main --release
 blood run checks_portable.rank.main --release
 blood run checks_portable.rank_simd.main --release
@@ -217,7 +230,7 @@ provide { lapack.EigenRef } {
 // Column j of q corresponds to w[j]. Input a is unchanged.
 ```
 
-Use `dsyevd_values(.Lower,2,a,2,mut w)` on the same service when the vectors are unnecessary. Choose `lapack.EigenSimd` or `lapack.native.Sys, lapack.native.EigenLive` at the provider boundary. See [storage, accuracy and benchmarks](docs/Eigen.md).
+Use `dsyevd_values(.Lower,2,a,2,mut w)` on the same service when the vectors are unnecessary. Choose `lapack.EigenSimd`, `lapack.EigenFast`, `lapack.EigenQl` or `lapack.native.Sys, lapack.native.EigenLive` at the provider boundary. See [storage, accuracy and benchmarks](docs/Eigen.md).
 
 ## Compute a thin SVD
 

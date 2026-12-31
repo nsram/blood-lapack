@@ -64,3 +64,53 @@ pub layer EigenSimd: Eigen {
         eigen.ddecompose(triangle,n,a,lda,mut values,mut empty,0,.Values,true)?
     }
 }
+
+/// Tiled Jacobi. Keep the same arithmetic order as EigenSimd.
+pub layer EigenFast: Eigen {
+    fn ssyevd(triangle: Triangle, n: u64, a: [f32], lda: u64,
+        mut values: [f32], mut q: [f32], ldq: u64) fails { Error } {
+        eigen.scompute(triangle,n,a,lda,mut values,mut q,ldq,.Vectors,.Fast)?
+    }
+
+    fn ssyevd_values(triangle: Triangle, n: u64, a: [f32], lda: u64,
+        mut values: [f32]) fails { Error } {
+        let empty: Vec<f32> = []
+        eigen.scompute(triangle,n,a,lda,mut values,mut empty,0,.Values,.Fast)?
+    }
+
+    fn dsyevd(triangle: Triangle, n: u64, a: [f64], lda: u64,
+        mut values: [f64], mut q: [f64], ldq: u64) fails { Error } {
+        eigen.dcompute(triangle,n,a,lda,mut values,mut q,ldq,.Vectors,.Fast)?
+    }
+
+    fn dsyevd_values(triangle: Triangle, n: u64, a: [f64], lda: u64,
+        mut values: [f64]) fails { Error } {
+        let empty: Vec<f64> = []
+        eigen.dcompute(triangle,n,a,lda,mut values,mut empty,0,.Values,.Fast)?
+    }
+}
+
+/// Householder reduction followed by implicit shifted QL. The eigenbasis may change.
+pub layer EigenQl: Eigen {
+    fn ssyevd(triangle: Triangle, n: u64, a: [f32], lda: u64,
+        mut values: [f32], mut q: [f32], ldq: u64) fails { Error } {
+        eigen.scompute(triangle,n,a,lda,mut values,mut q,ldq,.Vectors,.Ql)?
+    }
+
+    fn ssyevd_values(triangle: Triangle, n: u64, a: [f32], lda: u64,
+        mut values: [f32]) fails { Error } {
+        let empty: Vec<f32> = []
+        eigen.scompute(triangle,n,a,lda,mut values,mut empty,0,.Values,.Ql)?
+    }
+
+    fn dsyevd(triangle: Triangle, n: u64, a: [f64], lda: u64,
+        mut values: [f64], mut q: [f64], ldq: u64) fails { Error } {
+        eigen.dcompute(triangle,n,a,lda,mut values,mut q,ldq,.Vectors,.Ql)?
+    }
+
+    fn dsyevd_values(triangle: Triangle, n: u64, a: [f64], lda: u64,
+        mut values: [f64]) fails { Error } {
+        let empty: Vec<f64> = []
+        eigen.dcompute(triangle,n,a,lda,mut values,mut empty,0,.Values,.Ql)?
+    }
+}

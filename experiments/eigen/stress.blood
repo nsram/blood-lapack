@@ -1,0 +1,52 @@
+namespace contract
+
+// Fixed seed. QL and Jacobi see exactly the same symmetric matrix.
+test "dense and structured symmetric stress" {
+    let seed = 29087u64
+    for n in 1..33u64 {
+        let limit = 50.0*n.to_f64()*2.220446049250313e-16
+        for trial in 0..64u64 {
+            let kind = trial%8
+            let a = Vec.filled<f64>(n*n,0.0)
+            let v = Vec.filled<f64>(n,0.0)
+            for j in 0..n {
+                seed = (seed*48271)%2147483647
+                v[j] = (seed%2049).to_f64()/1024.0-1.0
+            }
+            for i in 0..n {
+                for j in 0..(i+1) {
+                    seed = (seed*48271)%2147483647
+                    let x = (seed%2049).to_f64()/1024.0-1.0
+                    if kind==1 && i>j+1 { x = 0.0 }
+                    if kind==2 && i!=j { x *= 1e-14 }
+                    if kind==3 && i%2==j%2 { x = 0.0 }
+                    if kind==4 && i%3!=j%3 { x = 0.0 }
+                    if kind==5 { x = v[i]*v[j] }
+                    if kind==6 && i==j { x = 1.0 }
+                    if kind==7 && i>n/2 { x *= 1e-140 }
+                    a[i*n+j] = x
+                    a[j*n+i] = x
+                }
+            }
+            let w = Vec.filled<f64>(n,0.0)
+            let d = w.clone()
+            let q = Vec.filled<f64>(n*n,0.0)
+            provide { lapack.EigenQl } {
+                lapack.Eigen.dsyevd(.Upper,n,a,n,mut w,mut q,n)?
+                lapack.Eigen.dsyevd_values(.Lower,n,a,n,mut d)?
+            }
+            for i in 0..n { assert w[i].to_bits()==d[i].to_bits() }
+            let (r,x,o) = eigen_errors(n,a,w,q,limit)?
+            assert r<=limit && x<=limit && o<=limit
+            provide { lapack.EigenFast } {
+                lapack.Eigen.dsyevd(.Lower,n,a,n,mut d,mut q,n)?
+            }
+            let diff = spectrum_error(w,d,limit)?
+            assert diff<=limit
+            let (r2,x2,o2) = eigen_errors(n,a,d,q,limit)?
+            assert r2<=limit && x2<=limit && o2<=limit
+            let (nw,nq,nv) = deigen_fast_bits(n,a,trial%2==0)?
+            assert nw==n+1 && nq==n*n+3*(n-1) && nv==nw
+        }
+    }
+}

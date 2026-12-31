@@ -1,0 +1,25 @@
+namespace checks_portable
+
+@derive(std.Json)
+priv struct EigenFastReport {
+    cases: Vec<contract.EigenObservation>,
+    matrices: u64, values: u64, vectors: u64, values_only: u64,
+}
+
+pub fn checks_portable.eigen_fast.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let cases = provide { lapack.EigenFast } { contract.eigen_grid()? }
+    let (matrices,values,vectors,values_only) = contract.eigen_fast_bits()?
+    let report = EigenFastReport { cases: move cases, matrices, values, vectors, values_only }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(report)}\n")? }
+}
+
+pub fn checks_portable.eigen_fast_timing.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let args = provide { std.sys.SystemEnv } { std.os.args() }
+    if args.len()!=3 || (args[0]!="f32" && args[0]!="f64") ||
+        (args[2]!="values" && args[2]!="vectors") { fail contract.Failure.BadFactor }
+    let n = std.num.parse_u64(args[1]) ?? 0u64
+    let result = provide { lapack.EigenFast } {
+        contract.measure_eigen(n,args[0]=="f32",if args[2]=="values" { .Values } else { .Vectors })?
+    }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(result)}\n")? }
+}

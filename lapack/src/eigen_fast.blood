@@ -1,0 +1,113 @@
+/// Hold the current pivot row in the last n elements after the packed
+/// lower triangle. Each batch updates the affected prefixes immediately.
+/// Rows beyond the batch only need to see its rotations before the next
+/// batch starts. Replay them in pivot order with two independent rows.
+namespace lapack.eigen
+
+@inline(always)
+priv fn rotate_rows(mut a: [f64],x: u64,y: u64,n: u64,c: f64,t: f64) {
+    let cv = std.simd.f64x4.splat(c)
+    let tv = std.simd.f64x4.splat(t)
+    for chunk in 0..(n/4) {
+        let j = chunk*4
+        let l = std.simd.f64x4.load_slice(a,x+j)
+        let r = std.simd.f64x4.load_slice(a,y+j)
+        std.simd.f64x4.store_slice(cv*(l-tv*r),mut a,x+j)
+        std.simd.f64x4.store_slice(cv*(tv*l+r),mut a,y+j)
+    }
+    for i in (n/4*4)..n {
+        let l = a[x+i]
+        let r = a[y+i]
+        a[x+i] = c*(l-t*r)
+        a[y+i] = c*(t*l+r)
+    }
+}
+
+priv fn fast_sweep(n: u64,mut b: [f64],mut qt: [f64],limit: u64)
+    fails { lapack.Error } {
+    let vectors = qt.len()!=0
+    if vectors { for j in 0..n { qt[j*n+j] = 1.0 } }
+    for _ in 0..limit {
+        let changed = false
+        for p in 0..n {
+            let rp = start(n)
+            for k in 0..(p+1) { b[rp+k] = b[start(p)+k] }
+            for k in (p+1)..n { b[rp+k] = b[start(k)+p] }
+            let first = p+1
+            while first<n {
+                // Blood 0.0.28 requires literal fixed array sizes.
+                let stop = if n-first<8 { n } else { first+8 }
+                let cs: [f64; 8] = [0.0f64; 8]
+                let ts: [f64; 8] = [0.0f64; 8]
+                let qs: [u64; 8] = [0u64; 8]
+                let active = 0u64
+                for q in first..stop {
+                    let rq = start(q)
+                    let off = b[rp+q]
+                    if off==0.0 { continue }
+                    let x = b[rp+p]
+                    let y = b[rq+q]
+                    let size = if x.abs()>y.abs() { x.abs() } else { y.abs() }
+                    if off.abs()<=2.220446049250313e-16*size {
+                        let local = x.abs().sqrt()*y.abs().sqrt()
+                        if off.abs()<=2.220446049250313e-16*local { continue }
+                    }
+                    let t = tangent(y-x,off)
+                    let c = 1.0/(1.0+t*t).sqrt()
+                    // Include the pivot slot to keep this span contiguous.
+                    // Overwrite its diagonal result explicitly. The other
+                    // redundant entry is replaced when we scatter row p.
+                    rotate_rows(mut b,rp,rq,q,c,t)
+                    b[rp+p] = x-t*off
+                    b[rq+q] = y+t*off
+                    b[rp+q] = 0.0
+                    for k in (q+1)..stop { pair(mut b,rp+k,start(k)+q,c,t) }
+                    if vectors { rotate_rows(mut qt,p*n,q*n,n,c,t) }
+                    cs[active] = c
+                    ts[active] = t
+                    qs[active] = q
+                    active += 1
+                }
+                if active>0 {
+                    changed = true
+                    // No pivot in this batch depends on these trailing
+                    // entries. A skipped pivot never enters the replay list.
+                    let k = stop
+                    while k+2<=n {
+                        let a = start(k)
+                        let value = b[rp+k]
+                        let value1 = b[rp+k+1]
+                        for r in 0..active {
+                            let pos = a+qs[r]
+                            let other = b[pos]
+                            let other1 = b[pos+k+1]
+                            b[pos] = cs[r]*(ts[r]*value+other)
+                            b[pos+k+1] = cs[r]*(ts[r]*value1+other1)
+                            value = cs[r]*(value-ts[r]*other)
+                            value1 = cs[r]*(value1-ts[r]*other1)
+                        }
+                        b[rp+k] = value
+                        b[rp+k+1] = value1
+                        k += 2
+                    }
+                    for k in k..n {
+                        let a = start(k)
+                        let value = b[rp+k]
+                        for r in 0..active {
+                            let pos = a+qs[r]
+                            let other = b[pos]
+                            b[pos] = cs[r]*(ts[r]*value+other)
+                            value = cs[r]*(value-ts[r]*other)
+                        }
+                        b[rp+k] = value
+                    }
+                }
+                first = stop
+            }
+            for k in 0..(p+1) { b[start(p)+k] = b[rp+k] }
+            for k in (p+1)..n { b[start(k)+p] = b[rp+k] }
+        }
+        if !changed { return }
+    }
+    fail lapack.Error.NoConvergence
+}

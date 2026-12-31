@@ -1,10 +1,16 @@
 namespace lapack.eigen
 
-test "an exhausted Jacobi iteration reports NoConvergence" {
+test "all iterative eigensolvers report NoConvergence on an exhausted budget" {
     let b = [1.0f64,0.5,2.0,1.0,1.0,-1.0]
     let qt = Vec.filled<f64>(9,0.0)
     let status = try sweep(3,mut b,mut qt,true,1)
     assert status == .Err(lapack.Error.NoConvergence)
+    let fast = [1.0f64,0.5,2.0,1.0,1.0,-1.0,0.0,0.0,0.0]
+    let empty: Vec<f64> = []
+    assert (try fast_sweep(3,mut fast,mut empty,1))==.Err(lapack.Error.NoConvergence)
+    let d = [1.0f64,2.0,-1.0]
+    let e = [0.5f64,1.0,0.0]
+    assert (try ql_steps(3,mut d,mut e,mut empty,0))==.Err(lapack.Error.NoConvergence)
 }
 
 test "shared rescaling preserves a tiny independent signed direction" {

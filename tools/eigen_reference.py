@@ -15,7 +15,7 @@ import tempfile
 
 import mpmath as mp
 
-from eigen import EPS, PROVIDERS
+from eigen import EPS, PROVIDERS, WITH_FAST
 from verify import BLOOD, ROOT
 
 
@@ -32,13 +32,17 @@ def examples():
     }
 
 
-def prepare():
+def prepare(extended=False):
     calls, refs = [], []
     for typ in EPS:
         fmt = ">f" if typ == "f32" else ">d"
         prefix = "s" if typ == "f32" else "d"
         suffix = ".to_u64()" if typ == "f32" else ""
-        for name, rows in examples().items():
+        matrices = examples()
+        if extended:
+            delta = 2**(-13 if typ == "f32" else -27)
+            matrices["cancel"] = [[1+delta, 1], [1, 1-delta]]
+        for name, rows in matrices.items():
             n = len(rows)
             raw = [struct.pack(fmt, x) for row in rows for x in row]
             numbers = [struct.unpack(fmt, b)[0] for b in raw]
@@ -59,9 +63,9 @@ def prepare():
 
 
 def run(ws, provider, calls):
-    kind = PROVIDERS[provider][0]
-    layer = {"scalar": "lapack.EigenRef", "simd": "lapack.EigenSimd",
-             "native": "lapack.native.Sys, lapack.native.EigenLive"}[provider]
+    kind = WITH_FAST[provider][0]
+    layer = {"scalar": "lapack.EigenRef", "simd": "lapack.EigenSimd", "fast": "lapack.EigenFast",
+             "ql": "lapack.EigenQl", "native": "lapack.native.Sys, lapack.native.EigenLive"}[provider]
     scope = "checks_" + kind
     entry = scope + ".eigen_reference_" + provider + ".main"
     source = f"""namespace {scope}
@@ -109,25 +113,28 @@ def compare(bits, refs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--portable-only", action="store_true")
+    parser.add_argument("--fast", action="store_true", help="also test lapack.EigenFast and lapack.EigenQl")
     opts = parser.parse_args()
     for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
         os.environ[name] = "1"
     mp.mp.dps = 100
-    calls, refs = prepare()
+    calls, refs = prepare(opts.fast)
     output = {}
     with tempfile.TemporaryDirectory(prefix="eigen-reference-") as td:
         ws = Path(td)
         shutil.copyfile(ROOT / "workspace.blood", ws / "workspace.blood")
         for folder in ("lapack", "checks", "examples", "tests"):
             shutil.copytree(ROOT / folder, ws / folder, ignore=shutil.ignore_patterns(".blood", ".git"))
-        for name in PROVIDERS:
+        for name in (WITH_FAST if opts.fast else PROVIDERS):
             if name != "native" or not opts.portable_only:
                 output[name] = run(ws, name, calls)
     results = {k: compare(raw, refs) for k, raw in output.items()}
     mismatches = sum(a != b for a, b in zip(output["scalar"], output["simd"]))
-    print(json.dumps(dict(mpmath=mp.__version__, digits=mp.mp.dps, providers=results,
-                          compared_elements=len(output["scalar"]), bit_mismatches=mismatches),
-                     indent=2, allow_nan=False))
+    report = dict(mpmath=mp.__version__, digits=mp.mp.dps, providers=results,
+                  compared_elements=len(output["scalar"]), bit_mismatches=mismatches)
+    if opts.fast:
+        report["fast_bit_mismatches"] = sum(a != b for a, b in zip(output["simd"], output["fast"]))
+    print(json.dumps(report, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":

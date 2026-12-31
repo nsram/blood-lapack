@@ -19,6 +19,7 @@ extern int32_t blapack_dgeqrf(int32_t, int32_t, double *, double *, double *, in
 extern int32_t blapack_dgeqp3(int32_t, int32_t, double *, int32_t *, double *, double *, int32_t);
 extern int32_t blapack_dgesdd(int32_t, int32_t, double *, double *, double *, double *,
                                double *, int32_t, int32_t *);
+extern int32_t blapack_dsyevd(int32_t, int32_t, double *, double *, double *, int32_t, int32_t *, int32_t);
 extern const char *openblas_get_config(void);
 extern const char *openblas_get_corename(void);
 extern int openblas_get_num_threads(void);
@@ -51,27 +52,42 @@ static int svd_call(int jacobi, int32_t n, double *a, double *s, double *u, doub
     return blapack_dgesdd(n, n, a, s, u, v, work, len, iw);
 }
 
+// Only this experiment calls the conventional QR/QL driver DSYEV.
+static int eigen_call(int classic, int vectors, int32_t n, double *a, double *w,
+                      double *work, int32_t len, int32_t *iw, int32_t ilen) {
+    if (classic)
+        return LAPACKE_dsyev_work(LAPACK_COL_MAJOR, 'V', 'L', n, a, n, w, work, len);
+    return blapack_dsyevd(vectors, n, a, w, work, len, iw, ilen);
+}
+
 int main(int argc, char **argv) {
     int lu = argc == 4 && strcmp(argv[3], "lu") == 0;
     int pivoted = argc == 4 && strcmp(argv[3], "geqp3") == 0;
     int qr = pivoted || (argc == 4 && strcmp(argv[3], "geqrf") == 0);
     int jacobi = argc == 4 && strcmp(argv[3], "gesvj") == 0;
     int svd = jacobi || (argc == 4 && strcmp(argv[3], "gesdd") == 0);
-    if ((argc != 3 && !lu && !qr && !svd) || openblas_get_num_threads() != 1 || !atomic_is_lock_free(&pcs[0])) return 1;
+    int classic = argc == 4 && strcmp(argv[3], "syev-vectors") == 0;
+    int vectors = classic || (argc == 4 && strcmp(argv[3], "syevd-vectors") == 0);
+    int eigen = vectors || (argc == 4 && strcmp(argv[3], "syevd-values") == 0);
+    if ((argc != 3 && !lu && !qr && !svd && !eigen) || openblas_get_num_threads() != 1 ||
+        !atomic_is_lock_free(&pcs[0])) return 1;
     long n = strtol(argv[1], NULL, 10), reps = strtol(argv[2], NULL, 10);
     if (n < 1 || n > 4096 || reps < 1 || reps > 50000) return 2;
     size_t bytes = (size_t)n*n*sizeof(double);
     double *a = malloc(bytes), *raw = malloc(bytes);
     int32_t *piv = (lu || pivoted) ? calloc((size_t)n, sizeof(*piv)) : NULL;
     double *tau = qr ? malloc((size_t)n*sizeof(*tau)) : NULL, *work = NULL;
-    int32_t len = 0;
+    int32_t len = 0, ilen = 0;
     if (!a || !raw || ((lu || pivoted) && !piv) || (qr && !tau)) return 3;
-    double *s = svd ? malloc(n*sizeof(*s)) : NULL, *v = svd ? malloc(bytes) : NULL;
+    double *s = (svd || eigen) ? malloc(n*sizeof(*s)) : NULL, *v = svd ? malloc(bytes) : NULL;
     double *u = svd && !jacobi ? malloc(bytes) : NULL;
     int32_t *iw = svd && !jacobi ? malloc(8*n*sizeof(*iw)) : NULL;
     if (svd && (!s || !v || (!jacobi && (!u || !iw)))) return 3;
     uint64_t state = (qr || svd) ? 2411 : 7661;
-    for (long i = 0; i < n; ++i) {
+    // For the eigenvalue modes feed the exact column-major lower triangle from
+    // experiments/eigen/native.c. The n by n buffer has zeros above it.
+    if (eigen && (n < 2 || !s || fread(raw, 1, bytes, stdin) != bytes)) return 3;
+    for (long i = 0; !eigen && i < n; ++i) {
         if (qr || svd) {
             // contract.qr_design(n,n,false), stored column-major.
             for (long j = 0; j < n; ++j) {
@@ -95,7 +111,18 @@ int main(int argc, char **argv) {
             raw[i*n+j] = raw[j*n+i] = (state%257)/256.0-0.5;
         }
     }
-    if (qr || svd) {
+    if (eigen) {
+        double query = 0.0;
+        ilen = 1;
+        if (eigen_call(classic, vectors, n, raw, s, &query, -1, &ilen, -1) ||
+            !isfinite(query) || query < 1 || query > INT32_MAX || query != (int32_t)query || ilen < 1)
+            return 7;
+        len = (int32_t)query;
+        work = malloc((size_t)len*sizeof(*work));
+        iw = malloc((size_t)ilen*sizeof(*iw));
+        if (!work || !iw) return 3;
+        fprintf(stderr, "%s lwork=%d, liwork=%d, threads=%d\n", argv[3], len, ilen, openblas_get_num_threads());
+    } else if (qr || svd) {
         double query = 0.0;
         int rc = svd ? svd_call(jacobi, (int32_t)n, raw, s, u, v, &query, -1, iw)
                      : qr_call((int32_t)n, raw, piv, tau, &query, -1);
@@ -115,13 +142,17 @@ int main(int argc, char **argv) {
         memcpy(a, raw, bytes);
         if (pivoted) memset(piv, 0, (size_t)n*sizeof(*piv));
         inside = 1;
-        int rc = svd ? svd_call(jacobi, (int32_t)n, a, s, u, v, work, len, iw)
+        int rc = eigen ? eigen_call(classic, vectors, n, a, s, work, len, iw, ilen)
+               : svd ? svd_call(jacobi, (int32_t)n, a, s, u, v, work, len, iw)
                : qr ? qr_call((int32_t)n, a, piv, tau, work, len)
                : lu ? blapack_dgetrf((int32_t)n, (int32_t)n, a, piv)
                     : blapack_dpotrf(1, (int32_t)n, a, (int32_t)n);
         inside = 0;
         if (rc) return 5;
-        if (svd) {
+        if (eigen) {
+            for (long j = 0; j < n; ++j)
+                if (!isfinite(s[j]) || (j && s[j] < s[j-1])) return 5;
+        } else if (svd) {
             if (!isfinite(s[0]) || !(s[n-1] >= 0.0)) return 5;
         } else if (qr ? !isfinite(a[n*n-1]) : lu ? piv[n-1] != n : !(a[n*n-1] > 0)) return 5;
     }
@@ -131,7 +162,7 @@ int main(int argc, char **argv) {
         uintptr_t pc = atomic_load_explicit(&pcs[i], memory_order_relaxed);
         int found = dladdr((const void *)pc, &d);
         if (found && d.dli_sname) puts(d.dli_sname);
-        else if ((qr || svd) && found && d.dli_fname) {
+        else if ((qr || svd || eigen) && found && d.dli_fname) {
             // Hidden GEMV helpers have no dynamic symbol. Preserve the
             // module-relative address for offline inspection of this build.
             const char *name = strrchr(d.dli_fname, '/');

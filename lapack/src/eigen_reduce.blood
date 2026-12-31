@@ -1,0 +1,131 @@
+/// Unblocked symmetric Householder reduction. Only the lower triangle is
+/// live. The unused tails of d and e are temporary vectors v and w.
+/// Each completed row of b can hold one reflector for forming Q transpose.
+namespace lapack.eigen
+
+// Read each strictly lower entry once. It contributes to the current row's
+// dot product and to one earlier row through the symmetric upper triangle.
+@inline(always)
+priv fn symmetric_row(row: [f64],v: [f64],mut w: [f64],x: f64) -> f64 {
+    let a = std.simd.f64x4.splat(x)
+    let sum = std.simd.f64x4.splat(0.0f64)
+    for chunk in 0..(row.len()/4) {
+        let j = chunk*4
+        let z = std.simd.f64x4.load_slice(row,j)
+        sum = sum + z*std.simd.f64x4.load_slice(v,j)
+        let y = std.simd.f64x4.load_slice(w,j)
+        std.simd.f64x4.store_slice(y+a*z,mut w,j)
+    }
+    let lanes = std.simd.f64x4.to_array(sum)
+    let dot = (lanes[0]+lanes[1])+(lanes[2]+lanes[3])
+    for j in (row.len()/4*4)..row.len() {
+        dot += row[j]*v[j]
+        w[j] += x*row[j]
+    }
+    dot
+}
+
+@inline(always)
+priv fn rank_two(mut row: [f64],v: [f64],w: [f64],x: f64,y: f64) {
+    for j in 0..row.len() { row[j] -= x*w[j]+y*v[j] }
+}
+
+@inline(always)
+priv fn apply_right(mut row: [f64],v: [f64],tau: f64) -> f64 {
+    let acc = std.simd.f64x4.splat(0.0f64)
+    for chunk in 0..(row.len()/4) {
+        let j = chunk*4
+        acc = acc + std.simd.f64x4.load_slice(row,j)*std.simd.f64x4.load_slice(v,j)
+    }
+    let g = std.simd.f64x4.to_array(acc)
+    let dot = (g[0]+g[1])+(g[2]+g[3])
+    for j in (row.len()/4*4)..row.len() { dot += row[j]*v[j] }
+    let x = -tau*dot
+    for j in 0..row.len() { row[j] += x*v[j] }
+    x
+}
+
+// Build Q transpose = H(last)...H(0) by appending each reflector on
+// the right. At step r the leading r coordinates are still untouched.
+priv fn form_transpose(n: u64,b: [f64],mut qt: [f64]) {
+    for step in 1..n {
+        let r = n-step
+        let at = (r-1)*n
+        let tau = b[at+r-1]
+        qt[r*n+r] = 1.0-tau
+        if tau==0.0 { continue }
+        let v = b[at+r+1..at+n]
+        for j in 0..v.len() { qt[r*n+r+1+j] = -tau*v[j] }
+        for i in (r+1)..n {
+            let x = apply_right(mut qt[i*n+r+1..i*n+n],v,tau)
+            qt[i*n+r] = x
+        }
+    }
+    qt[0] = 1.0
+}
+
+priv fn tridiagonal(n: u64,mut b: [f64],mut d: [f64],mut e: [f64],mut qt: [f64])
+    fails { lapack.Error } {
+    if n==0 { return }
+    let vectors = qt.len()!=0
+    for k in 0..n {
+        let r = k+1
+        let diag = k*n+k
+        d[k] = b[diag]
+        if !d[k].is_finite() { fail lapack.Error.ArithmeticFailure }
+        if r==n { break }
+
+        // Scale before squaring and form the denominator in the same
+        // units. With a zero tail, leave the off-diagonal sign alone.
+        let alpha = b[r*n+k]
+        if !alpha.is_finite() { fail lapack.Error.ArithmeticFailure }
+        let peak = 0.0f64
+        for j in (r+1)..n {
+            let z = b[j*n+k]
+            if !z.is_finite() { fail lapack.Error.ArithmeticFailure }
+            d[j] = z
+            if z.abs()>peak { peak = z.abs() }
+        }
+        if peak==0.0 {
+            e[k] = alpha
+            b[diag] = 0.0
+            continue
+        }
+        if alpha.abs()>peak { peak = alpha.abs() }
+        let x = alpha/peak
+        let ss = x*x
+        for j in (r+1)..n {
+            d[j] /= peak
+            ss += d[j]*d[j]
+        }
+        let beta = if alpha<0.0 { ss.sqrt() } else { -ss.sqrt() }
+        let tau = 1.0-x/beta
+        e[k] = beta*peak
+        if !e[k].is_finite() { fail lapack.Error.ArithmeticFailure }
+        d[r] = 1.0
+        for j in (r+1)..n { d[j] /= x-beta }
+        if vectors {
+            b[diag] = tau
+            for j in (r+1)..n { b[k*n+j] = d[j] }
+        }
+
+        // w = tau * A v, corrected by half the projected contribution.
+        // Then H A H = A - v wᵀ - w vᵀ on the trailing symmetric block.
+        for i in r..n {
+            let dot = symmetric_row(b[i*n+r..i*n+i],d[r..i],mut e[r..i],d[i])
+            e[i] = dot+d[i]*b[i*n+i]
+        }
+        let projection = 0.0f64
+        for i in r..n {
+            e[i] *= tau
+            projection += d[i]*e[i]
+        }
+        let correction = 0.5*tau*projection
+        for i in r..n { e[i] -= correction*d[i] }
+        for i in r..n {
+            rank_two(mut b[i*n+r..i*n+i+1],d[r..i+1],e[r..i+1],d[i],e[i])
+        }
+    }
+    e[n-1] = 0.0
+    if vectors { form_transpose(n,b,mut qt) }
+}

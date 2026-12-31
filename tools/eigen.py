@@ -9,6 +9,7 @@ import tempfile
 ORDERS = (1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 25, 31, 32, 33, 48, 64, 65)
 PROVIDERS = {"scalar": ("portable", "eigen"), "simd": ("portable", "eigen_simd"),
              "native": ("accelerated", "eigen")}
+WITH_FAST = dict(PROVIDERS, fast=("portable", "eigen_fast"), ql=("portable", "eigen_ql"))
 EPS = {"f32": 2**-23, "f64": 2**-52}
 METRICS = ("spectrum", "residual", "reconstruction", "orthogonality", "values_only", "projector")
 BENCH = (16, 64, 128)
@@ -33,6 +34,18 @@ def validate(rows):
         summary[typ].update(count=len(group), worst_fraction=max(
             max(r[k] for k in METRICS)/(50*r["n"]*eps) for r in group))
     return summary
+
+
+def validate_fast(record):
+    # Two designs, both triangles and precisions. Include value guards and
+    # only the n-1 padding gaps in each minimally sized eigenvector span.
+    sizes = set(ORDERS + BENCH + (63, 127))
+    values = 8*sum(n+1 for n in sizes)
+    counts = dict(matrices=8*len(sizes), values=values, values_only=values,
+                  vectors=8*sum(n*n+3*(n-1) for n in sizes))
+    if any(type(record.get(k)) is not int or record[k] != v for k, v in counts.items()):
+        raise ValueError("Incomplete EigenFast bit comparison with EigenSimd")
+    return {**validate(record["cases"]), "comparison": counts}
 
 
 def comparison(rows):
@@ -70,9 +83,10 @@ def measure(run, exe, typ, n, job):
     return r
 
 
-def exercise(tmp, results, build, run, libraries, *, portable=False, detailed=True, rounds=1):
+def exercise(tmp, results, build, run, libraries, *, portable=False, detailed=True, rounds=1,
+             providers=PROVIDERS):
     executables = {}
-    for name, (kind, module) in PROVIDERS.items():
+    for name, (kind, module) in providers.items():
         if portable and kind == "accelerated":
             continue
         prefix = f"checks_{kind}.{module}"
@@ -80,7 +94,8 @@ def exercise(tmp, results, build, run, libraries, *, portable=False, detailed=Tr
         data = results[name] = dict(grid_bytes=grid.stat().st_size, timings=[])
         if libraries:
             data["libraries"] = libraries(grid, kind)
-        data["accuracy"] = validate(json.loads(run(grid)[0]))
+        check = validate_fast if name == "fast" else validate
+        data["accuracy"] = check(json.loads(run(grid)[0]))
         if not detailed:
             data["accuracy"].pop("cases")
         if rounds:
@@ -112,6 +127,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rounds", type=int, default=6)
     parser.add_argument("--portable-only", action="store_true")
+    parser.add_argument("--fast", action="store_true", help="also test lapack.EigenFast and lapack.EigenQl")
     opts = parser.parse_args()
     if opts.rounds < 1:
         parser.error("expected at least one round")
@@ -120,5 +136,6 @@ if __name__ == "__main__":
     report = {"blood": " ".join(verify.run(verify.BLOOD, "--version")).strip(), "eigen": {}}
     with tempfile.TemporaryDirectory(prefix="eigen-") as td:
         exercise(Path(td), report["eigen"], verify.build, verify.run, verify.libraries,
-                 portable=opts.portable_only, detailed=False, rounds=opts.rounds)
+                 portable=opts.portable_only, detailed=False, rounds=opts.rounds,
+                 providers=WITH_FAST if opts.fast else PROVIDERS)
     print(json.dumps(report, indent=2, allow_nan=False))
