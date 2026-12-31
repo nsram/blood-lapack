@@ -1,0 +1,124 @@
+namespace contract
+
+priv fn reject_result(got: Result<lapack.Spectrum,lapack.Error>,wanted: lapack.Error) fails { Failure } {
+    match got {
+        .Ok(_) => fail .ExpectedError,
+        .Err(e) => if e!=wanted { fail .WrongError },
+    }
+}
+
+pub fn rank_cutoff() fails { Failure, lapack.Error } {
+    let v = [4.0f64,1.0,0.5]
+    let s = lapack.dspectrum(v,0.25)?
+    if s.rank!=1 || s.sigma_max!=4.0 || s.sigma_min!=0.5 ||
+        s.min_retained!=4.0 || s.max_discarded!=1.0 || s.condition2!=8.0 ||
+        s.rcond2!=0.125 || s.retained_condition2!=1.0 { fail .BadFactor }
+    let below = lapack.dspectrum(v,std.f64.from_bits(0x3fcfffffffffffff))?
+    if below.rank!=2 || below.condition2!=8.0 || below.retained_condition2!=4.0 { fail .BadFactor }
+    let repeated = lapack.sspectrum([3.0f32,3.0,0.0],0.0)?
+    if repeated.rank!=2 || repeated.rcond2!=0.0 || repeated.condition2!=std.f64.INFINITY {
+        fail .BadFactor
+    }
+    let extreme = lapack.dspectrum([std.f64.MAX,std.f64.from_bits(1)],0.0)?
+    if extreme.rank!=2 || extreme.condition2!=std.f64.INFINITY { fail .BadFactor }
+    let nan = std.f64.from_bits(0x7ff8000000000022)
+    for tol in [-1.0f64,1.0,nan,std.f64.INFINITY] {
+        reject_result(try lapack.dspectrum(v,tol),lapack.Error.InvalidTolerance)?
+    }
+    for value in [5.0f64,-1.0,nan,std.f64.INFINITY] {
+        reject_result(try lapack.dspectrum([4.0f64,value],0.1),lapack.Error.InvalidSpectrum { index: 1 })?
+    }
+}
+
+pub fn rank_reuse() needs { lapack.Svd } fails { Failure, lapack.Error } {
+    let a = [4.0f64,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.5]
+    let b = [8.0f64,4.0,3.0]
+    let x = [77.0f64,77.0,77.0]
+    let f = lapack.dfactor_svd(3,3,a,3)?
+    let small = lapack.dsvd_solve(f,1,b,1,mut x,1,0.25)?
+    if small.rank!=1 || x[0]!=2.0 || x[1]!=0.0 || x[2]!=0.0 { fail .BadFactor }
+    let inv = Vec.filled<f64>(11,77.0)
+    let retained = lapack.dsvd_pinv(f,mut inv,4,0.25)?
+    if retained.rank!=1 || inv[0]!=0.25 { fail .BadFactor }
+    for i in 1..11 {
+        if inv[i]!=(if i%4==3 { 77.0 } else { 0.0 }) { fail .GuardChanged }
+    }
+    let full = lapack.dsvd_solve(f,1,b,1,mut x,1,0.0)?
+    if full.rank!=3 || full.condition2!=small.condition2 || x[0]!=2.0 ||
+        x[1]!=-4.0 || x[2]!=6.0 { fail .BadFactor }
+    let zero = [0.0f32,0.0,0.0,0.0]
+    let y = [77.0f32,77.0]
+    let info = lapack.ssvd_least_squares(2,2,1,zero,2,[1.0f32,2.0],1,mut y,1,0.0)?
+    if info.rank!=0 || info.retained_condition2!=std.f64.INFINITY ||
+        y[0]!=0.0f32 || y[1]!=0.0f32 { fail .BadFactor }
+    let q = Vec.filled<f32>(4,7.0f32)
+    let z = lapack.spinv(2,2,zero,2,mut q,2,0.0)?
+    if z.rank!=0 { fail .BadFactor }
+    for v in q { if v!=0.0f32 { fail .BadFactor } }
+}
+
+pub fn rank_reject() needs { lapack.Svd } fails { Failure, lapack.Error } {
+    let a = [1.0f64,0.0,0.0,1.0]
+    let b = [1.0f64,2.0]
+    let x = Vec.filled<f64>(4,7.0)
+    reject_result(try lapack.dpinv(2,2,a,2,mut x,1,0.0),
+        lapack.Error.InvalidLeadingDim { expected: 2,actual: 1 })?
+    reject_result(try lapack.dpinv(2,2,a,2,mut x,3,0.0),
+        lapack.Error.BufferTooSmall { expected: 5,actual: 4 })?
+    reject_result(try lapack.dpinv(2,2,a,2,mut x,std.u64.MAX,0.0),lapack.Error.DimensionOverflow)?
+    reject_result(try lapack.dsvd_least_squares(2,2,1,a,2,b,1,mut x,1,-1.0),lapack.Error.InvalidTolerance)?
+    let f = lapack.dfactor_svd(2,2,a,2)?
+    reject_result(try lapack.dsvd_solve(f,1,b,1,mut x,0,0.0),
+        lapack.Error.InvalidLeadingDim { expected: 1,actual: 0 })?
+    b[1] = std.f64.INFINITY
+    reject_result(try lapack.dsvd_solve(f,1,b,1,mut x,1,0.0),
+        lapack.Error.NonFiniteRhs { row: 1,col: 0 })?
+    a[1] = std.f64.INFINITY
+    reject_result(try lapack.dpinv(2,2,a,2,mut x,2,0.0),lapack.Error.NonFinite { row: 0,col: 1 })?
+    for v in x { if v!=7.0 { fail .PartialValidation } }
+}
+
+pub fn rank_range() needs { lapack.Svd } fails { Failure, lapack.Error } {
+    let x = [9.0f64,9.0]
+    let high = [1.0e308f64,1.0e308]
+    let big = lapack.dsvd_least_squares(2,1,1,high,1,[1.7e308f64,1.7e308],1,mut x,1,0.0)?
+    if big.rank!=1 { fail .BadFactor }
+    close_qr(x[0],1.7,1e-14)?
+    let tiny = std.f64.from_bits(1)
+    let f = lapack.dfactor_svd(1,1,[tiny],1)?
+    let fit = lapack.dsvd_solve(f,1,[tiny],1,mut x,1,0.0)?
+    if fit.rank!=1 || x[0]!=1.0 { fail .BadFactor }
+    x[0] = 9.0
+    reject_result(try lapack.dsvd_solve(f,2,[tiny,1.0f64],2,mut x,2,0.0),lapack.Error.ArithmeticFailure)?
+    reject_result(try lapack.dsvd_pinv(f,mut x,1,0.0),lapack.Error.ArithmeticFailure)?
+    if x[0]!=9.0 || x[1]!=9.0 { fail .PartialValidation }
+    let y = [7.0f32,7.0]
+    reject_result(try lapack.ssvd_least_squares(1,1,2,[0.5f32],1,[1.0f32,std.f32.MAX],2,
+        mut y,2,0.0),lapack.Error.ArithmeticFailure)?
+    if y[0]!=7.0f32 || y[1]!=7.0f32 { fail .PartialValidation }
+}
+
+pub fn rank_disagreement() needs { lapack.Qr,lapack.Gelsd } fails { Failure, lapack.Error } {
+    let a = [1.0f64,1.0,0.0,1.5e-6]
+    let b = [0.0f64,1.5e-6]
+    let x = [7.0f64,7.0]
+    let qr = lapack.dleast_squares(2,2,1,a,2,b,1,mut x,1,1e-6)?
+    if qr!=2 { fail .BadFactor }
+    close_qr(x[0],-1.0,1e-9)?
+    close_qr(x[1],1.0,1e-9)?
+    let rank = lapack.Gelsd.dgelsd(2,2,1,a,2,b,1,mut x,1,1e-6)?
+    if rank!=1 { fail .BadFactor }
+    for v in x { close_qr(v,5.625e-13,1e-22)? }
+}
+
+pub fn rank_empty() needs { lapack.Gelsd } fails { Failure, lapack.Error } {
+    let empty: Vec<f64> = []
+    let x = [7.0f64,7.0]
+    let r = lapack.Gelsd.dgelsd(0,2,1,empty,0,empty,0,mut x,1,0.1)?
+    if r!=0 || x[0]!=0.0 || x[1]!=0.0 { fail .BadFactor }
+    let k = lapack.Gelsd.dgelsd(1,0,1,empty,0,[2.0f64],1,mut x,1,0.1)?
+    let h = lapack.Gelsd.dgelsd(1,2,0,[2.0f64,0.0],2,empty,0,mut x,0,0.1)?
+    if k!=0 || h!=1 || x[0]!=0.0 || x[1]!=0.0 { fail .BadFactor }
+    let bad = try lapack.Gelsd.dgelsd(1,1,1,[1.0f64],1,[std.f64.INFINITY],1,mut x,1,0.1)
+    if bad!=.Err(lapack.Error.NonFiniteRhs { row: 0,col: 0 }) || x[0]!=0.0 { fail .PartialValidation }
+}

@@ -1,0 +1,22 @@
+namespace checks_portable
+
+pub fn checks_portable.rank_simd.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let fits = provide { lapack.SvdSimd, lapack.GelsdRef } { contract.rank_fits()? }
+    let inv = provide { lapack.SvdSimd } { contract.pinv_grid()? }
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("{\"fits\":${std.json.encode(fits)},\"pinv\":${std.json.encode(inv)}}\n")?
+    }
+}
+
+pub fn checks_portable.rank_simd_timing.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let args = provide { std.sys.SystemEnv } { std.os.args() }
+    if args.len()!=5 || (args[0]!="f32" && args[0]!="f64") ||
+        (args[4]!="solve" && args[4]!="reuse") { fail contract.Failure.BadFactor }
+    let m = std.num.parse_u64(args[1]) ?? 0u64
+    let n = std.num.parse_u64(args[2]) ?? 0u64
+    let nrhs = std.num.parse_u64(args[3]) ?? 0u64
+    let result = provide { lapack.SvdSimd, lapack.GelsdRef } {
+        contract.measure_rank(m,n,nrhs,args[0]=="f32",if args[4]=="reuse" { .Reuse } else { .Solve })?
+    }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(result)}\n")? }
+}

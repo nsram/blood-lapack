@@ -1,0 +1,1176 @@
+{
+  "raw": {
+    "scale_columns": false,
+    "openblas": {
+      "portable": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.26232307377410946,
+            1.0021168180204543
+          ],
+          "rss": 26.617398529422978,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 3.0662822365135013e-13,
+          "rss_relative_error": 2.1756158063469774e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735657894732277,
+            7.320591604010029e-07,
+            -3.16081871345046e-15
+          ],
+          "rss": 1.5576176879696175e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 6.774998100122154e-13,
+          "rss_relative_error": 1.9427265287478072e-13,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.634596946,
+            15.06187227159307,
+            -0.03581917929264389,
+            -2.020229803817412,
+            -1.0332268671738782,
+            -0.051104105653520776,
+            1829.1514646141252
+          ],
+          "rss": 836424.0555058306,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.459120514441601e-11,
+          "rss_relative_error": 1.0090707909336412e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.9999999999999943,
+            0.10000000000000588,
+            0.009999999999998163,
+            0.0010000000000002372,
+            9.99999999999866e-05,
+            1.0000000000000275e-05
+          ],
+          "rss": 3.6974157146741705e-28,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 2.3722343533982837e-13,
+          "relative_residual": 1.8176755057587489e-16,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ],
+      "accelerated": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.26232307377397523,
+            1.0021168180204547
+          ],
+          "rss": 26.61739852942305,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 2.0505365681032317e-13,
+          "rss_relative_error": 2.442562531052128e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735657894736934,
+            7.320591604010025e-07,
+            -3.1608187134502467e-15
+          ],
+          "rss": 1.5576176879698356e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 1.4003916244015858e-14,
+          "rss_relative_error": 5.424407872430896e-14,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.634597412,
+            15.061872271556178,
+            -0.03581917929264272,
+            -2.0202298038174065,
+            -1.033226867173679,
+            -0.05110410565359014,
+            1829.1514646143696
+          ],
+          "rss": 836424.055505157,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.214176495977023e-11,
+          "rss_relative_error": 9.062151613474397e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            1.000000000000008,
+            0.09999999999999534,
+            0.010000000000000835,
+            0.0009999999999999458,
+            0.000100000000000001,
+            1.0000000000000011e-05
+          ],
+          "rss": 4.722318593879282e-28,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 8.344019919448442e-14,
+          "relative_residual": 2.0542100770715244e-16,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ],
+      "scalar": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.26232307377397035,
+            1.0021168180204543
+          ],
+          "rss": 26.617398529423166,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 2.2367566073117812e-13,
+          "rss_relative_error": 2.8830246268156265e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735657894740595,
+            7.320591604010026e-07,
+            -3.160818713450332e-15
+          ],
+          "rss": 1.5576176879697714e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 5.574202523336427e-13,
+          "rss_relative_error": 9.543695053750599e-14,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.6345963334,
+            15.061872271488548,
+            -0.03581917929262128,
+            -2.0202298038170947,
+            -1.0332268671737805,
+            -0.051104105653511166,
+            1829.1514646138114
+          ],
+          "rss": 836424.0555061997,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 7.651655339189837e-12,
+          "rss_relative_error": 3.404396075343016e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.9999999999999976,
+            0.1000000000000034,
+            0.009999999999998753,
+            0.0010000000000001635,
+            9.999999999999056e-05,
+            1.000000000000019e-05
+          ],
+          "rss": 2.7887712113760057e-27,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 1.6349768761081407e-13,
+          "relative_residual": 4.99198942647796e-16,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ],
+      "simd": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.26232307377396885,
+            1.0021168180204543
+          ],
+          "rss": 26.61739852942309,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 2.2938923011598587e-13,
+          "rss_relative_error": 2.6027305658752186e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735657894735778,
+            7.320591604010061e-07,
+            -3.1608187134515617e-15
+          ],
+          "rss": 1.5576176879701354e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 4.0231468315630437e-13,
+          "rss_relative_error": 1.3826122321459202e-13,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.6345976987,
+            15.06187227158609,
+            -0.035819179292659556,
+            -2.0202298038176854,
+            -1.0332268671739555,
+            -0.05110410565352817,
+            1829.1514646145163
+          ],
+          "rss": 836424.0555063868,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.4127711479547317e-11,
+          "rss_relative_error": 5.641053676764204e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.9999999999999977,
+            0.10000000000000507,
+            0.009999999999997514,
+            0.0010000000000003509,
+            9.999999999997983e-05,
+            1.0000000000000412e-05
+          ],
+          "rss": 1.2206266653614309e-27,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 3.5084782301630923e-13,
+          "relative_residual": 3.302620255009782e-16,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ],
+      "gesdd": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.26232307377391545,
+            1.002116818020454
+          ],
+          "rss": 26.617398529423237,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 4.329615911598774e-13,
+          "rss_relative_error": 3.149971351520777e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735661140133275,
+            7.320591603241315e-07,
+            -3.160818665744385e-15
+          ],
+          "rss": 1.5576176879753818e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 4.81823228856638e-07,
+          "rss_relative_error": 3.5064242567854053e-12,
+          "dataset": "Pontius",
+          "passed": false
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.634597955,
+            15.061872271597647,
+            -0.03581917929266855,
+            -2.020229803817463,
+            -1.0332268671737044,
+            -0.05110410565370099,
+            1829.151464614652
+          ],
+          "rss": 836424.0555050956,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.489501167894572e-11,
+          "rss_relative_error": 9.79564169184961e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.9999999999895502,
+            0.10000000000229234,
+            0.010000000000033376,
+            0.0009999999999935508,
+            9.999999999997018e-05,
+            1.0000000000039474e-05
+          ],
+          "rss": 3.8915605235195676e-20,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 2.292332990094792e-11,
+          "relative_residual": 1.8647864641443375e-12,
+          "dataset": "Wampler2",
+          "passed": false
+        }
+      ],
+      "gelsd": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.2623230737739311,
+            1.0021168180204545
+          ],
+          "rss": 26.61739852942286,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 3.7328653314077406e-13,
+          "rss_relative_error": 1.735153710583479e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735661140128616,
+            7.320591603241325e-07,
+            -3.1608187688863865e-15
+          ],
+          "rss": 1.5576176879717662e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 4.818225370309826e-07,
+          "rss_relative_error": 1.1852127276153521e-12,
+          "dataset": "Pontius",
+          "passed": false
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.6345979166,
+            15.06187227159935,
+            -0.0358191792926487,
+            -2.020229803817451,
+            -1.0332268671737053,
+            -0.05110410565368716,
+            1829.1514646146327
+          ],
+          "rss": 836424.0555049808,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.500811356815923e-11,
+          "rss_relative_error": 1.1167977967519362e-12,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.9999999999895477,
+            0.10000000000229167,
+            0.010000000000034604,
+            0.0009999999999933114,
+            9.999999999995944e-05,
+            9.999999999996365e-06
+          ],
+          "rss": 1.4965021482721297e-21,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 2.291666856280017e-11,
+          "relative_residual": 3.656839385640645e-13,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ]
+    },
+    "reference_lapack": {
+      "accelerated": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.2623230737740739,
+            1.0021168180204545
+          ],
+          "rss": 26.617398529422964,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 1.709838541823954e-13,
+          "rss_relative_error": 2.1222264614059473e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.000673565789473912,
+            7.32059160401002e-07,
+            -3.1608187134501216e-15
+          ],
+          "rss": 1.557617687970144e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 3.3850845817431433e-13,
+          "rss_relative_error": 1.4369922609422198e-13,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.634593701,
+            15.061872271211293,
+            -0.035819179292554126,
+            -2.0202298038165027,
+            -1.033226867173462,
+            -0.051104105653200824,
+            1829.1514646124465
+          ],
+          "rss": 836424.0555061591,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.0756119395255652e-11,
+          "rss_relative_error": 2.9186502739142697e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.9999999999999998,
+            0.10000000000000117,
+            0.009999999999999482,
+            0.0010000000000000842,
+            9.999999999999431e-05,
+            1.0000000000000135e-05
+          ],
+          "rss": 3.2126360365125706e-28,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 8.413408858487514e-14,
+          "relative_residual": 1.694329907301151e-16,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ],
+      "gesdd": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.2623230737739589,
+            1.0021168180204543
+          ],
+          "rss": 26.617398529423145,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 2.6726807900045217e-13,
+          "rss_relative_error": 2.8029406094040813e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735661810145065,
+            7.320591602278807e-07,
+            -3.160818638389941e-15
+          ],
+          "rss": 1.557617687975386e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 5.812955891778441e-07,
+          "rss_relative_error": 3.5091432582252203e-12,
+          "dataset": "Pontius",
+          "passed": false
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.634597905,
+            15.061872271573419,
+            -0.035819179292660604,
+            -2.0202298038176334,
+            -1.033226867173848,
+            -0.05110410565364344,
+            1829.1514646146263
+          ],
+          "rss": 836424.0555050448,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.3286464580944671e-11,
+          "rss_relative_error": 1.040386780997099e-12,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.9999999999826912,
+            0.10000000000768194,
+            0.00999999999938247,
+            0.0010000000000160432,
+            9.999999999976819e-05,
+            1.000000000009022e-05
+          ],
+          "rss": 1.7813543289119396e-19,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 7.68193841871323e-11,
+          "relative_residual": 3.989719563307708e-12,
+          "dataset": "Wampler2",
+          "passed": false
+        }
+      ],
+      "gelsd": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.26232307377417874,
+            1.0021168180204547
+          ],
+          "rss": 26.617398529422903,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 5.707220974380202e-13,
+          "rss_relative_error": 1.8953217454065695e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735661810150798,
+            7.320591602278806e-07,
+            -3.1608187450393667e-15
+          ],
+          "rss": 1.5576176879724487e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 5.812964403584085e-07,
+          "rss_relative_error": 1.6233798096415372e-12,
+          "dataset": "Pontius",
+          "passed": false
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.634597866,
+            15.061872271568797,
+            -0.03581917929264833,
+            -2.0202298038175632,
+            -1.033226867173803,
+            -0.05110410565365253,
+            1829.1514646146068
+          ],
+          "rss": 836424.0555064183,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.2979591676113032e-11,
+          "rss_relative_error": 6.018237379306296e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.9999999999826933,
+            0.10000000000768154,
+            0.009999999999381514,
+            0.0010000000000162524,
+            9.999999999973398e-05,
+            1.0000000000010001e-05
+          ],
+          "rss": 1.9087732379332182e-21,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 7.681535962866803e-11,
+          "relative_residual": 4.1299460854968845e-13,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ]
+    }
+  },
+  "scaled": {
+    "scale_columns": true,
+    "openblas": {
+      "portable": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.2623230737740414,
+            1.002116818020454
+          ],
+          "rss": 26.61739852942318,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 4.718985084489377e-14,
+          "rss_relative_error": 2.9364139717566566e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735657894739912,
+            7.320591604010024e-07,
+            -3.1608187134503445e-15
+          ],
+          "rss": 1.5576176879705793e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 4.560125829804244e-13,
+          "rss_relative_error": 4.232125741072025e-13,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.63459581,
+            15.061872271374211,
+            -0.03581917929259124,
+            -2.0202298038168274,
+            -1.033226867173593,
+            -0.05110410565357613,
+            1829.1514646135474
+          ],
+          "rss": 836424.0555066873,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 8.947874195611653e-14,
+          "rss_relative_error": 9.233345692487967e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.9999999999999843,
+            0.10000000000000982,
+            0.009999999999997379,
+            0.0010000000000003131,
+            9.999999999998298e-05,
+            1.000000000000034e-05
+          ],
+          "rss": 6.4387073603171865e-28,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 3.131175874138137e-13,
+          "relative_residual": 2.3986482028128757e-16,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ],
+      "accelerated": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.2623230737738898,
+            1.0021168180204543
+          ],
+          "rss": 26.617398529423003,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 5.307271117443658e-13,
+          "rss_relative_error": 2.2690471599937802e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735657894735655,
+            7.320591604010026e-07,
+            -3.160818713450343e-15
+          ],
+          "rss": 1.557617687970188e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 1.7593425810010727e-13,
+          "rss_relative_error": 1.7197684106829783e-13,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.634597924,
+            15.061872271555682,
+            -0.03581917929264825,
+            -2.02022980381742,
+            -1.0332268671736589,
+            -0.0511041056536837,
+            1829.1514646146377
+          ],
+          "rss": 836424.0555051281,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.2108860447684132e-11,
+          "rss_relative_error": 9.407323415062733e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.9999999999999981,
+            0.100000000000001,
+            0.0099999999999998,
+            0.0010000000000000258,
+            9.999999999999828e-05,
+            1.000000000000004e-05
+          ],
+          "rss": 9.497145741762337e-29,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 2.5804011705155006e-14,
+          "relative_residual": 9.212208628674544e-17,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ],
+      "scalar": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.26232307377409825,
+            1.0021168180204545
+          ],
+          "rss": 26.617398529421965,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 2.638822601057513e-13,
+          "rss_relative_error": 1.6283750207014186e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.000673565789473668,
+            7.320591604010027e-07,
+            -3.160818713450358e-15
+          ],
+          "rss": 1.5576176879698354e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 2.3822754070279848e-14,
+          "rss_relative_error": 5.438002879629971e-14,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.6345967045,
+            15.061872271301233,
+            -0.035819179292584644,
+            -2.0202298038168327,
+            -1.0332268671737805,
+            -0.051104105653843414,
+            1829.1514646140229
+          ],
+          "rss": 836424.0555073012,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 5.1407506057671136e-12,
+          "rss_relative_error": 1.6573813763362482e-12,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            1.0000000000000604,
+            0.09999999999993556,
+            0.01000000000001262,
+            0.0009999999999992144,
+            0.00010000000000000861,
+            1.0000000000000343e-05
+          ],
+          "rss": 1.5365580623314597e-26,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 1.2620113287731272e-12,
+          "relative_residual": 1.171768182825001e-15,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ],
+      "simd": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.2623230737738709,
+            1.0021168180204543
+          ],
+          "rss": 26.617398529422214,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 6.028873769376787e-13,
+          "rss_relative_error": 6.940614842333916e-15,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735657894741953,
+            7.320591604010022e-07,
+            -3.1608187134502033e-15
+          ],
+          "rss": 1.5576176879694335e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 7.591088391583768e-13,
+          "rss_relative_error": 3.1241326543474184e-13,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.6345977983,
+            15.061872271287163,
+            -0.035819179292635714,
+            -2.0202298038177107,
+            -1.0332268671735687,
+            -0.05110410565341841,
+            1829.1514646145697
+          ],
+          "rss": 836424.0555063905,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 5.7188985504193084e-12,
+          "rss_relative_error": 5.685591973743344e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            1.0000000000000413,
+            0.09999999999994622,
+            0.010000000000009633,
+            0.0009999999999995663,
+            9.99999999999906e-05,
+            1.0000000000000682e-05
+          ],
+          "rss": 1.636881447952942e-26,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 9.63291946209921e-13,
+          "relative_residual": 1.2094163257431558e-15,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ],
+      "gesdd": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.2623230737737572,
+            1.0021168180204543
+          ],
+          "rss": 26.617398529423888,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 1.0362721954593938e-12,
+          "rss_relative_error": 5.592533882572905e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735657894735569,
+            7.320591604010026e-07,
+            -3.1608187134504383e-15
+          ],
+          "rss": 1.557617687969961e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 1.8865045790789178e-13,
+          "rss_relative_error": 2.6238363894214612e-14,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.6345979106,
+            15.06187227155564,
+            -0.035819179292643985,
+            -2.020229803817333,
+            -1.0332268671736335,
+            -0.05110410565373468,
+            1829.1514646146338
+          ],
+          "rss": 836424.0555052133,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.2106029952020812e-11,
+          "rss_relative_error": 8.388509871664904e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.999999999999993,
+            0.1000000000000034,
+            0.009999999999998867,
+            0.0010000000000001418,
+            9.99999999999926e-05,
+            1.0000000000000135e-05
+          ],
+          "rss": 5.251964736025327e-28,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 1.4181364416110398e-13,
+          "relative_residual": 2.1663474597162505e-16,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ],
+      "gelsd": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.2623230737740341,
+            1.0021168180204543
+          ],
+          "rss": 26.617398529423106,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 1.925684496361136e-14,
+          "rss_relative_error": 2.6561199108162487e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735657894733154,
+            7.320591604010027e-07,
+            -3.160818713450326e-15
+          ],
+          "rss": 1.557617687969941e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 5.472794853983208e-13,
+          "rss_relative_error": 1.3459057127084179e-14,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.6345979115,
+            15.061872271556016,
+            -0.03581917929264516,
+            -2.020229803817348,
+            -1.0332268671736005,
+            -0.05110410565372178,
+            1829.1514646146327
+          ],
+          "rss": 836424.0555050395,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.2131032663713475e-11,
+          "rss_relative_error": 1.0466499790097905e-12,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.9999999999999946,
+            0.0999999999999986,
+            0.010000000000000694,
+            0.0009999999999999111,
+            0.00010000000000000465,
+            9.999999999999911e-06
+          ],
+          "rss": 2.924332027557579e-28,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 8.890457814381136e-14,
+          "relative_residual": 1.6165180335744444e-16,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ]
+    },
+    "reference_lapack": {
+      "accelerated": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.2623230737741172,
+            1.0021168180204543
+          ],
+          "rss": 26.617398529423003,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 3.360425252990642e-13,
+          "rss_relative_error": 2.2690471599937802e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735657894748996,
+            7.320591604010014e-07,
+            -3.160818713450104e-15
+          ],
+          "rss": 1.5576176879699184e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 1.8047345853782276e-12,
+          "rss_relative_error": 1.0876005759259942e-15,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.6345978635,
+            15.061872271556503,
+            -0.03581917929264778,
+            -2.0202298038174193,
+            -1.0332268671736582,
+            -0.051104105653671225,
+            1829.1514646146059
+          ],
+          "rss": 836424.0555051756,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.2163347489203047e-11,
+          "rss_relative_error": 8.839460128578697e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.9999999999999969,
+            0.10000000000000263,
+            0.00999999999999927,
+            0.0010000000000000829,
+            9.999999999999579e-05,
+            1.0000000000000077e-05
+          ],
+          "rss": 2.045121896785473e-28,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 8.283304597789254e-14,
+          "relative_residual": 1.351844731627709e-16,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ],
+      "gesdd": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.26232307377398456,
+            1.0021168180204543
+          ],
+          "rss": 26.617398529423888,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 1.6950255841596375e-13,
+          "rss_relative_error": 5.592533882572905e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.000673565789475139,
+            7.320591604010016e-07,
+            -3.1608187134502616e-15
+          ],
+          "rss": 1.5576176879698631e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 2.1601443217780784e-12,
+          "rss_relative_error": 3.657056936551156e-14,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.6345979185,
+            15.061872271571161,
+            -0.035819179292648724,
+            -2.0202298038174082,
+            -1.0332268671736826,
+            -0.05110410565370074,
+            1829.1514646146352
+          ],
+          "rss": 836424.0555056813,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.3136566248108002e-11,
+          "rss_relative_error": 2.7933863136604385e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.9999999999999809,
+            0.10000000000000386,
+            0.009999999999999752,
+            0.00099999999999999,
+            0.00010000000000000167,
+            9.999999999999948e-06
+          ],
+          "rss": 1.925313646805032e-27,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 3.858025010572419e-14,
+          "relative_residual": 4.1478014406025173e-16,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ],
+      "gelsd": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.2623230737742688,
+            1.0021168180204545
+          ],
+          "rss": 26.617398529422864,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 9.139594878883237e-13,
+          "rss_relative_error": 1.7485010468187365e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735657894755009,
+            7.320591604010013e-07,
+            -3.1608187134500818e-15
+          ],
+          "rss": 1.5576176879698864e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 2.697444004795606e-12,
+          "rss_relative_error": 2.1616061446529136e-14,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.634597862,
+            15.061872271569882,
+            -0.035819179292646164,
+            -2.0202298038173723,
+            -1.0332268671737523,
+            -0.051104105653709375,
+            1829.151464614607
+          ],
+          "rss": 836424.0555065939,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.3051651378208393e-11,
+          "rss_relative_error": 8.117104624448269e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.9999999999999832,
+            0.10000000000000553,
+            0.009999999999998437,
+            0.001000000000000184,
+            9.999999999999083e-05,
+            1.0000000000000165e-05
+          ],
+          "rss": 1.6486823140569824e-27,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 1.8388068845354155e-13,
+          "relative_residual": 3.838271604350542e-16,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ]
+    }
+  },
+  "sha256": {
+    "Norris": "5ab6906c68a9c4b2eb1661c0cd7d2a09f5a469a6d4e05b6b691f190f5f7b944f",
+    "Pontius": "de60baa5dc66fd804f9316f895bc5aa2b8f791c09d1ecc1ec39f8b199b8c15c7",
+    "Longley": "fc4b0c824f8f0b834eb8e7d1c4c7e0b3cebdd7987bcb085e8f5e1007582480ea",
+    "Wampler2": "01ba5f08b5b9f84431f3754216e006939a80264a1caa69fe08b3cbc543f9ee3e"
+  },
+  "rtol": 1e-15,
+  "note": "The three pure paths matched on rerun and appear once per scale. Only the native paths are repeated for reference LAPACK. The accelerated entry uses native QR. See docs/Rank.md."
+}

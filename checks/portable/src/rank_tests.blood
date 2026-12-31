@@ -1,0 +1,45 @@
+namespace checks_portable
+
+test "spectral diagnostics validate rank, strict equality, zeros and underflow" {
+    contract.rank_cutoff()?
+}
+
+test "SvdRef reuses factors and returns the inverse of the retained matrix" {
+    provide { lapack.SvdRef } { contract.rank_reuse()? }
+}
+
+test "SvdRef spectral drivers reject invalid inputs before committing" {
+    provide { lapack.SvdRef } { contract.rank_reject()? }
+}
+
+test "SvdRef handles extreme projections and rejects an overflowing inverse" {
+    provide { lapack.SvdRef } { contract.rank_range()? }
+}
+
+test "SvdRef distinguishes pivoted QR from the singular value cutoff" {
+    provide { lapack.SvdRef, lapack.GelsdRef, lapack.QrRef } { contract.rank_disagreement()? }
+}
+
+test "SvdRef solves empty problems and rejects a nonfinite RHS" {
+    provide { lapack.SvdRef, lapack.GelsdRef } { contract.rank_empty()? }
+}
+
+test "SvdSimd reuses factors and returns the inverse of the retained matrix" {
+    provide { lapack.SvdSimd } { contract.rank_reuse()? }
+}
+
+test "SvdSimd spectral drivers reject invalid inputs before committing" {
+    provide { lapack.SvdSimd } { contract.rank_reject()? }
+}
+
+test "SvdSimd handles extreme projections and rejects an overflowing inverse" {
+    provide { lapack.SvdSimd } { contract.rank_range()? }
+}
+
+test "SvdSimd distinguishes pivoted QR from the singular value cutoff" {
+    provide { lapack.SvdSimd, lapack.GelsdRef, lapack.QrRef } { contract.rank_disagreement()? }
+}
+
+test "SvdSimd solves empty problems and rejects a nonfinite RHS" {
+    provide { lapack.SvdSimd, lapack.GelsdRef } { contract.rank_empty()? }
+}

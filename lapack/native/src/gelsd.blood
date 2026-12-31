@@ -1,0 +1,108 @@
+namespace lapack.native
+
+// Older LAPACKs can omit IWORK(1) on query. bit_length(k) bounds NLVL
+// independently of their small-problem crossover. Reserve LP64 headroom
+// for blocked queries, including the wide k*k workspace path.
+priv fn int_workspace(k: u64,h: u64,r: u64) -> u64 fails { lapack.Error } {
+    if k*k+k*r+512*(h+r+k)+65536>std.i32.MAX.to_u64() {
+        fail lapack.Error.DimensionOverflow
+    }
+    let size = k
+    let levels = 0u64
+    while size>0 {
+        levels += 1
+        size /= 2
+    }
+    (11+3*levels)*k
+}
+
+/// Direct LAPACK comparison, not a GESDD followed by a Blood solve.
+pub layer GelsdLive: lapack.Gelsd needs { Sys } {
+    fn sgelsd(m: u64,n: u64,nrhs: u64,a: [f32],lda: u64,b: [f32],ldb: u64,
+        mut x: [f32],ldx: u64,rtol: f64) -> u64 fails { lapack.Error } {
+        if !rtol.is_finite() || rtol<0.0 || rtol>=1.0 { fail lapack.Error.InvalidTolerance }
+        lapack.kernels.span(n,nrhs,ldx,x.len())?
+        lapack.lu.scheck_rhs(m,nrhs,b,ldb)?
+        if n==0 || (nrhs==0 && m==0) { return 0u64 }
+        if m==0 {
+            for i in 0..n { for j in 0..nrhs { x[i*ldx+j] = 0.0f32 } }
+            return 0u64
+        }
+        let k = lapack.qr.count(m,n)
+        lapack.lu.scheck_input(m,n,a,lda,k)?
+        let h = if m>n { m } else { n }
+        // Use a zero column to request rank when B has no columns.
+        let r = if nrhs>0 { nrhs } else { 1u64 }
+        let minimum = int_workspace(k,h,r)?
+        let col = spack(m,n,a,lda)
+        let rhs = Vec.filled<f32>(h*r,0.0f32)
+        for j in 0..nrhs { for i in 0..m { rhs[j*h+i] = b[i*ldb+j] } }
+        let values = Vec.filled<f32>(k,0.0f32)
+        let rank = [-1i32]
+        let query = [0.0f32]
+        let iq = [0i32]
+        let tol = rtol.to_f32()
+        if tol>=1.0f32 || (rtol>0.0 && tol==0.0f32) { fail lapack.Error.InvalidTolerance }
+        spectral_status(Sys.sgelsd(m.to_i32(),n.to_i32(),r.to_i32(),mut col,mut rhs,
+            mut values,tol,mut rank,mut query,-1,mut iq))?
+        let size = workspace_len(query[0].to_f64(),1)?
+        let isize = if iq[0]>minimum.to_i32() { iq[0].to_u64() } else { minimum }
+        let work = Vec.filled<f32>(size,0.0f32)
+        let iw = Vec.filled<i32>(isize,0)
+        spectral_status(Sys.sgelsd(m.to_i32(),n.to_i32(),r.to_i32(),mut col,mut rhs,
+            mut values,tol,mut rank,mut work,size.to_i32(),mut iw))?
+        if rank[0]<0 || rank[0].to_u64()>k { fail lapack.Error.ArithmeticFailure }
+        for j in 0..k {
+            if !values[j].is_finite() || values[j]<0.0f32 || (j>0 && values[j]>values[j-1]) {
+                fail lapack.Error.ArithmeticFailure
+            }
+        }
+        lapack.qr.sfinite(nrhs,n,rhs,h)?
+        for i in 0..n { for j in 0..nrhs { x[i*ldx+j] = rhs[j*h+i] } }
+        rank[0].to_u64()
+    }
+
+    fn dgelsd(m: u64,n: u64,nrhs: u64,a: [f64],lda: u64,b: [f64],ldb: u64,
+        mut x: [f64],ldx: u64,rtol: f64) -> u64 fails { lapack.Error } {
+        if !rtol.is_finite() || rtol<0.0 || rtol>=1.0 { fail lapack.Error.InvalidTolerance }
+        lapack.kernels.span(n,nrhs,ldx,x.len())?
+        lapack.lu.dcheck_rhs(m,nrhs,b,ldb)?
+        if n==0 || (nrhs==0 && m==0) { return 0u64 }
+        if m==0 {
+            for i in 0..n { for j in 0..nrhs { x[i*ldx+j] = 0.0 } }
+            return 0u64
+        }
+        let k = lapack.qr.count(m,n)
+        lapack.lu.dcheck_input(m,n,a,lda,k)?
+        let h = if m>n { m } else { n }
+        // Use a zero column to request rank when B has no columns.
+        let r = if nrhs>0 { nrhs } else { 1u64 }
+        let minimum = int_workspace(k,h,r)?
+        let col = dpack(m,n,a,lda)
+        let rhs = Vec.filled<f64>(h*r,0.0)
+        for j in 0..nrhs { for i in 0..m { rhs[j*h+i] = b[i*ldb+j] } }
+        let values = Vec.filled<f64>(k,0.0)
+        let rank = [-1i32]
+        let query = [0.0f64]
+        let iq = [0i32]
+        let tol = rtol
+        spectral_status(Sys.dgelsd(m.to_i32(),n.to_i32(),r.to_i32(),mut col,mut rhs,
+            mut values,tol,mut rank,mut query,-1,mut iq))?
+        let size = workspace_len(query[0],1)?
+        let isize = if iq[0]>minimum.to_i32() { iq[0].to_u64() } else { minimum }
+        let work = Vec.filled<f64>(size,0.0)
+        let iw = Vec.filled<i32>(isize,0)
+        spectral_status(Sys.dgelsd(m.to_i32(),n.to_i32(),r.to_i32(),mut col,mut rhs,
+            mut values,tol,mut rank,mut work,size.to_i32(),mut iw))?
+        if rank[0]<0 || rank[0].to_u64()>k { fail lapack.Error.ArithmeticFailure }
+        for j in 0..k {
+            if !values[j].is_finite() || values[j]<0.0 || (j>0 && values[j]>values[j-1]) {
+                fail lapack.Error.ArithmeticFailure
+            }
+        }
+        lapack.qr.dfinite(nrhs,n,rhs,h)?
+        for i in 0..n { for j in 0..nrhs { x[i*ldx+j] = rhs[j*h+i] } }
+        rank[0].to_u64()
+    }
+
+}

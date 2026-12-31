@@ -15,6 +15,8 @@ pub enum Error {
     InvalidQrShape { m: u64, n: u64, k: u64 },
     NonFiniteTau { index: u64 },
     InvalidTolerance,
+    /// Zero-based index of a negative, nonfinite or out-of-order singular value.
+    InvalidSpectrum { index: u64 },
     /// Zero-based coordinates in the caller's view.
     NonFinite { row: u64, col: u64 },
     /// Order of the first failing leading principal minor, starting at one.

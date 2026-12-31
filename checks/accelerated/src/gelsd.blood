@@ -1,0 +1,21 @@
+namespace checks_accelerated
+
+pub fn checks_accelerated.gelsd.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let fits = provide { lapack.native.Sys, lapack.native.GelsdLive } { contract.rank_fits()? }
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("{\"fits\":${std.json.encode(fits)},\"pinv\":[]}\n")?
+    }
+}
+
+pub fn checks_accelerated.gelsd_timing.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let args = provide { std.sys.SystemEnv } { std.os.args() }
+    if args.len()!=5 || (args[0]!="f32" && args[0]!="f64") ||
+        args[4]!="solve" { fail contract.Failure.BadFactor }
+    let m = std.num.parse_u64(args[1]) ?? 0u64
+    let n = std.num.parse_u64(args[2]) ?? 0u64
+    let nrhs = std.num.parse_u64(args[3]) ?? 0u64
+    let result = provide { lapack.native.Sys, lapack.native.GelsdLive, lapack.native.SvdLive } {
+        contract.measure_rank(m,n,nrhs,args[0]=="f32",if args[4]=="reuse" { .Reuse } else { .Solve })?
+    }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(result)}\n")? }
+}

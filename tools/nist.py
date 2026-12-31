@@ -41,7 +41,7 @@ HARNESS = r"""namespace SCOPE
 @derive(std.Json)
 priv struct Fit { rank: u64, coefficients: Vec<f64>, rss: f64, response_ss: f64 }
 
-priv fn fit(m: u64,width: u64,n: u64,data: [f64]) -> Fit needs { lapack.Qr } fails { lapack.Error } {
+priv fn fit(m: u64,width: u64,n: u64,data: [f64]) -> Fit needs { SERVICE } fails { lapack.Error } {
     let a = Vec.filled<f64>(m*n,1.0)
     let b = Vec.filled<f64>(m,0.0)
     for i in 0..m {
@@ -52,7 +52,19 @@ priv fn fit(m: u64,width: u64,n: u64,data: [f64]) -> Fit needs { lapack.Qr } fai
         }
     }
     let x = Vec.filled<f64>(n,0.0)
-    let rank = lapack.dleast_squares(m,n,1,a,n,b,1,mut x,1,1e-15)?
+    // Optional change of units for these full-column-rank StRD models only.
+    let scaled = a.clone()
+    let scale = Vec.filled<f64>(n,1.0)
+    if SCALE {
+        for j in 0..n {
+            for i in 0..m {
+                while a[i*n+j].abs()>scale[j] { scale[j] *= 2.0 }
+            }
+            for i in 0..m { scaled[i*n+j] /= scale[j] }
+        }
+    }
+    let rank = DRIVER(m,n,1,scaled,n,b,1,mut x,1,1e-15)?
+    for j in 0..n { x[j] /= scale[j] }
     let rss = 0.0f64
     let response_ss = 0.0f64
     for i in 0..m {
@@ -77,13 +89,16 @@ CALLS
 """
 
 
-def run(ws, kind, layer, models):
+def run(ws, kind, layer, models, scaled, svd=False):
     scope = "checks_" + kind
     calls = []
     for name, (m, width, n) in MODELS.items():
         values = [repr(v) + "f64" for row in models[name]["rows"] for v in row]
         calls.append(f"        results.push(fit({m},{width},{n},[" + ",".join(values) + "])?)")
     code = HARNESS.replace("SCOPE", scope).replace("LAYER", layer).replace("CALLS", "\n".join(calls))
+    code = code.replace("SERVICE", "lapack.Gelsd" if svd else "lapack.Qr")
+    code = code.replace("DRIVER", "lapack.Gelsd.dgelsd" if svd else "lapack.dleast_squares")
+    code = code.replace("SCALE", "true" if scaled else "false")
     (ws / "checks" / kind / "src" / "nist.blood").write_text(code, encoding="utf-8")
     exe = ws / (kind + (".exe" if os.name == "nt" else ""))
     subprocess.run([BLOOD, "build", scope+".nist.main", "--release", "-o", exe],
@@ -95,6 +110,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--portable-only", action="store_true")
+    parser.add_argument("--svd", action="store_true", help="also test SVD solves and direct GELSD")
+    parser.add_argument("--scale-columns", action="store_true",
+                        help="power-of-two column scaling for the full-rank NIST models only")
     args = parser.parse_args()
     for key in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
         os.environ[key] = "1"
@@ -104,9 +122,16 @@ def main():
         shutil.copyfile(ROOT / "workspace.blood", ws / "workspace.blood")
         for folder in ("lapack", "examples", "checks", "tests"):
             shutil.copytree(ROOT / folder, ws / folder, ignore=shutil.ignore_patterns(".blood", ".git"))
-        results = {"portable": run(ws, "portable", "lapack.QrRef", models)}
+        results = {"portable": run(ws, "portable", "lapack.QrRef", models, args.scale_columns)}
         if not args.portable_only:
-            results["accelerated"] = run(ws, "accelerated", "lapack.native.Sys, lapack.native.QrLive", models)
+            results["accelerated"] = run(ws, "accelerated", "lapack.native.Sys, lapack.native.QrLive", models, args.scale_columns)
+        if args.svd:
+            results["scalar"] = run(ws, "portable", "lapack.SvdRef, lapack.GelsdRef", models, args.scale_columns, True)
+            results["simd"] = run(ws, "portable", "lapack.SvdSimd, lapack.GelsdRef", models, args.scale_columns, True)
+            if not args.portable_only:
+                results["gesdd"] = run(ws, "accelerated",
+                                       "lapack.native.Sys, lapack.native.SvdLive, lapack.GelsdRef", models, args.scale_columns, True)
+                results["gelsd"] = run(ws, "accelerated", "lapack.native.Sys, lapack.native.GelsdLive", models, args.scale_columns, True)
     passed = True
     for kind, fits in results.items():
         for (name, model), fit in zip(models.items(), fits, strict=True):
@@ -123,7 +148,7 @@ def main():
             fit["passed"] = (fit["rank"] == MODELS[name][2] and max(errors) <= 1e-7
                              and metric <= (1e-8 if model["rss"] else 1e-12))
             passed &= fit["passed"]
-    report = {"passed": passed, "rtol": 1e-15, "sha256": {k: v["sha256"] for k, v in models.items()},
+    report = {"passed": passed, "scale_columns": args.scale_columns, "rtol": 1e-15, "sha256": {k: v["sha256"] for k, v in models.items()},
               "results": results}
     print(json.dumps(report, indent=2, allow_nan=False))
     if not passed:

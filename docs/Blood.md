@@ -1,8 +1,8 @@
 # What blood-lapack has taught us about Blood
 
-Working notes for the Blood maintainers · 31 December 2026 · through blood-lapack 0.6.0
+Working notes for the Blood maintainers · 31 December 2026 · through blood-lapack 0.7.0
 
-Can a single improvement to Blood BLAS speed up several independent algorithms? We tested that question by keeping the compiler, standard library and panel code fixed while changing the GEMM implementation. The SVD experiment then isolates two other operations, paired rotations and vector reductions. The symmetric eigensolver tests how much the same rotation helps when the data layout changes.
+Can a single improvement to Blood BLAS speed up several independent algorithms? We tested that question by keeping the compiler, standard library and panel code fixed while changing the GEMM implementation. The SVD experiment then isolates two other operations, paired rotations and vector reductions. The symmetric eigensolver tests how much the same rotation helps when the data layout changes. Finally, reusing the SVD for least squares connects the kernel measurements to the coefficients a user sees.
 
 ## One kernel, three algorithms
 
@@ -59,14 +59,36 @@ The two pure builds returned identical bits for 24,984 tested output elements on
 
 A [two-by-two regression](Eigen.md#the-small-eigenvalue-that-a-residual-missed) also exposed a mistake in our own convergence test. An off-diagonal entry below machine epsilon carried the entire negative eigenvalue. Switching to a threshold based on the geometric mean recovered its sign and magnitude. The example gives maintainers a small consumer test for future rotations, including their behavior near zero. It provides no evidence of a compiler defect.
 
+## When a small singular value changes the answer
+
+Our [QR example from 0.4.0](QR.md) left a question open. Two nearly identical columns gave rank two in Blood and rank one in LAPACK's DGELSY. Which answer should a user trust? In 0.7.0 we reused the thin SVD from 0.5.0 to make that decision visible.
+
+For A = [[1, 1], [0, 1.5×10⁻⁶]] and b = [0, 1.5×10⁻⁶], the weak direction has about 7.5×10⁻⁷ of the largest singular value. At a cutoff of 10⁻⁶, the Blood SVD solution has two coefficients near 5.625×10⁻¹³. At 10⁻⁸ the same factors return [−1, 1]. The original QR solver retains both directions at 10⁻⁶. The [standalone probe](../tools/probe_rank.c) shows something subtler. DGELSY and DGELSD both choose rank one, yet the former gives coefficients twice as large. Rank alone cannot describe which directions survived. The [100-digit comparison](../evidence/rank-reference.json) checks the requested truncated SVD solution independently.
+
+**What Blood made easy.** A [thin factor](../lapack/src/spectrum.blood) owns three vectors. Applications can select scalar Blood, SIMD Blood or native GESDD at factorization time. The subsequent solve borrows the same buffers without a provider or a native dependency. We changed the cutoff, solved additional right-hand sides and formed the pseudoinverse without rerunning the factorization. Both pure builds also passed their solve and pseudoinverse grids as WebAssembly in Chromium.
+
+| Linux f64, 64×64, rank 48, four RHS columns | Full solve, µs | Apply saved factors, µs |
+|---|---:|---:|
+| Scalar Blood | 14,536 | 37.19 |
+| SIMD Blood | 7,751 | 37.28 |
+| GESDD + Blood | 360 | 37.69 |
+| Direct GELSD | 262 | — |
+
+[Four rounds](../evidence/rank-linux-x64.json) on the same Linux host put the bulk of the cost in factorization. The SIMD path still needed nearly 30 times the direct GELSD time for a fresh solve on this case. All three reuse measurements time the same Blood code. Each application recorded two Blood allocations, 2,448 bytes and zero buffer copies. With repeated RHS batches, a small caller-owned workspace could remove those allocations. The timing does not establish the benefit of doing that.
+
+**A useful test for future BLAS work.** The solve contains two reductions, UᵀB and V times the scaled projection. Blood BLAS already has GEMV and GEMM in [the checked snapshot](https://github.com/anomalyco/blood/blob/b3b3ac58df3326d9992321c99a4e23195970d8d3/pkg/blas/blas.blood). Our [implementation](../lapack/src/svd_solve.blood) uses compensated f64 sums for both precisions. Benchmark any replacement against the saved-factor timings, then recheck small coefficients, unequal scales, non-unit strides, extreme RHS values and all four Penrose identities. No BLAS speedup is assumed.
+
+**Why keep an independent reference.** On [four NIST regressions](Rank.md#independent-checks), both pure SVD paths passed the original thresholds. Two native SVD paths missed the Pontius coefficient limit. The GESDD path also missed the Wampler2 residual limit. A separate, explicit change of column units brought all configurations inside the same limits on both Linux libraries. That finding supports retaining independent certificates alongside vendor comparisons. It gives no reason to change a user's column units silently or to attribute the discrepancy to the compiler.
+
+
 ## What could be reused
 
 1. **TRSM and SYRK contracts.** Both BLAS snapshots already expose NRM2, GEMV and GEMM. We needed [local triangular solves and symmetric updates](../lapack/src/kernels.blood). The [kernel tests](../lapack/src/kernels_tests.blood) cover left and right solves, transpose, ignored diagonals, padding, zero coefficients, unused triangles and scalar tails. They can serve as acceptance criteria for upstream primitives.
 2. **A consumer for testing kernels.** The [blocked QR update](../experiments/blocked/src/qr.blood) combines two GEMMs, one SYRK and one unit triangular solve. Its [independent checker](../tests/shared/src/qr_grid.blood) measures reconstruction, orthogonality and the effect of applying Q. Changing the same kernel can be checked against three factorizations without sharing their numerical oracles.
 3. **Small range probes.** The [LU](../tools/probe_subnormal.c) and [QR](../tools/probe_qr_range.c) programs reproduce numerical failures directly in the tested external libraries. They run without Blood. They show why successful vendor status alone is insufficient and why we retained a pure reference layer.
 
-Blood’s service model let the same consumer choose the portable, blocked or native implementation. The pure checks also ran in Chromium. The native layer still needed explicit layout conversion, checked workspace lengths and platform linking. The next comparison should include actual Windows x64 and Apple Silicon results, rank decisions on badly scaled inputs and the cost of packing across a wider range of shapes.
+Blood’s service model let the same consumer choose the portable, blocked or native implementation. The pure checks also ran in Chromium. The native layer still needed explicit layout conversion, checked workspace lengths and platform linking. The [0.6.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53028012922) passed Linux and Windows. GitHub cancelled the Apple Silicon job before assigning a runner. For 0.7.0, the Linux cross-build checks establish object generation and Windows symbol resolution. Native Windows and Apple Silicon measurements are still needed.
 
 ## Reproduce
 
-Start with the [platform instructions](Platforms.md). Run `python3 tools/verify.py --ci --bench --browser` and `python3 experiments/blocked/compare.py --ci --rounds 4 --browser`. Run `python3 tools/svd.py --isolate --rounds 5` for the SVD comparison and `python3 tools/eigen.py --rounds 6` for symmetric eigenproblems. The [SVD guide](SVD.md) describes the high-precision check. The [QR guide](QR.md) documents the external NIST data and the rank cutoff. Earlier results remain in their original release files so the history can be checked independently.
+Start with the [platform instructions](Platforms.md). Run `python3 tools/verify.py --ci --bench --browser` and `python3 experiments/blocked/compare.py --ci --rounds 4 --browser`. Run `python3 tools/svd.py --isolate --rounds 5` for the SVD comparison and `python3 tools/eigen.py --rounds 6` for symmetric eigenproblems. Run `python3 tools/rank.py --rounds 4` for SVD solves and factor reuse. The [rank guide](Rank.md) includes the high-precision and NIST experiments. The [SVD guide](SVD.md) describes the high-precision check. The [QR guide](QR.md) documents the external NIST data and the rank cutoff. Earlier results remain in their original release files so the history can be checked independently.

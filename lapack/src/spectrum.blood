@@ -1,0 +1,115 @@
+/// Numerical rank and spectral condition diagnostics shared by both precisions.
+namespace lapack
+
+/// condition2 uses every returned singular value, independently of rtol.
+/// retained_condition2 uses the last retained value. An empty or all-zero
+/// spectrum uses +infinity for both conditions and zero for rcond2.
+@derive(Copy)
+pub struct Spectrum {
+    rank: u64, sigma_max: f64, sigma_min: f64,
+    min_retained: f64, max_discarded: f64,
+    condition2: f64, rcond2: f64, retained_condition2: f64,
+}
+
+priv fn cutoff(rtol: f64) fails { Error } {
+    if !rtol.is_finite() || rtol<0.0 || rtol>=1.0 { fail Error.InvalidTolerance }
+}
+
+priv fn diagnostics(rank: u64,hi: f64,lo: f64,kept: f64,dropped: f64) -> Spectrum {
+    Spectrum {
+        rank, sigma_max: hi, sigma_min: lo, min_retained: kept, max_discarded: dropped,
+        condition2: if lo>0.0 { hi/lo } else { std.f64.INFINITY },
+        rcond2: if hi>0.0 { lo/hi } else { 0.0 },
+        retained_condition2: if rank>0 { hi/kept } else { std.f64.INFINITY },
+    }
+}
+
+/// Pass only the singular values, without padding. Equality at the cutoff
+/// is discarded. At zero tolerance even a nonzero subnormal is retained.
+pub fn sspectrum(values: [f32],rtol: f64) -> Spectrum fails { Error } {
+    cutoff(rtol)?
+    let k = values.len()
+    if k==0 { return diagnostics(0,0.0,0.0,0.0,0.0) }
+    let hi = values[0].to_f64()
+    let rank = 0u64
+    for j in 0..k {
+        let v = values[j].to_f64()
+        if !v.is_finite() || v<0.0 || (j>0 && v>values[j-1].to_f64()) {
+            fail Error.InvalidSpectrum { index: j }
+        }
+        if v>0.0 && (rtol==0.0 || v/hi>rtol) { rank += 1 }
+    }
+    let kept = if rank>0 { values[rank-1].to_f64() } else { 0.0 }
+    let dropped = if rank<k { values[rank].to_f64() } else { 0.0 }
+    diagnostics(rank,hi,values[k-1].to_f64(),kept,dropped)
+}
+
+/// Reusable thin SVD with contiguous, row-major U and Vᵀ. Treat as read-only.
+pub struct ThinSvd32 {
+    m: u64, n: u64, values: Vec<f32>, u: Vec<f32>, vt: Vec<f32>,
+}
+
+pub fn sfactor_svd(m: u64,n: u64,a: [f32],lda: u64) -> ThinSvd32
+    needs { Svd } fails { Error } {
+    kernels.span(m,n,lda,a.len())?
+    let k = qr.count(m,n)
+    let values = Vec.filled<f32>(k,0.0)
+    let u = Vec.filled<f32>(m*k,0.0)
+    let vt = Vec.filled<f32>(k*n,0.0)
+    Svd.sgesdd(m,n,a,lda,mut values,mut u,k,mut vt,n)?
+    ThinSvd32 { m,n,values: move values,u: move u,vt: move vt }
+}
+
+priv fn sinspect(f: ThinSvd32,rtol: f64) -> Spectrum fails { Error } {
+    let k = qr.count(f.m,f.n)
+    kernels.span(f.m,k,k,f.u.len())?
+    kernels.span(k,f.n,f.n,f.vt.len())?
+    qr.space(k,f.values.len())?
+    if f.values.len()!=k { fail Error.InvalidSpectrum { index: k } }
+    sspectrum(f.values,rtol)?
+}
+
+/// Pass only the singular values, without padding. Equality at the cutoff
+/// is discarded. At zero tolerance even a nonzero subnormal is retained.
+pub fn dspectrum(values: [f64],rtol: f64) -> Spectrum fails { Error } {
+    cutoff(rtol)?
+    let k = values.len()
+    if k==0 { return diagnostics(0,0.0,0.0,0.0,0.0) }
+    let hi = values[0]
+    let rank = 0u64
+    for j in 0..k {
+        let v = values[j]
+        if !v.is_finite() || v<0.0 || (j>0 && v>values[j-1]) {
+            fail Error.InvalidSpectrum { index: j }
+        }
+        if v>0.0 && (rtol==0.0 || v/hi>rtol) { rank += 1 }
+    }
+    let kept = if rank>0 { values[rank-1] } else { 0.0 }
+    let dropped = if rank<k { values[rank] } else { 0.0 }
+    diagnostics(rank,hi,values[k-1],kept,dropped)
+}
+
+/// Reusable thin SVD with contiguous, row-major U and Vᵀ. Treat as read-only.
+pub struct ThinSvd64 {
+    m: u64, n: u64, values: Vec<f64>, u: Vec<f64>, vt: Vec<f64>,
+}
+
+pub fn dfactor_svd(m: u64,n: u64,a: [f64],lda: u64) -> ThinSvd64
+    needs { Svd } fails { Error } {
+    kernels.span(m,n,lda,a.len())?
+    let k = qr.count(m,n)
+    let values = Vec.filled<f64>(k,0.0)
+    let u = Vec.filled<f64>(m*k,0.0)
+    let vt = Vec.filled<f64>(k*n,0.0)
+    Svd.dgesdd(m,n,a,lda,mut values,mut u,k,mut vt,n)?
+    ThinSvd64 { m,n,values: move values,u: move u,vt: move vt }
+}
+
+priv fn dinspect(f: ThinSvd64,rtol: f64) -> Spectrum fails { Error } {
+    let k = qr.count(f.m,f.n)
+    kernels.span(f.m,k,k,f.u.len())?
+    kernels.span(k,f.n,f.n,f.vt.len())?
+    qr.space(k,f.values.len())?
+    if f.values.len()!=k { fail Error.InvalidSpectrum { index: k } }
+    dspectrum(f.values,rtol)?
+}

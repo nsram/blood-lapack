@@ -1,0 +1,29 @@
+namespace checks_accelerated
+
+test "SvdLive reuses factors and returns the inverse of the retained matrix" {
+    provide { lapack.native.Sys, lapack.native.SvdLive } { contract.rank_reuse()? }
+}
+
+test "SvdLive spectral drivers reject invalid inputs before committing" {
+    provide { lapack.native.Sys, lapack.native.SvdLive } { contract.rank_reject()? }
+}
+
+test "SvdLive handles extreme projections and rejects an overflowing inverse" {
+    provide { lapack.native.Sys, lapack.native.SvdLive } { contract.rank_range()? }
+}
+
+test "SvdLive distinguishes pivoted QR from the singular value cutoff" {
+    provide { lapack.native.Sys, lapack.native.SvdLive, lapack.GelsdRef, lapack.native.QrLive } { contract.rank_disagreement()? }
+}
+
+test "SvdLive solves empty problems and rejects a nonfinite RHS" {
+    provide { lapack.native.Sys, lapack.native.SvdLive, lapack.GelsdRef } { contract.rank_empty()? }
+}
+
+test "GelsdLive distinguishes pivoted QR from the singular value cutoff" {
+    provide { lapack.native.Sys, lapack.native.GelsdLive, lapack.native.QrLive } { contract.rank_disagreement()? }
+}
+
+test "GelsdLive solves empty problems and rejects a nonfinite RHS" {
+    provide { lapack.native.Sys, lapack.native.GelsdLive } { contract.rank_empty()? }
+}

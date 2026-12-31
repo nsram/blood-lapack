@@ -274,3 +274,30 @@ int32_t blapack_dsyevd(int32_t vectors, int32_t n, double *a, double *w,
     return LAPACKE_dsyevd_work(LAPACK_COL_MAJOR, job, uplo, n, a, n, w, work, lwork, iwork, liwork);
 #endif
 }
+
+/* One-shot least squares. B has max(m,n) rows for the in-place solution. */
+int32_t blapack_sgelsd(int32_t m, int32_t n, int32_t nrhs, float *a, float *b, float *s,
+                       float rcond, blapack_int *rank, float *work, int32_t lwork, blapack_int *iwork) {
+    blapack_int h = m > n ? m : n;
+#if defined(__APPLE__)
+    blapack_int rows = m, cols = n, r = nrhs, ld = m, len = lwork, info = 0;
+    sgelsd_(&rows, &cols, &r, a, &ld, b, &h, s, &rcond, rank, work, &len, iwork, &info);
+    return info;
+#else
+    return LAPACKE_sgelsd_work(LAPACK_COL_MAJOR, m, n, nrhs, a, m, b, h, s,
+                               rcond, rank, work, lwork, iwork);
+#endif
+}
+
+int32_t blapack_dgelsd(int32_t m, int32_t n, int32_t nrhs, double *a, double *b, double *s,
+                       double rcond, blapack_int *rank, double *work, int32_t lwork, blapack_int *iwork) {
+    blapack_int h = m > n ? m : n;
+#if defined(__APPLE__)
+    blapack_int rows = m, cols = n, r = nrhs, ld = m, len = lwork, info = 0;
+    dgelsd_(&rows, &cols, &r, a, &ld, b, &h, s, &rcond, rank, work, &len, iwork, &info);
+    return info;
+#else
+    return LAPACKE_dgelsd_work(LAPACK_COL_MAJOR, m, n, nrhs, a, m, b, h, s,
+                               rcond, rank, work, lwork, iwork);
+#endif
+}

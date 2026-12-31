@@ -1,6 +1,6 @@
 Package {
     name: "lapack.native"
-    version: "0.6.0"
+    version: "0.7.0"
     src: "src"
     caps: []
     deps: [Dep { name: "lapack" }]
@@ -10,7 +10,8 @@ Package {
                   "blapack_sgesv", "blapack_dgesv",
                   "blapack_sgeqrf", "blapack_dgeqrf", "blapack_sgeqp3", "blapack_dgeqp3",
                   "blapack_sorgqr", "blapack_dorgqr", "blapack_sormqr", "blapack_dormqr",
-                  "blapack_sgesdd", "blapack_dgesdd", "blapack_ssyevd", "blapack_dsyevd"]
+                  "blapack_sgesdd", "blapack_dgesdd", "blapack_ssyevd", "blapack_dsyevd",
+                  "blapack_sgelsd", "blapack_dgelsd"]
         linux: Link {
             c_sources: ["bridge.c"]
             libs: ["lapacke"]

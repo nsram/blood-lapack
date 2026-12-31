@@ -32,7 +32,7 @@ blood run checks_accelerated.sweep.main --release
 python3 tools/verify.py --bench > macos-arm64.json
 ```
 
-The first required native evidence is a successful SDK build and link, then 93 passing tests plus 744 Cholesky factorizations, 336 Cholesky solves, 648 LU observations, 328 QR cases and 224 least-squares checks per provider. Also expect 1,445 SVD observations for each of scalar Blood, SIMD Blood and native LAPACK. Each symmetric eigenvalue grid has 1,152 inputs and 2,304 calls. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
+The first required native evidence is a successful SDK build and link, then 112 passing tests plus 744 Cholesky factorizations, 336 Cholesky solves, 648 LU observations, 328 QR cases and 224 least-squares checks per provider. Also expect 1,445 SVD observations for each of scalar Blood, SIMD Blood and native LAPACK. Each symmetric eigenvalue grid has 1,152 inputs and 2,304 calls. The SVD solve grids add 896 fits and 336 pseudoinverses across the providers. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
 
 ## Windows x64 · native verification pending
 
@@ -67,8 +67,10 @@ blood build checks_portable.svd_simd.main --target wasm32-wasip1 --release -o si
 blood build checks_portable.eigen.main --target wasm32-wasip1 --release -o eigen.wasm
 blood build checks_portable.eigen_simd.main --target wasm32-wasip1 --release -o eigen-simd.wasm
 blood build checks_portable.eigen_compare.main --target wasm32-wasip1 --release -o eigen-compare.wasm
+blood build checks_portable.rank.main --target wasm32-wasip1 --release -o rank.wasm
+blood build checks_portable.rank_simd.main --target wasm32-wasip1 --release -o rank-simd.wasm
 python3 tools/browser.py contract.wasm sweep.wasm --lu lu.wasm --qr qr.wasm --svd svd.wasm simd.wasm \
-  --eigen eigen.wasm eigen-simd.wasm --eigen-compare eigen-compare.wasm
+  --eigen eigen.wasm eigen-simd.wasm --eigen-compare eigen-compare.wasm --rank rank.wasm rank-simd.wasm
 ```
 
 ## ABI and storage
@@ -77,15 +79,15 @@ python3 tools/browser.py contract.wasm sweep.wasm --lu lu.wasm --qr qr.wasm --sv
 
 The C boundary checks that the declared LAPACK integer size is 32 bits. It cannot check a separately loaded binary against its headers. Both Linux and Windows use the LAPACKE column-major `_work` calls. The Cholesky factor stays in place. POTRS in the native Blood layer packs the RHS as columns of length n, except for a contiguous single column. The C bridge receives this buffer and uses the same swapped UPLO as POTRF. General LU packs the entire active matrix and any RHS in column-major order. It passes one-based LP64 pivots directly. See [LU storage and numerical safeguards](LU.md).
 
-The [thin SVD provider](SVD.md) uses GESDD with JOBZ=S. It packs a private copy of the input and queries the vendor work array length. The [symmetric eigenvalue provider](Eigen.md) packs the selected triangle into the column-major lower triangle and queries both real and integer workspace lengths for SYEVD. Vendor routines may allocate internally. Only the optional native package authorizes the 22 foreign functions. Installing trusted, ABI-compatible numerical libraries remains the host's responsibility.
+The [thin SVD provider](SVD.md) uses GESDD with JOBZ=S. It packs a private copy of the input and queries the vendor work array length. The [symmetric eigenvalue provider](Eigen.md) packs the selected triangle into the column-major lower triangle and queries both real and integer workspace lengths for SYEVD. The [direct GELSD driver](Rank.md) packs B into columns of length `max(m,n)` and requests the vendor workspace before solving. Vendor routines may allocate internally. Only the optional native package authorizes the 24 foreign functions. Installing trusted, ABI-compatible numerical libraries remains the host's responsibility.
 
 ## Cross-build checks from Linux
 
-The 0.6.0 object checks use `checks_accelerated.eigen.main` and `checks_portable.eigen_simd.main` from the root workspace. For each entry and each target `macos-arm64` and `windows-x64`, emit IR and compile every shard with the exact flags from Blood's manifest. The following example uses Bash, Clang 19 and a fresh output directory.
+The 0.7.0 object checks use `checks_accelerated.rank.main`, `checks_accelerated.gelsd.main` and `checks_portable.rank_simd.main` from the root workspace. For each entry and each target `macos-arm64` and `windows-x64`, emit IR and compile every shard with the exact flags from Blood's manifest. The following example uses Bash, Clang 19 and a fresh output directory.
 
 ```bash
 target=macos-arm64
-entry=checks_accelerated.eigen.main
+entry=checks_accelerated.rank.main
 dir="ir-$target-$entry"
 blood build "$entry" --release --target "$target" --emit ir -o "$dir"
 read -r -a flags <<< "$(sed -n 's/^cflags: //p' "$dir/MANIFEST.txt")"
@@ -94,12 +96,13 @@ for source in "$dir"/*.ll; do
 done
 ```
 
-For the Windows bridge probe, set `OPENBLAS_DIR` to the extracted x64 ZIP root and `MINGW_INCLUDE` to the MinGW-w64 common include directory on Linux. The GNU compatibility option lets the MSVC-targeting compiler consume those test headers. This probe builds a DLL without a runtime entry point. It verifies symbol resolution only.
+For the Windows bridge probe, set `OPENBLAS_DIR` to the extracted x64 ZIP root and `MINGW_INCLUDE` to the MinGW-w64 common include directory on Linux. The GNU compatibility option lets the MSVC-targeting compiler consume those test headers. This probe builds a DLL without a runtime entry point. It verifies symbol resolution only. The new floating-point argument needs the MSVC `_fltused` marker. A normal application links the CRT. The isolated link check supplies that marker locally because it explicitly excludes the CRT.
 
 ```bash
 clang --target=x86_64-pc-windows-msvc -fms-runtime-lib=dll -fgnuc-version=4.2.1 \
   -isystem "$MINGW_INCLUDE" -I"$OPENBLAS_DIR/include" -O3 \
   -c lapack/native/bridge.c -o bridge.obj
+printf 'int _fltused = 0x9875;\n' | clang --target=x86_64-pc-windows-msvc -x c -c -o marker.obj -
 lld-link /dll /noentry /nodefaultlib /out:probe.dll \
   /export:blapack_spotrf /export:blapack_dpotrf /export:blapack_spotrs /export:blapack_dpotrs \
   /export:blapack_sgetrf /export:blapack_dgetrf /export:blapack_sgetrs /export:blapack_dgetrs \
@@ -107,7 +110,8 @@ lld-link /dll /noentry /nodefaultlib /out:probe.dll \
   /export:blapack_sgeqrf /export:blapack_dgeqrf /export:blapack_sgeqp3 /export:blapack_dgeqp3 \
   /export:blapack_sorgqr /export:blapack_dorgqr /export:blapack_sormqr /export:blapack_dormqr \
   /export:blapack_sgesdd /export:blapack_dgesdd \
-  /export:blapack_ssyevd /export:blapack_dsyevd bridge.obj "$OPENBLAS_DIR/lib/libopenblas.lib"
+  /export:blapack_ssyevd /export:blapack_dsyevd \
+  /export:blapack_sgelsd /export:blapack_dgelsd bridge.obj marker.obj "$OPENBLAS_DIR/lib/libopenblas.lib"
 objdump -p probe.dll
-objdump -p "$OPENBLAS_DIR/bin/libopenblas.dll" | grep -E 'LAPACKE_[ds](potr[fs]|getr[fs]|gesv|geqrf|geqp3|orgqr|ormqr|gesdd|syevd)_work$'
+objdump -p "$OPENBLAS_DIR/bin/libopenblas.dll" | grep -E 'LAPACKE_[ds](potr[fs]|getr[fs]|gesv|geqrf|geqp3|orgqr|ormqr|gesdd|syevd|gelsd)_work$'
 ```

@@ -1,0 +1,25 @@
+namespace lapack
+
+/// Rank-only driver result for callers choosing between a Blood SVD solve
+/// and direct vendor GELSD. Both return the solution in the caller's X.
+pub service Gelsd {
+    fn sgelsd(m: u64,n: u64,nrhs: u64,a: [f32],lda: u64,b: [f32],ldb: u64,
+        mut x: [f32],ldx: u64,rtol: f64) -> u64 fails { Error }
+    fn dgelsd(m: u64,n: u64,nrhs: u64,a: [f64],lda: u64,b: [f64],ldb: u64,
+        mut x: [f64],ldx: u64,rtol: f64) -> u64 fails { Error }
+}
+
+/// Uses the chosen Svd layer. The direct native driver can make different
+/// decisions close to a cutoff or at the limit of the floating-point range.
+pub layer GelsdRef: Gelsd needs { Svd } {
+    fn sgelsd(m: u64,n: u64,nrhs: u64,a: [f32],lda: u64,b: [f32],ldb: u64,
+        mut x: [f32],ldx: u64,rtol: f64) -> u64 fails { Error } {
+        let info = ssvd_least_squares(m,n,nrhs,a,lda,b,ldb,mut x,ldx,rtol)?
+        info.rank
+    }
+    fn dgelsd(m: u64,n: u64,nrhs: u64,a: [f64],lda: u64,b: [f64],ldb: u64,
+        mut x: [f64],ldx: u64,rtol: f64) -> u64 fails { Error } {
+        let info = dsvd_least_squares(m,n,nrhs,a,lda,b,ldb,mut x,ldx,rtol)?
+        info.rank
+    }
+}

@@ -153,6 +153,51 @@ def svd_summary(out, md, providers):
     write_csv(out / "svd-samples.csv", samples)
 
 
+def rank_summary(out, md, providers):
+    if not providers:
+        return
+    md.extend(["", "### Minimum-norm least squares and pseudoinverses", "",
+               "| Build | Type | Solves | Forward | Stationarity | Inverses | APA | PAP | AP symmetry | PA symmetry | P B |",
+               "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"])
+    fits, inverses, timings, samples = [], [], [], []
+    by_job = {}
+    for name, data in providers.items():
+        stats = data.get("accuracy", {})
+        for typ, solve in stats.get("fits", {}).items():
+            inv = stats.get("pinv", {}).get(typ, {})
+            cells = " | ".join(f"{inv[k]:.2e}" if k in inv else "—"
+                               for k in ("apa", "pap", "ap_sym", "pa_sym", "solution"))
+            md.append(f"| {name} | {typ} | {solve['count']} | {solve['forward']:.2e} | "
+                      f"{solve['stationarity']:.2e} | {inv.get('count', 0)} | {cells} |")
+        for group, rows in (("fits", fits), ("pinv", inverses)):
+            for row in stats.get("cases", {}).get(group, []):
+                eps = 2**-23 if row["single"] else 2**-52
+                rows.append(dict(provider=name, **row, tolerance=50*max(row["m"], row["n"])*eps))
+        for rec in data.get("timings", []):
+            key = (rec["precision"], rec["m"], rec["n"], rec["nrhs"], rec["job"])
+            by_job.setdefault(key, {})[name] = rec
+            timings.append(dict(provider=name, **{k: v for k, v in rec.items() if k != "times_ns"}))
+            for i, ns in enumerate(rec["times_ns"], 1):
+                samples.append(dict(provider=name, precision=key[0], m=key[1], n=key[2],
+                                    nrhs=key[3], job=key[4], trial=i, ns=ns))
+    md.extend(["", "All errors are maxima. P denotes the pseudoinverse. GESDD uses Blood for the solve. "
+               "Direct GELSD only returns a solution and rank.", "",
+               "| Type | Shape | RHS | Job | Scalar µs | SIMD µs | GESDD µs | GELSD µs | Blood heap KiB | Peak MiB |",
+               "|---|---|---:|---|---:|---:|---:|---:|---:|---:|"])
+    for (typ, m, n, rhs, job), group in by_job.items():
+        names = ("scalar", "simd", "gesdd", "gelsd")
+        cells = " | ".join(f"{group[p]['median_ns']/1000:.2f}" if p in group else "—" for p in names)
+        peaks = " / ".join(mib(group[p]["peak_rss_bytes"]) for p in names if p in group)
+        heap = " / ".join(f"{group[p]['max_blood_bytes']/1024:.2f}" for p in names if p in group)
+        md.append(f"| {typ} | {m}×{n} | {rhs} | {job} | {cells} | {heap} | {peaks} |")
+    md.extend(["", "Solve includes factorization. Reuse times the same Blood application on existing factors. "
+               "Memory follows the timings in column order. RSS includes setup and Blood counters exclude vendor allocations."])
+    write_csv(out / "rank-fits.csv", fits)
+    write_csv(out / "rank-pinv.csv", inverses)
+    write_csv(out / "rank-timings.csv", timings)
+    write_csv(out / "rank-samples.csv", samples)
+
+
 def eigen_summary(out, md, providers):
     if not providers:
         return
@@ -257,6 +302,7 @@ def save(out, result):
     qr_summary(out, md, providers)
     svd_summary(out, md, result.get("svd", {}))
     eigen_summary(out, md, result.get("eigen", {}))
+    rank_summary(out, md, result.get("rank", {}))
     if "eigen_comparison" in result:
         comparison = result["eigen_comparison"]
         md.extend(["", f"Scalar and SIMD bit differences on this runner totaled {comparison['mismatches']:,} "

@@ -1,0 +1,195 @@
+/// Minimum-norm solves and pseudoinverses from the same truncated thin SVD.
+namespace lapack
+
+// Compensate both reductions in f64, including the single-precision path.
+@inline(always)
+priv fn add_term(sum: f64,correction: f64,term: f64) -> (f64,f64) {
+    let next = sum+term
+    let error = if sum.abs()>=term.abs() { (sum-next)+term } else { (term-next)+sum }
+    (next,correction+error)
+}
+
+/// Solve using a previously computed thin SVD. X is n by nrhs. All
+/// coefficients are staged until every right-hand side succeeds.
+pub fn ssvd_solve(f: ThinSvd32,nrhs: u64,b: [f32],ldb: u64,mut x: [f32],ldx: u64,rtol: f64)
+    -> Spectrum fails { Error } {
+    let info = sinspect(f,rtol)?
+    kernels.span(f.n,nrhs,ldx,x.len())?
+    lu.scheck_rhs(f.m,nrhs,b,ldb)?
+    if f.n==0 || nrhs==0 { return info }
+    let k = f.values.len()
+    let y = Vec.filled<f64>(info.rank,0.0)
+    let staged = Vec.filled<f32>(f.n*nrhs,0.0f32)
+    for col in 0..nrhs {
+        for j in 0..info.rank {
+            let sum = 0.0f64
+            let correction = 0.0f64
+            for i in 0..f.m {
+                let rhs = b[i*ldb+col].to_f64()
+                let (next,err) = add_term(sum,correction,f.u[i*k+j].to_f64()*rhs)
+                sum = next
+                correction = err
+            }
+            // Dividing after the projection can succeed even when 1/sigma overflows.
+            y[j] = (sum+correction)/f.values[j].to_f64()
+            if !y[j].is_finite() { fail Error.ArithmeticFailure }
+        }
+        for i in 0..f.n {
+            let sum = 0.0f64
+            let correction = 0.0f64
+            for j in 0..info.rank {
+                let (next,err) = add_term(sum,correction,f.vt[j*f.n+i].to_f64()*y[j])
+                sum = next
+                correction = err
+            }
+            let value = (sum+correction).to_f32()
+            if !value.is_finite() { fail Error.ArithmeticFailure }
+            staged[i*nrhs+col] = value
+        }
+    }
+    for i in 0..f.n { for col in 0..nrhs { x[i*ldx+col] = staged[i*nrhs+col] } }
+    info
+}
+
+/// One-shot SVD solve. Input A is m by n and B is m by nrhs.
+pub fn ssvd_least_squares(m: u64,n: u64,nrhs: u64,a: [f32],lda: u64,b: [f32],ldb: u64,
+    mut x: [f32],ldx: u64,rtol: f64) -> Spectrum needs { Svd } fails { Error } {
+    cutoff(rtol)?
+    kernels.span(n,nrhs,ldx,x.len())?
+    kernels.span(m,nrhs,ldb,b.len())?
+    let f = sfactor_svd(m,n,a,lda)?
+    ssvd_solve(f,nrhs,b,ldb,mut x,ldx,rtol)?
+}
+
+/// Form the n by m Moore–Penrose inverse of the retained matrix.
+/// Work directly with U and V, without constructing an m by m identity.
+pub fn ssvd_pinv(f: ThinSvd32,mut inv: [f32],ld: u64,rtol: f64) -> Spectrum fails { Error } {
+    let info = sinspect(f,rtol)?
+    kernels.span(f.n,f.m,ld,inv.len())?
+    if f.m==0 || f.n==0 { return info }
+    let k = f.values.len()
+    let staged = Vec.filled<f32>(f.n*f.m,0.0f32)
+    let y = Vec.filled<f64>(info.rank,0.0)
+    for col in 0..f.m {
+        for j in 0..info.rank { y[j] = f.u[col*k+j].to_f64()/f.values[j].to_f64() }
+        for i in 0..f.n {
+            let sum = 0.0f64
+            let correction = 0.0f64
+            for j in 0..info.rank {
+                let (next,err) = add_term(sum,correction,f.vt[j*f.n+i].to_f64()*y[j])
+                sum = next
+                correction = err
+            }
+            let value = (sum+correction).to_f32()
+            if !value.is_finite() { fail Error.ArithmeticFailure }
+            staged[i*f.m+col] = value
+        }
+    }
+    for i in 0..f.n { for j in 0..f.m { inv[i*ld+j] = staged[i*f.m+j] } }
+    info
+}
+
+pub fn spinv(m: u64,n: u64,a: [f32],lda: u64,mut inv: [f32],ld: u64,rtol: f64)
+    -> Spectrum needs { Svd } fails { Error } {
+    cutoff(rtol)?
+    kernels.span(n,m,ld,inv.len())?
+    let f = sfactor_svd(m,n,a,lda)?
+    ssvd_pinv(f,mut inv,ld,rtol)?
+}
+
+/// Solve using a previously computed thin SVD. X is n by nrhs. All
+/// coefficients are staged until every right-hand side succeeds.
+pub fn dsvd_solve(f: ThinSvd64,nrhs: u64,b: [f64],ldb: u64,mut x: [f64],ldx: u64,rtol: f64)
+    -> Spectrum fails { Error } {
+    let info = dinspect(f,rtol)?
+    kernels.span(f.n,nrhs,ldx,x.len())?
+    lu.dcheck_rhs(f.m,nrhs,b,ldb)?
+    if f.n==0 || nrhs==0 { return info }
+    let k = f.values.len()
+    let y = Vec.filled<f64>(info.rank,0.0)
+    let staged = Vec.filled<f64>(f.n*nrhs,0.0)
+    for col in 0..nrhs {
+        // Leave exponent headroom for Uᵀb. Detect lost entries on scaling.
+        let peak = 0.0f64
+        for i in 0..f.m {
+            let v = b[i*ldb+col].abs()
+            if v>peak { peak = v }
+        }
+        let scale = if peak>1e290 { 1.0f64/18446744073709551616.0 }
+            else if peak>0.0 && peak<1e-290 { 18446744073709551616.0f64 } else { 1.0f64 }
+        for j in 0..info.rank {
+            let sum = 0.0f64
+            let correction = 0.0f64
+            for i in 0..f.m {
+                let rhs = b[i*ldb+col]*scale
+                if scale!=1.0 && rhs/scale!=b[i*ldb+col] { fail Error.ArithmeticFailure }
+                let (next,err) = add_term(sum,correction,f.u[i*k+j]*rhs)
+                sum = next
+                correction = err
+            }
+            // Dividing after the projection can succeed even when 1/sigma overflows.
+            y[j] = (sum+correction)/f.values[j]/scale
+            if !y[j].is_finite() { fail Error.ArithmeticFailure }
+        }
+        for i in 0..f.n {
+            let sum = 0.0f64
+            let correction = 0.0f64
+            for j in 0..info.rank {
+                let (next,err) = add_term(sum,correction,f.vt[j*f.n+i]*y[j])
+                sum = next
+                correction = err
+            }
+            let value = (sum+correction)
+            if !value.is_finite() { fail Error.ArithmeticFailure }
+            staged[i*nrhs+col] = value
+        }
+    }
+    for i in 0..f.n { for col in 0..nrhs { x[i*ldx+col] = staged[i*nrhs+col] } }
+    info
+}
+
+/// One-shot SVD solve. Input A is m by n and B is m by nrhs.
+pub fn dsvd_least_squares(m: u64,n: u64,nrhs: u64,a: [f64],lda: u64,b: [f64],ldb: u64,
+    mut x: [f64],ldx: u64,rtol: f64) -> Spectrum needs { Svd } fails { Error } {
+    cutoff(rtol)?
+    kernels.span(n,nrhs,ldx,x.len())?
+    kernels.span(m,nrhs,ldb,b.len())?
+    let f = dfactor_svd(m,n,a,lda)?
+    dsvd_solve(f,nrhs,b,ldb,mut x,ldx,rtol)?
+}
+
+/// Form the n by m Moore–Penrose inverse of the retained matrix.
+/// Work directly with U and V, without constructing an m by m identity.
+pub fn dsvd_pinv(f: ThinSvd64,mut inv: [f64],ld: u64,rtol: f64) -> Spectrum fails { Error } {
+    let info = dinspect(f,rtol)?
+    kernels.span(f.n,f.m,ld,inv.len())?
+    if f.m==0 || f.n==0 { return info }
+    let k = f.values.len()
+    let staged = Vec.filled<f64>(f.n*f.m,0.0)
+    let y = Vec.filled<f64>(info.rank,0.0)
+    for col in 0..f.m {
+        for j in 0..info.rank { y[j] = f.u[col*k+j]/f.values[j] }
+        for i in 0..f.n {
+            let sum = 0.0f64
+            let correction = 0.0f64
+            for j in 0..info.rank {
+                let (next,err) = add_term(sum,correction,f.vt[j*f.n+i]*y[j])
+                sum = next
+                correction = err
+            }
+            let value = (sum+correction)
+            if !value.is_finite() { fail Error.ArithmeticFailure }
+            staged[i*f.m+col] = value
+        }
+    }
+    for i in 0..f.n { for j in 0..f.m { inv[i*ld+j] = staged[i*f.m+j] } }
+    info
+}
+
+pub fn dpinv(m: u64,n: u64,a: [f64],lda: u64,mut inv: [f64],ld: u64,rtol: f64)
+    -> Spectrum needs { Svd } fails { Error } {
+    cutoff(rtol)?
+    kernels.span(n,m,ld,inv.len())?
+    let f = dfactor_svd(m,n,a,lda)?
+    dsvd_pinv(f,mut inv,ld,rtol)?
+}

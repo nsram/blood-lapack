@@ -25,7 +25,7 @@ Choose a finite `0 ≤ rtol < 1`. Starting with the leading diagonal of pivoted 
 
 The driver applies Qᵀ to B without forming Q. At full column rank it solves an upper triangular system. Otherwise it factors the transpose of the retained rows of R, solves a smaller triangular system and rotates a zero-padded solution back. This gives the minimum-norm solution of the retained system. Two identical columns with response twice either column give [1, 1]. Small directions discarded by the cutoff can change the residual.
 
-**A measured difference from [DGELSY](https://www.netlib.org/lapack/explore-html/dc/d8b/group__gelsy_ga6d1d46ead18df76e993cd4eda6dc1bbb.html).** For A = [[1, 1], [0, 1.5×10⁻⁶]], B = [0, 1.5×10⁻⁶] and tolerance 10⁻⁶, both Blood drivers selected rank two with X ≈ [−1, 1]. Direct DGELSY selected rank one on both Linux libraries. GELSY uses a condition estimate. The current diagonal rule is simpler and can retain a poorly conditioned direction. The native provider supplies QR operations and shares the Blood rank rule.
+**A measured difference from [DGELSY](https://www.netlib.org/lapack/explore-html/dc/d8b/group__gelsy_ga6d1d46ead18df76e993cd4eda6dc1bbb.html).** For A = [[1, 1], [0, 1.5×10⁻⁶]], B = [0, 1.5×10⁻⁶] and tolerance 10⁻⁶, both Blood drivers selected rank two with X ≈ [−1, 1]. Direct DGELSY selected rank one on both Linux libraries. GELSY uses a condition estimate. The current diagonal rule is simpler and can retain a poorly conditioned direction. The native provider supplies QR operations and shares the Blood rank rule. Version 0.7.0 adds a [spectral cutoff](Rank.md) that selects rank one for this example. Its coefficients differ from those of GELSY even at the same rank.
 
 ## Verified accuracy
 

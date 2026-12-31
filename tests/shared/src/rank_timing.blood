@@ -1,0 +1,71 @@
+namespace contract
+
+@derive(std.Eq,Copy)
+pub enum RankJob { Solve,Reuse }
+
+@derive(std.Json)
+pub struct RankTiming {
+    single: bool, m: u64, n: u64, nrhs: u64, rank: u64, reuse: bool, times_ns: Vec<u64>,
+    max_blood_allocs: u64, max_blood_bytes: u64, max_buffer_copies: u64,
+    peak_rss_bytes: u64, forward: f64, stationarity: f64,
+}
+
+/// Measure either the one-shot driver or only the application of an
+/// existing thin factor. Input construction and answer checks are untimed.
+pub fn measure_rank(m: u64,n: u64,nrhs: u64,single: bool,job: RankJob) -> RankTiming
+    needs { lapack.Gelsd,lapack.Svd } fails { Failure, lapack.Error } {
+    if m<2 || n<2 || m>1024 || n>1024 || nrhs==0 || nrhs>128 { fail .BadFactor }
+    let reuse = job==.Reuse
+    let rank = 3*lapack.qr.count(m,n)/4
+    let (a,b,exact) = fit_design(m,n,nrhs,rank)
+    let sa: Vec<f32> = []
+    let sb: Vec<f32> = []
+    if single {
+        for v in a { sa.push(v.to_f32()) }
+        for v in b { sb.push(v.to_f32()) }
+    }
+    let x = Vec.filled<f64>(n*nrhs,0.0)
+    let sx = Vec.filled<f32>(if single { n*nrhs } else { 0 },0.0f32)
+    let f = if reuse && !single { lapack.dfactor_svd(m,n,a,n)? }
+        else { lapack.dfactor_svd(0,0,a,0)? }
+    let sf = if reuse && single { lapack.sfactor_svd(m,n,sa,n)? }
+        else { lapack.sfactor_svd(0,0,sa,0)? }
+    let times_ns = Vec.with_capacity<u64>(11)
+    let max_blood_allocs = 0u64
+    let max_blood_bytes = 0u64
+    let max_buffer_copies = 0u64
+    let peak_rss_bytes = 0u64
+    for trial in 0..14 {
+        let before = std.perf.heap_allocs()
+        let bytes = std.perf.heap_bytes()
+        let copies = std.perf.buffer_copies()
+        let start = std.perf.now_ns()
+        let got = if single {
+            if reuse {
+                let info = lapack.ssvd_solve(sf,nrhs,sb,nrhs,mut sx,nrhs,1e-4)?
+                info.rank
+            } else { lapack.Gelsd.sgelsd(m,n,nrhs,sa,n,sb,nrhs,mut sx,nrhs,1e-4)? }
+        } else {
+            if reuse {
+                let info = lapack.dsvd_solve(f,nrhs,b,nrhs,mut x,nrhs,1e-12)?
+                info.rank
+            } else { lapack.Gelsd.dgelsd(m,n,nrhs,a,n,b,nrhs,mut x,nrhs,1e-12)? }
+        }
+        let elapsed = std.perf.now_ns()-start
+        let allocated = std.perf.heap_allocs()-before
+        let allocated_bytes = std.perf.heap_bytes()-bytes
+        let copied = std.perf.buffer_copies()-copies
+        if got!=rank { fail .BadFactor }
+        if trial>=3 {
+            times_ns.push(elapsed)
+            if allocated>max_blood_allocs { max_blood_allocs = allocated }
+            if allocated_bytes>max_blood_bytes { max_blood_bytes = allocated_bytes }
+            if copied>max_buffer_copies { max_buffer_copies = copied }
+        }
+    }
+    if std.perf.peak_rss_bytes() is .Some(peak) { peak_rss_bytes = peak }
+    if single { for i in 0..sx.len() { x[i] = sx[i].to_f64() } }
+    let (forward,stationarity) = fit_check(m,n,nrhs,a,b,exact,x,single)?
+    RankTiming { single,m,n,nrhs,rank,reuse,times_ns: move times_ns,max_blood_allocs,
+        max_blood_bytes,max_buffer_copies,peak_rss_bytes,forward,stationarity }
+}

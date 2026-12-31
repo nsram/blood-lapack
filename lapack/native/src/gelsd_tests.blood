@@ -1,0 +1,12 @@
+namespace lapack.native
+
+test "GELSD validates integer workspace before query and calls the linked driver" {
+    let x = [1.0f32]
+    let rank = provide { Sys,GelsdLive } {
+        lapack.Gelsd.sgelsd(1,1,1,[2.0f32],1,[6.0f32],1,mut x,1,0.01)?
+    }
+    assert rank==1 && x[0]==3.0f32
+    assert int_workspace(64,128,1)?==2048
+    let overflow = try int_workspace(46000,46000,1000)
+    assert overflow==.Err(lapack.Error.DimensionOverflow)
+}
