@@ -1,0 +1,129 @@
+namespace contract
+
+/// Repeat both grids directly with the two Blood providers. Count the actual
+/// slots compared, including poisoned row gaps, tau guards and JPVT guards.
+pub fn qr_panel_bits(c: QrObservation) -> (u64,u64,u64) fails { lapack.Error,Failure } {
+    let input = qr_design(c.m,c.n,c.dependent)
+    if c.single { return sqr_bits(c,input)? }
+    dqr_bits(c,input)?
+}
+
+pub fn fit_panel_bits(c: FitObservation) -> u64 fails { lapack.Error,Failure } {
+    let (design,rhs,_) = fit_design(c.m,c.n,c.nrhs,c.rank)
+    if c.single { return sfit_bits(c,design,rhs)? }
+    dfit_bits(c,design,rhs)?
+}
+
+priv fn sqr_bits(c: QrObservation,input: [f64]) -> (u64,u64,u64) fails { lapack.Error,Failure } {
+    let m = c.m
+    let n = c.n
+    let k = if m<n { m } else { n }
+    let ld = n+c.pad
+    let guard = std.f32.from_bits(0x7fc01031)
+    let a = Vec.filled<f32>((m-1)*ld+n,guard)
+    let tau = Vec.filled<f32>(k+1,guard)
+    for i in 0..m {
+        for j in 0..n { a[i*ld+j] = input[i*n+j].to_f32() }
+    }
+    let ref_a = a.clone()
+    let ref_tau = tau.clone()
+    let compared = 0u64
+    if c.pivoted {
+        let piv = Vec.filled<i32>(n+1,0)
+        piv[n] = -73
+        let ref_piv = piv.clone()
+        provide { lapack.QrRef } { lapack.Qr.sgeqp3(m,n,mut ref_a,ld,mut ref_piv,mut ref_tau)? }
+        provide { lapack.QrPanel } { lapack.Qr.sgeqp3(m,n,mut a,ld,mut piv,mut tau)? }
+        for i in 0..piv.len() { if piv[i]!=ref_piv[i] { fail .BadFactor } }
+        compared = piv.len()
+    } else {
+        provide { lapack.QrRef } { lapack.Qr.sgeqrf(m,n,mut ref_a,ld,mut ref_tau)? }
+        provide { lapack.QrPanel } { lapack.Qr.sgeqrf(m,n,mut a,ld,mut tau)? }
+    }
+    for i in 0..a.len() { if a[i].to_bits()!=ref_a[i].to_bits() { fail .BadFactor } }
+    for i in 0..tau.len() { if tau[i].to_bits()!=ref_tau[i].to_bits() { fail .BadFactor } }
+    (a.len(),tau.len(),compared)
+}
+
+priv fn sfit_bits(c: FitObservation,design: [f64],rhs: [f64]) -> u64 fails { lapack.Error,Failure } {
+    let m = c.m
+    let n = c.n
+    let r = c.nrhs
+    let ld = n+c.pad
+    let ldb = r+c.pad
+    let guard = std.f32.from_bits(0x7fc01031)
+    let a = Vec.filled<f32>((m-1)*ld+n,guard)
+    let b = Vec.filled<f32>((m-1)*ldb+r,guard)
+    let x = Vec.filled<f32>((n-1)*ldb+r,guard)
+    let ref_x = x.clone()
+    for i in 0..m {
+        for j in 0..n { a[i*ld+j] = design[i*n+j].to_f32() }
+        for j in 0..r { b[i*ldb+j] = rhs[i*r+j].to_f32() }
+    }
+    let want = provide { lapack.QrRef } {
+        lapack.sleast_squares(m,n,r,a,ld,b,ldb,mut ref_x,ldb,1e-4)?
+    }
+    let got = provide { lapack.QrPanel } {
+        lapack.sleast_squares(m,n,r,a,ld,b,ldb,mut x,ldb,1e-4)?
+    }
+    if want!=c.rank || got!=want { fail .BadFactor }
+    for i in 0..x.len() { if x[i].to_bits()!=ref_x[i].to_bits() { fail .BadFactor } }
+    x.len()
+}
+
+priv fn dqr_bits(c: QrObservation,input: [f64]) -> (u64,u64,u64) fails { lapack.Error,Failure } {
+    let m = c.m
+    let n = c.n
+    let k = if m<n { m } else { n }
+    let ld = n+c.pad
+    let guard = std.f64.from_bits(0x7ff8000000001031)
+    let a = Vec.filled<f64>((m-1)*ld+n,guard)
+    let tau = Vec.filled<f64>(k+1,guard)
+    for i in 0..m {
+        for j in 0..n { a[i*ld+j] = input[i*n+j] }
+    }
+    let ref_a = a.clone()
+    let ref_tau = tau.clone()
+    let compared = 0u64
+    if c.pivoted {
+        let piv = Vec.filled<i32>(n+1,0)
+        piv[n] = -73
+        let ref_piv = piv.clone()
+        provide { lapack.QrRef } { lapack.Qr.dgeqp3(m,n,mut ref_a,ld,mut ref_piv,mut ref_tau)? }
+        provide { lapack.QrPanel } { lapack.Qr.dgeqp3(m,n,mut a,ld,mut piv,mut tau)? }
+        for i in 0..piv.len() { if piv[i]!=ref_piv[i] { fail .BadFactor } }
+        compared = piv.len()
+    } else {
+        provide { lapack.QrRef } { lapack.Qr.dgeqrf(m,n,mut ref_a,ld,mut ref_tau)? }
+        provide { lapack.QrPanel } { lapack.Qr.dgeqrf(m,n,mut a,ld,mut tau)? }
+    }
+    for i in 0..a.len() { if a[i].to_bits()!=ref_a[i].to_bits() { fail .BadFactor } }
+    for i in 0..tau.len() { if tau[i].to_bits()!=ref_tau[i].to_bits() { fail .BadFactor } }
+    (a.len(),tau.len(),compared)
+}
+
+priv fn dfit_bits(c: FitObservation,design: [f64],rhs: [f64]) -> u64 fails { lapack.Error,Failure } {
+    let m = c.m
+    let n = c.n
+    let r = c.nrhs
+    let ld = n+c.pad
+    let ldb = r+c.pad
+    let guard = std.f64.from_bits(0x7ff8000000001031)
+    let a = Vec.filled<f64>((m-1)*ld+n,guard)
+    let b = Vec.filled<f64>((m-1)*ldb+r,guard)
+    let x = Vec.filled<f64>((n-1)*ldb+r,guard)
+    let ref_x = x.clone()
+    for i in 0..m {
+        for j in 0..n { a[i*ld+j] = design[i*n+j] }
+        for j in 0..r { b[i*ldb+j] = rhs[i*r+j] }
+    }
+    let want = provide { lapack.QrRef } {
+        lapack.dleast_squares(m,n,r,a,ld,b,ldb,mut ref_x,ldb,1e-12)?
+    }
+    let got = provide { lapack.QrPanel } {
+        lapack.dleast_squares(m,n,r,a,ld,b,ldb,mut x,ldb,1e-12)?
+    }
+    if want!=c.rank || got!=want { fail .BadFactor }
+    for i in 0..x.len() { if x[i].to_bits()!=ref_x[i].to_bits() { fail .BadFactor } }
+    x.len()
+}

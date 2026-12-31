@@ -1,0 +1,38 @@
+/// QR with ordered Householder updates and fresh scaled pivot norms.
+namespace lapack
+
+pub layer QrPanel: Qr {
+    fn sgeqrf(m: u64, n: u64, mut a: [f32], lda: u64, mut tau: [f32]) fails { Error } {
+        qr.spanel_factor(m,n,mut a,lda,mut tau)?
+    }
+
+    fn sgeqp3(m: u64, n: u64, mut a: [f32], lda: u64, mut jpvt: [i32], mut tau: [f32]) fails { Error } {
+        qr.spanel_pivoted(m,n,mut a,lda,mut jpvt,mut tau)?
+    }
+
+    fn sorgqr(m: u64, n: u64, k: u64, mut a: [f32], lda: u64, tau: [f32]) fails { Error } {
+        qr.sform(m,n,k,mut a,lda,tau)?
+    }
+
+    fn sormqr(side: Side, op: Transpose, m: u64, n: u64, k: u64,
+        a: [f32], lda: u64, tau: [f32], mut c: [f32], ldc: u64) fails { Error } {
+        qr.sapply(side,op,m,n,k,a,lda,tau,mut c,ldc)?
+    }
+
+    fn dgeqrf(m: u64, n: u64, mut a: [f64], lda: u64, mut tau: [f64]) fails { Error } {
+        qr.dpanel_factor(m,n,mut a,lda,mut tau)?
+    }
+
+    fn dgeqp3(m: u64, n: u64, mut a: [f64], lda: u64, mut jpvt: [i32], mut tau: [f64]) fails { Error } {
+        qr.dpanel_pivoted(m,n,mut a,lda,mut jpvt,mut tau)?
+    }
+
+    fn dorgqr(m: u64, n: u64, k: u64, mut a: [f64], lda: u64, tau: [f64]) fails { Error } {
+        qr.dform(m,n,k,mut a,lda,tau)?
+    }
+
+    fn dormqr(side: Side, op: Transpose, m: u64, n: u64, k: u64,
+        a: [f64], lda: u64, tau: [f64], mut c: [f64], ldc: u64) fails { Error } {
+        qr.dapply(side,op,m,n,k,a,lda,tau,mut c,ldc)?
+    }
+}

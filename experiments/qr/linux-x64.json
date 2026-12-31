@@ -1,0 +1,1944 @@
+{
+  "package": "0.11.0",
+  "base": "b33cdd22625a88a704ec01cba0c6971346f23471",
+  "date": "2026-12-31",
+  "host": "AMD EPYC 9V74 80-Core Processor, x86-64 Linux, Debian clang version 19.1.7 (3+b1)",
+  "policy": "OpenBLAS 0.3.29 with LAPACKE 3.12.1. One thread requested. Timings in ns on a shared host. Rotate providers each round, median of process medians, 11 samples after three warmups in each process. CPU 3 for main study, CPU 2 for separate native profiles.",
+  "verification": {
+    "full_run": {
+      "check": "ok: check",
+      "lint": "ok: 0 lint findings",
+      "vm": {
+        "executed": 73,
+        "passed": 73,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0,
+        "wall_seconds": 19.53888822600004
+      },
+      "release": {
+        "executed": 139,
+        "passed": 139,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0,
+        "wall_seconds": 7.011484996999911
+      },
+      "guard": {
+        "executed": 139,
+        "passed": 139,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0,
+        "wall_seconds": 1.2809348999999202
+      },
+      "guard=underflow": {
+        "executed": 139,
+        "passed": 139,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0,
+        "wall_seconds": 1.0588170119999631
+      },
+      "threads_requested": {
+        "OPENBLAS_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1",
+        "VECLIB_MAXIMUM_THREADS": "1"
+      }
+    },
+    "chromium": {
+      "chromium": "156.0.8078.79",
+      "module": "qr-panel.wasm",
+      "size_bytes": 173020,
+      "result": {
+        "qr": {
+          "count": 328,
+          "f32": {
+            "reconstruction": 1.5592874876043752e-07,
+            "orthogonality": 1.5214572825598554e-07,
+            "formation": 1.503371271050362e-07,
+            "application": 1.949137382923829e-07
+          },
+          "f64": {
+            "reconstruction": 9.305415680570281e-16,
+            "orthogonality": 1.1432187536765485e-15,
+            "formation": 8.149089595088934e-16,
+            "application": 1.058946675930967e-15
+          }
+        },
+        "fits": {
+          "count": 224,
+          "f32": {
+            "forward": 2.3278036903036808e-07,
+            "stationarity": 6.517344206169174e-08
+          },
+          "f64": {
+            "forward": 1.3258252778974904e-15,
+            "stationarity": 3.7700333666700105e-16
+          }
+        },
+        "factors": 560588,
+        "tau": 8968,
+        "pivots": 5196,
+        "solutions": 20976
+      }
+    },
+    "reference_lapack": {
+      "release": 139
+    },
+    "qr_panel": {
+      "qr": {
+        "count": 328,
+        "f32": {
+          "reconstruction": 1.5592874876043752e-07,
+          "orthogonality": 1.5214572825598554e-07,
+          "formation": 1.503371271050362e-07,
+          "application": 1.949137382923829e-07
+        },
+        "f64": {
+          "reconstruction": 9.305415680570281e-16,
+          "orthogonality": 1.1432187536765485e-15,
+          "formation": 8.149089595088934e-16,
+          "application": 1.058946675930967e-15
+        }
+      },
+      "fits": {
+        "count": 224,
+        "f32": {
+          "forward": 2.3278036903036808e-07,
+          "stationarity": 6.517344206169174e-08
+        },
+        "f64": {
+          "forward": 1.3258252778974904e-15,
+          "stationarity": 3.7700333666700105e-16
+        }
+      },
+      "factors": 560588,
+      "tau": 8968,
+      "pivots": 5196,
+      "solutions": 20976
+    },
+    "ci_csv_rows": {
+      "svd-samples": 330,
+      "lu-panel-samples": 132,
+      "lu-rounding": 6,
+      "rank-fits": 896,
+      "refine-columns": 2688,
+      "qr-panel-samples": 132,
+      "rank-pinv": 336,
+      "qr-panel-timings": 12,
+      "qr-panel-accuracy": 328,
+      "lu": 1296,
+      "qr": 656,
+      "rank-timings": 84,
+      "eigen-timings": 36,
+      "refine-timings": 120,
+      "timings": 84,
+      "solves": 672,
+      "panel-samples": 66,
+      "lu-panel-timings": 12,
+      "eigen-comparison": 32,
+      "fits": 448,
+      "eigen": 3456,
+      "panel-solves": 336,
+      "accuracy": 1488,
+      "eigen-samples": 396,
+      "refine-reference": 148,
+      "samples": 924,
+      "svd-timings": 30,
+      "rank-samples": 924,
+      "qr-panel-fits": 224,
+      "svd-range": 3375,
+      "lu-panel-accuracy": 648,
+      "svd": 960,
+      "panel-timings": 6,
+      "refine-samples": 1320,
+      "panel-accuracy": 372
+    },
+    "ci_panel_timing": [
+      {
+        "single": true,
+        "n": 64,
+        "upper": false,
+        "nrhs": 0,
+        "times_ns": [135052, 48963, 48513, 61132, 48242, 48242, 164687, 48322, 48152, 48142, 48192],
+        "max_blood_allocs": 1,
+        "max_blood_bytes": 520,
+        "max_buffer_copies": 0,
+        "peak_rss_bytes": 1081344,
+        "relative_error": 1.425979695039504e-07,
+        "precision": "f32",
+        "routine": "geqrf",
+        "median_ns": 48322,
+        "min_ns": 48142,
+        "max_ns": 164687,
+        "mean_ns": 67967.18181818182,
+        "stdev_ns": 41209.55681833567,
+        "q1_ns": 48217.0,
+        "q3_ns": 55047.5,
+        "warmups": 3,
+        "samples": 11,
+        "gflops": 7.233254694204158
+      },
+      {
+        "single": true,
+        "n": 256,
+        "upper": false,
+        "nrhs": 0,
+        "times_ns": [3075751, 3144926, 3109472, 3070765, 3155441, 3079908, 3078025, 3064455, 3076403, 3112387, 3037474],
+        "max_blood_allocs": 1,
+        "max_blood_bytes": 2056,
+        "max_buffer_copies": 0,
+        "peak_rss_bytes": 2043904,
+        "relative_error": 2.4670855245252386e-07,
+        "precision": "f32",
+        "routine": "geqrf",
+        "median_ns": 3078025,
+        "min_ns": 3037474,
+        "max_ns": 3155441,
+        "mean_ns": 3091364.272727273,
+        "stdev_ns": 35459.73391634774,
+        "q1_ns": 3073258.0,
+        "q3_ns": 3110929.5,
+        "warmups": 3,
+        "samples": 11,
+        "gflops": 7.267524251210868
+      },
+      {
+        "single": true,
+        "n": 512,
+        "upper": false,
+        "nrhs": 0,
+        "times_ns": [20034209, 18532046, 19549943, 25296469, 27528144, 28006993, 27199432, 24705071, 27570919, 25777189, 28106162],
+        "max_blood_allocs": 1,
+        "max_blood_bytes": 4104,
+        "max_buffer_copies": 0,
+        "peak_rss_bytes": 5251072,
+        "relative_error": 3.4185085539798085e-07,
+        "precision": "f32",
+        "routine": "geqrf",
+        "median_ns": 25777189,
+        "min_ns": 18532046,
+        "max_ns": 28106162,
+        "mean_ns": 24755143.363636363,
+        "stdev_ns": 3644789.6334068244,
+        "q1_ns": 22369640.0,
+        "q3_ns": 27549531.5,
+        "warmups": 3,
+        "samples": 11,
+        "gflops": 6.942454845121656
+      },
+      {
+        "single": false,
+        "n": 64,
+        "upper": false,
+        "nrhs": 0,
+        "times_ns": [73580, 73059, 73069, 72999, 72859, 72899, 72910, 72920, 75794, 72830, 105078],
+        "max_blood_allocs": 1,
+        "max_blood_bytes": 520,
+        "max_buffer_copies": 0,
+        "peak_rss_bytes": 1028096,
+        "relative_error": 9.561499790451105e-16,
+        "precision": "f64",
+        "routine": "geqrf",
+        "median_ns": 72999,
+        "min_ns": 72830,
+        "max_ns": 105078,
+        "mean_ns": 76181.54545454546,
+        "stdev_ns": 9622.255965870336,
+        "q1_ns": 72904.5,
+        "q3_ns": 73324.5,
+        "warmups": 3,
+        "samples": 11,
+        "gflops": 4.788083855029977
+      },
+      {
+        "single": false,
+        "n": 256,
+        "upper": false,
+        "nrhs": 0,
+        "times_ns": [2524187, 2773530, 2269114, 2191077, 1975664, 1933150, 3209365, 2176385, 1971337, 1912880, 2428042],
+        "max_blood_allocs": 1,
+        "max_blood_bytes": 2056,
+        "max_buffer_copies": 0,
+        "peak_rss_bytes": 2002944,
+        "relative_error": 1.7671586797326422e-15,
+        "precision": "f64",
+        "routine": "geqrf",
+        "median_ns": 2191077,
+        "min_ns": 1912880,
+        "max_ns": 3209365,
+        "mean_ns": 2305884.6363636362,
+        "stdev_ns": 405364.26445563074,
+        "q1_ns": 1973500.5,
+        "q3_ns": 2476114.5,
+        "warmups": 3,
+        "samples": 11,
+        "gflops": 10.209418168933968
+      },
+      {
+        "single": false,
+        "n": 512,
+        "upper": false,
+        "nrhs": 0,
+        "times_ns": [25633354, 26990830, 25999404, 27738032, 23320396, 21922667, 22034986, 22175528, 22595938, 22646374, 23423550],
+        "max_blood_allocs": 1,
+        "max_blood_bytes": 4104,
+        "max_buffer_copies": 0,
+        "peak_rss_bytes": 5210112,
+        "relative_error": 2.413141307996314e-15,
+        "precision": "f64",
+        "routine": "geqrf",
+        "median_ns": 23320396,
+        "min_ns": 21922667,
+        "max_ns": 27738032,
+        "mean_ns": 24043732.636363637,
+        "stdev_ns": 2136949.0196783952,
+        "q1_ns": 22385733.0,
+        "q3_ns": 25816379.0,
+        "warmups": 3,
+        "samples": 11,
+        "gflops": 7.673839272140433
+      },
+      {
+        "single": true,
+        "n": 64,
+        "upper": false,
+        "nrhs": 0,
+        "times_ns": [75433, 98037, 89444, 74743, 74131, 76615, 225999, 135313, 74412, 132619, 74101],
+        "max_blood_allocs": 1,
+        "max_blood_bytes": 520,
+        "max_buffer_copies": 0,
+        "peak_rss_bytes": 1077248,
+        "relative_error": 1.0060438515952731e-07,
+        "precision": "f32",
+        "routine": "geqp3",
+        "median_ns": 76615,
+        "min_ns": 74101,
+        "max_ns": 225999,
+        "mean_ns": 102804.27272727272,
+        "stdev_ns": 46902.617308825975,
+        "q1_ns": 74577.5,
+        "q3_ns": 115328.0,
+        "warmups": 3,
+        "samples": 11,
+        "gflops": 4.562100546020144
+      },
+      {
+        "single": true,
+        "n": 128,
+        "upper": false,
+        "nrhs": 0,
+        "times_ns": [671317, 718859, 686781, 668143, 686120, 691748, 767401, 692429, 727411, 737867, 713090],
+        "max_blood_allocs": 1,
+        "max_blood_bytes": 1032,
+        "max_buffer_copies": 0,
+        "peak_rss_bytes": 1277952,
+        "relative_error": 1.2690173206317358e-07,
+        "precision": "f32",
+        "routine": "geqp3",
+        "median_ns": 692429,
+        "min_ns": 668143,
+        "max_ns": 767401,
+        "mean_ns": 705560.5454545454,
+        "stdev_ns": 30406.341300339427,
+        "q1_ns": 686450.5,
+        "q3_ns": 723135.0,
+        "warmups": 3,
+        "samples": 11,
+        "gflops": 4.038251815950323
+      },
+      {
+        "single": true,
+        "n": 256,
+        "upper": false,
+        "nrhs": 0,
+        "times_ns": [4141833, 3394702, 2997537, 2938828, 2800731, 3238699, 4368333, 4139671, 4092360, 4090366, 4267492],
+        "max_blood_allocs": 1,
+        "max_blood_bytes": 2056,
+        "max_buffer_copies": 0,
+        "peak_rss_bytes": 2052096,
+        "relative_error": 1.7282302992225303e-07,
+        "precision": "f32",
+        "routine": "geqp3",
+        "median_ns": 4090366,
+        "min_ns": 2800731,
+        "max_ns": 4368333,
+        "mean_ns": 3679141.090909091,
+        "stdev_ns": 603847.3649346256,
+        "q1_ns": 3118118.0,
+        "q3_ns": 4140752.0,
+        "warmups": 3,
+        "samples": 11,
+        "gflops": 5.468855680233341
+      },
+      {
+        "single": false,
+        "n": 64,
+        "upper": false,
+        "nrhs": 0,
+        "times_ns": [76865, 88793, 73240, 73209, 72960, 7440126, 125648, 127912, 120000, 141732, 188072],
+        "max_blood_allocs": 1,
+        "max_blood_bytes": 520,
+        "max_buffer_copies": 0,
+        "peak_rss_bytes": 1060864,
+        "relative_error": 9.432678712133985e-16,
+        "precision": "f64",
+        "routine": "geqp3",
+        "median_ns": 120000,
+        "min_ns": 72960,
+        "max_ns": 7440126,
+        "mean_ns": 775323.3636363636,
+        "stdev_ns": 2210767.572004858,
+        "q1_ns": 75052.5,
+        "q3_ns": 134822.0,
+        "warmups": 3,
+        "samples": 11,
+        "gflops": 2.912711111111111
+      },
+      {
+        "single": false,
+        "n": 128,
+        "upper": false,
+        "nrhs": 0,
+        "times_ns": [510806, 1372760, 777216, 719069, 755884, 728623, 713020, 715693, 741863, 665579, 646160],
+        "max_blood_allocs": 1,
+        "max_blood_bytes": 1032,
+        "max_buffer_copies": 0,
+        "peak_rss_bytes": 1232896,
+        "relative_error": 1.368994748107097e-15,
+        "precision": "f64",
+        "routine": "geqp3",
+        "median_ns": 719069,
+        "min_ns": 510806,
+        "max_ns": 1372760,
+        "mean_ns": 758788.4545454546,
+        "stdev_ns": 216079.5150472916,
+        "q1_ns": 689299.5,
+        "q3_ns": 748873.5,
+        "warmups": 3,
+        "samples": 11,
+        "gflops": 3.8886430463094173
+      },
+      {
+        "single": false,
+        "n": 256,
+        "upper": false,
+        "nrhs": 0,
+        "times_ns": [4045890, 4624697, 4260841, 4356255, 4381263, 4234262, 4821284, 4288774, 4374472, 4348673, 4233050],
+        "max_blood_allocs": 1,
+        "max_blood_bytes": 2056,
+        "max_buffer_copies": 0,
+        "peak_rss_bytes": 2019328,
+        "relative_error": 1.7704035713898947e-15,
+        "precision": "f64",
+        "routine": "geqp3",
+        "median_ns": 4348673,
+        "min_ns": 4045890,
+        "max_ns": 4821284,
+        "mean_ns": 4360860.090909091,
+        "stdev_ns": 207157.00872838194,
+        "q1_ns": 4247551.5,
+        "q3_ns": 4377867.5,
+        "warmups": 3,
+        "samples": 11,
+        "gflops": 5.144010904782524
+      }
+    ],
+    "stress": {
+      "matrices": 2056,
+      "precisions": 2,
+      "passed": true
+    },
+    "cross_checks": {
+      "objects": {
+        "macos-arm64": {
+          "grid": 35,
+          "timing": 36
+        },
+        "windows-x64": {
+          "grid": 36,
+          "timing": 36
+        }
+      },
+      "windows_bridge_exports": 24,
+      "windows_import_library": "OpenBLAS 0.3.34",
+      "runtime_tested": false
+    }
+  },
+  "nist": {
+    "passed": true,
+    "scale_columns": false,
+    "rtol": 1e-15,
+    "sha256": {
+      "Norris": "5ab6906c68a9c4b2eb1661c0cd7d2a09f5a469a6d4e05b6b691f190f5f7b944f",
+      "Pontius": "de60baa5dc66fd804f9316f895bc5aa2b8f791c09d1ecc1ec39f8b199b8c15c7",
+      "Longley": "fc4b0c824f8f0b834eb8e7d1c4c7e0b3cebdd7987bcb085e8f5e1007582480ea",
+      "Wampler2": "01ba5f08b5b9f84431f3754216e006939a80264a1caa69fe08b3cbc543f9ee3e"
+    },
+    "results": {
+      "portable": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.26232307377410946,
+            1.0021168180204543
+          ],
+          "rss": 26.617398529422978,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 3.0662822365135013e-13,
+          "rss_relative_error": 2.1756158063469774e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735657894732277,
+            7.320591604010029e-07,
+            -3.16081871345046e-15
+          ],
+          "rss": 1.5576176879696175e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 6.774998100122154e-13,
+          "rss_relative_error": 1.9427265287478072e-13,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.634596946,
+            15.06187227159307,
+            -0.03581917929264389,
+            -2.020229803817412,
+            -1.0332268671738782,
+            -0.051104105653520776,
+            1829.1514646141252
+          ],
+          "rss": 836424.0555058306,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.459120514441601e-11,
+          "rss_relative_error": 1.0090707909336412e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.9999999999999943,
+            0.10000000000000588,
+            0.009999999999998163,
+            0.0010000000000002372,
+            9.99999999999866e-05,
+            1.0000000000000275e-05
+          ],
+          "rss": 3.6974157146741705e-28,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 2.3722343533982837e-13,
+          "relative_residual": 1.8176755057587489e-16,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ],
+      "qr_panel": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.26232307377410946,
+            1.0021168180204543
+          ],
+          "rss": 26.617398529422978,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 3.0662822365135013e-13,
+          "rss_relative_error": 2.1756158063469774e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735657894732277,
+            7.320591604010029e-07,
+            -3.16081871345046e-15
+          ],
+          "rss": 1.5576176879696175e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 6.774998100122154e-13,
+          "rss_relative_error": 1.9427265287478072e-13,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.634596946,
+            15.06187227159307,
+            -0.03581917929264389,
+            -2.020229803817412,
+            -1.0332268671738782,
+            -0.051104105653520776,
+            1829.1514646141252
+          ],
+          "rss": 836424.0555058306,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.459120514441601e-11,
+          "rss_relative_error": 1.0090707909336412e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            0.9999999999999943,
+            0.10000000000000588,
+            0.009999999999998163,
+            0.0010000000000002372,
+            9.99999999999866e-05,
+            1.0000000000000275e-05
+          ],
+          "rss": 3.6974157146741705e-28,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 2.3722343533982837e-13,
+          "relative_residual": 1.8176755057587489e-16,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ],
+      "accelerated": [
+        {
+          "rank": 2,
+          "coefficients": [
+            -0.26232307377397523,
+            1.0021168180204547
+          ],
+          "rss": 26.61739852942305,
+          "response_ss": 10600418.149999999,
+          "max_coefficient_relative_error": 2.0505365681032317e-13,
+          "rss_relative_error": 2.442562531052128e-14,
+          "dataset": "Norris",
+          "passed": true
+        },
+        {
+          "rank": 3,
+          "coefficients": [
+            0.0006735657894736934,
+            7.320591604010025e-07,
+            -3.1608187134502467e-15
+          ],
+          "rss": 1.5576176879698356e-06,
+          "response_ss": 67.90418109210002,
+          "max_coefficient_relative_error": 1.4003916244015858e-14,
+          "rss_relative_error": 5.424407872430896e-14,
+          "dataset": "Pontius",
+          "passed": true
+        },
+        {
+          "rank": 7,
+          "coefficients": [
+            -3482258.634597412,
+            15.061872271556178,
+            -0.03581917929264272,
+            -2.0202298038174065,
+            -1.033226867173679,
+            -0.05110410565359014,
+            1829.1514646143696
+          ],
+          "rss": 836424.055505157,
+          "response_ss": 68445976650.0,
+          "max_coefficient_relative_error": 1.214176495977023e-11,
+          "rss_relative_error": 9.062151613474397e-13,
+          "dataset": "Longley",
+          "passed": true
+        },
+        {
+          "rank": 6,
+          "coefficients": [
+            1.000000000000008,
+            0.09999999999999534,
+            0.010000000000000835,
+            0.0009999999999999458,
+            0.000100000000000001,
+            1.0000000000000011e-05
+          ],
+          "rss": 4.722318593879282e-28,
+          "response_ss": 11190.914377944999,
+          "max_coefficient_relative_error": 8.344019919448442e-14,
+          "relative_residual": 2.0542100770715244e-16,
+          "dataset": "Wampler2",
+          "passed": true
+        }
+      ]
+    }
+  },
+  "rounding": {
+    "blood": "blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)",
+    "system": "Linux",
+    "machine": "x86_64",
+    "blas": {
+      "release": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+      "upstream": "83a3253396092ecf9540ce71c9060b8f1b73ec12"
+    },
+    "row_zero_based": 0,
+    "exact": 0,
+    "results": {
+      "scalar": [
+        {
+          "col": 16,
+          "magnitude": 33554432.0,
+          "single": 0.0,
+          "double": 0.0
+        },
+        {
+          "col": 32,
+          "magnitude": 33554432.0,
+          "single": 0.0,
+          "double": 0.0
+        },
+        {
+          "col": 63,
+          "magnitude": 1.8014398509481984e+16,
+          "single": 1.0,
+          "double": 1.0
+        },
+        {
+          "col": 66,
+          "magnitude": 33554432.0,
+          "single": 0.0,
+          "double": 0.0
+        }
+      ],
+      "panel": [
+        {
+          "col": 16,
+          "magnitude": 33554432.0,
+          "single": 0.0,
+          "double": 0.0
+        },
+        {
+          "col": 32,
+          "magnitude": 33554432.0,
+          "single": 0.0,
+          "double": 0.0
+        },
+        {
+          "col": 63,
+          "magnitude": 1.8014398509481984e+16,
+          "single": 1.0,
+          "double": 1.0
+        },
+        {
+          "col": 66,
+          "magnitude": 33554432.0,
+          "single": 0.0,
+          "double": 0.0
+        }
+      ],
+      "native": [
+        {
+          "col": 16,
+          "magnitude": 33554432.0,
+          "single": 0.0,
+          "double": 0.0
+        },
+        {
+          "col": 32,
+          "magnitude": 33554432.0,
+          "single": 0.0,
+          "double": 0.0
+        },
+        {
+          "col": 63,
+          "magnitude": 1.8014398509481984e+16,
+          "single": 0.0,
+          "double": 0.0
+        },
+        {
+          "col": 66,
+          "magnitude": 33554432.0,
+          "single": 0.0,
+          "double": 0.0
+        }
+      ],
+      "release": [
+        {
+          "col": 16,
+          "magnitude": 33554432.0,
+          "single": 1.0,
+          "double": 0.0
+        },
+        {
+          "col": 32,
+          "magnitude": 33554432.0,
+          "single": 1.0,
+          "double": 0.0
+        },
+        {
+          "col": 63,
+          "magnitude": 1.8014398509481984e+16,
+          "single": 1.0,
+          "double": 1.0
+        },
+        {
+          "col": 66,
+          "magnitude": 33554432.0,
+          "single": 1.0,
+          "double": 0.0
+        }
+      ],
+      "upstream": [
+        {
+          "col": 16,
+          "magnitude": 33554432.0,
+          "single": 1.0,
+          "double": 0.0
+        },
+        {
+          "col": 32,
+          "magnitude": 33554432.0,
+          "single": 1.0,
+          "double": 0.0
+        },
+        {
+          "col": 63,
+          "magnitude": 1.8014398509481984e+16,
+          "single": 1.0,
+          "double": 1.0
+        },
+        {
+          "col": 66,
+          "magnitude": 33554432.0,
+          "single": 1.0,
+          "double": 0.0
+        }
+      ]
+    }
+  },
+  "ties": {
+    "matrix": "identity",
+    "n": 256,
+    "routine": "geqp3",
+    "precision": "f64",
+    "rounds": 6,
+    "times_ns": {
+      "scalar": [
+        [16203282, 11534722, 8565020, 10994280, 10002934, 19665592, 12036553, 15182852, 13472284, 14372752, 12014570],
+        [11041122, 9459529, 9530396, 9429083, 16601177, 17892678, 20079180, 14494437, 9524457, 9931125, 11095274],
+        [10419327, 9286987, 8668898, 9011358, 9114194, 9250071, 9295590, 8681347, 9306636, 9901891, 11320275],
+        [10494801, 15828999, 17146135, 16710388, 23298521, 44248824, 16372499, 7671102, 7763723, 8140766, 8855121],
+        [10172351, 8607555, 10703058, 10553060, 9940159, 9659002, 12173471, 11630146, 10299084, 11887958, 12771991],
+        [11811161, 11470223, 12324400, 10738562, 12690427, 12005556, 12314055, 12980467, 11264605, 7727718, 7631021]
+      ],
+      "panel": [
+        [11269639, 13883119, 9730150, 16427434, 9175428, 10870572, 10442692, 11618238, 12639970, 12393576, 12146450],
+        [9450585, 13099668, 12479857, 9918927, 9756389, 9875781, 9912067, 9515504, 10833876, 10669227, 10359706],
+        [15922056, 15289955, 14341364, 18264203, 15096316, 18541034, 14654370, 12393966, 13818551, 10516203, 10494311],
+        [12579498, 9050558, 9658751, 8607865, 13397811, 11620061, 13528259, 10929382, 15095129, 16965286, 13518415],
+        [10099551, 9074063, 12680762, 11392976, 9646503, 8723911, 10157319, 9768187, 9771483, 8259897, 11379095],
+        [16693338, 9386188, 10909051, 11625198, 10275569, 13682894, 13538685, 11943863, 10507310, 15140688, 36804615]
+      ],
+      "full": [
+        [12748344, 11903982, 9581574, 10571338, 10109426, 12128483, 10532889, 10053000, 11316590, 8406400, 9246465],
+        [11455371, 12783894, 13001139, 10310621, 12084326, 10724350, 14281914, 10161245, 11172451, 10814618, 11336630],
+        [11889029, 14690595, 10261076, 9031619, 8470446, 10267286, 10483845, 8671301, 9100323, 9152503, 9217982],
+        [16228221, 13938032, 10895791, 12673711, 10373868, 9943123, 9667014, 10147705, 9765444, 11065349, 10837061],
+        [12941358, 14214993, 12113260, 9016896, 8290253, 11231801, 10180153, 9125652, 8362453, 11133381, 9941511],
+        [15635240, 14877499, 11629455, 10753024, 11617988, 10508262, 10755938, 12713782, 11333095, 11520008, 12706050]
+      ]
+    },
+    "median_ns": {
+      "scalar": 11426141.5,
+      "panel": 11781050.5,
+      "full": 10684975.0
+    }
+  },
+  "codegen": {
+    "panel": {
+      "cflags": "-O3 -march=x86-64-v3 -ffp-contract=off -Wno-override-module -ffunction-sections -fdata-sections -faddrsig -Werror=frame-larger-than -ffile-compilation-dir=. -fdebug-compilation-dir=. -fPIC --target=x86_64-unknown-linux-gnu",
+      "srows": {
+        "vsubpd": 4,
+        "vsubsd": 1,
+        "vaddpd": 4,
+        "vmulpd": 12,
+        "vcvtps2pd": 12,
+        "vcvtpd2ps": 4
+      },
+      "drows": {
+        "vsubpd": 4,
+        "vsubsd": 1,
+        "vaddpd": 4,
+        "vmulpd": 12,
+        "vcvtps2pd": 0,
+        "vcvtpd2ps": 0
+      }
+    },
+    "inner": {
+      "cflags": "-O3 -march=x86-64-v3 -ffp-contract=off -Wno-override-module -ffunction-sections -fdata-sections -faddrsig -Werror=frame-larger-than -ffile-compilation-dir=. -fdebug-compilation-dir=. -fPIC --target=x86_64-unknown-linux-gnu",
+      "srows": {
+        "vsubpd": 0,
+        "vsubsd": 1,
+        "vaddpd": 4,
+        "vmulpd": 8,
+        "vcvtps2pd": 8,
+        "vcvtpd2ps": 0
+      },
+      "drows": {
+        "vsubpd": 0,
+        "vsubsd": 1,
+        "vaddpd": 4,
+        "vmulpd": 8,
+        "vcvtps2pd": 0,
+        "vcvtpd2ps": 0
+      }
+    }
+  },
+  "source_sha256": {
+    "experiments/qr/measure.py": "ba3d35e63953dac6ea90f8d519ad971702fdc47c8f0c953598595e2dc90ebd9d",
+    "experiments/qr/native.json": "622333a44236bb2f3d1ef0335b94550a5da02891193b110741ab5fe3d15c1b76",
+    "experiments/qr/rounding.py": "d9c9ca766c0f70bc293acd68de526d3bcc3d66e9f4db3566d55b54adbec08355",
+    "experiments/qr/stress.blood": "68c61a28bebdb323eac049a7e1f8440a0cd8440d47913c1739d0f0ecc33199af",
+    "experiments/qr/ties.py": "02c5251c19b067a711c89a517541580fa4b0e7116302f3f09a1772a55d9dc43e",
+    "experiments/scaling/attribute.py": "be67cf45cdb521b1d9c41aced14c74ced163ead002aa4e5e1f091648def327d7",
+    "experiments/blocked/compare.py": "b7c98ec88d49020a71ccc3b1820096a129e2e9c3bc1d5f2899ec94b920bae763",
+    "experiments/blocked/src/qr.blood": "60dbc2f4e08ad7e538960f3dc56462a98dfc8026678d8496426a9eedf9da05da",
+    "lapack/src/qr.blood": "753c34559c607afd057f8f661d4dbfc9f67a8e937cbdc7362c03e383db5ee565",
+    "lapack/src/qr_core.blood": "cdc54a44483a6718ee2c19328b5238ae57faeae1ef5f982a43f04f5e931db1c9",
+    "lapack/src/qr_panel.blood": "c1b2579e228cbfba58d179e4afbf060d9571fff43b487c2e7edf8a379d62b46d",
+    "lapack/src/qr_ordered.blood": "3208af47a13105d0aa442a0fe8dfdb3da2f6a3d3aa633e6740c78ecba57b7624",
+    "lapack/src/least_squares.blood": "70263cd24c815dcbc1bc362020372c269accae8bdeb1fda97307df24495ff6a8",
+    "lapack/native/src/qr.blood": "cfa0e87a98c795a27d30dd9457c128a3b27a4e5f2ace46fed5f7fb22f42d0307",
+    "tests/shared/src/qr_grid.blood": "13c83ffd924c72cce57b128f40a890d2c5b76efdc40725975ed4617ee2e74b1e",
+    "tests/shared/src/qr_timing.blood": "1f5db7d8acdd6321b9cb7b384989c5d126cfddef5a95c8a0b09924390a2e0de6",
+    "tests/shared/src/fit_grid.blood": "12c2ee3e279ba78b2a2b3ebead552561412c397c68a28328aed3303dbc14b9bb",
+    "tests/shared/src/qr_compare.blood": "c6bc248114ab0b1b4d0741814bf6aed2b15a2cda6ad43ebdb9ddea3f0f0ba916",
+    "checks/portable/src/qr.blood": "04a202d63b6ba04532af9232f749ea8293d7cd46e6ecf522f9ef76e6ebef7e28",
+    "checks/portable/src/qr_panel.blood": "1f04b6000767d0444b3e7a4b2f8a5a8a9a291e7523bb80766686209969ddbfc3",
+    "checks/portable/src/qr_panel_tests.blood": "4e0c1e1b62102bb763e166410158ceddf0b9e430473380438930e479f2f01c8a",
+    "tools/verify.py": "6319ef6664e1ed00d2131fcc0bbefbb44bb84f69c6df95dd47bdf2938208e530",
+    "tools/ci_report.py": "16f742fd8515ddee5a2fe4a6708cbcf869ec223c435055b1a4cab97123204107",
+    "tools/nist.py": "b9c98ac4ba863f60396a3be0c37905c07f8ecc165353217c17b7d61c8ed1bb37",
+    "tools/browser.py": "0ad449a2ed406267ae7c298b34dca3bf29690b594dfc18a28181e168589f526f"
+  },
+  "main": {
+    "blood": "blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)",
+    "system": "Linux",
+    "machine": "x86_64",
+    "cpus": [
+      3
+    ],
+    "blas": {
+      "release": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+      "upstream": "83a3253396092ecf9540ce71c9060b8f1b73ec12"
+    },
+    "cells": [
+      {
+        "routine": "geqrf",
+        "precision": "f32",
+        "n": 64,
+        "rounds": 6,
+        "providers": {
+          "scalar": {
+            "median_ns": 234803.5,
+            "times_ns": [
+              [252741, 232160, 236426, 238508, 287463, 229816, 230336, 226030, 256145, 234012, 237086],
+              [214923, 228373, 234713, 202965, 215184, 224007, 252020, 219610, 227062, 220973, 219120],
+              [236195, 235153, 237528, 261313, 242826, 242035, 233201, 278439, 238529, 237136, 235314],
+              [231959, 255214, 225390, 224127, 223306, 243967, 222846, 220212, 218459, 342335, 219219],
+              [231859, 233181, 232219, 254483, 237468, 232329, 232950, 281884, 233361, 232330, 233691],
+              [232711, 264138, 231999, 236265, 237157, 281103, 233411, 238259, 235013, 261313, 237337]
+            ],
+            "relative_error": 1.425979695039504e-07,
+            "peak_rss_bytes": 1077248,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 520,
+            "max_buffer_copies": 0
+          },
+          "panel": {
+            "median_ns": 78412.5,
+            "times_ns": [
+              [108533, 101562, 80170, 80571, 79600, 79600, 80291, 80251, 77937, 75093, 73681],
+              [82434, 81292, 82604, 113411, 93260, 82264, 79740, 80160, 79670, 79219, 75804],
+              [85058, 83516, 82705, 81894, 110096, 79159, 74582, 79520, 79960, 82274, 80551],
+              [104417, 75694, 75884, 75444, 75664, 75564, 74822, 75043, 74983, 75855, 76265],
+              [81944, 79770, 78498, 79349, 193902, 73931, 76655, 71557, 68433, 70096, 70045],
+              [72168, 71147, 72249, 73590, 74262, 76174, 78838, 78629, 81192, 73590, 78869]
+            ],
+            "relative_error": 1.425979695039504e-07,
+            "peak_rss_bytes": 1081344,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 520,
+            "max_buffer_copies": 0
+          },
+          "native": {
+            "median_ns": 77151.0,
+            "times_ns": [
+              [78147, 79340, 77416, 78518, 74642, 76445, 77807, 75213, 129475, 76586, 75594],
+              [114523, 78588, 77126, 78969, 76174, 76165, 77086, 78718, 75985, 74211, 75784],
+              [80330, 74663, 76325, 76305, 78648, 112119, 77627, 77788, 77957, 77317, 77858],
+              [68934, 60211, 60431, 88172, 69935, 73200, 72960, 71978, 73590, 71788, 72509],
+              [79710, 77216, 78528, 73030, 78328, 145810, 77196, 74632, 75864, 76365, 77537],
+              [79850, 73731, 78639, 79008, 71617, 77056, 76495, 108132, 72499, 77717, 76935]
+            ],
+            "relative_error": 1.8544783447459832e-07,
+            "peak_rss_bytes": 5308416,
+            "max_blood_allocs": 2,
+            "max_blood_bytes": 24592,
+            "max_buffer_copies": 0
+          },
+          "inner": {
+            "median_ns": 156290.0,
+            "times_ns": [
+              [146891, 153450, 194462, 151108, 145178, 152390, 150357, 144868, 178368, 153811, 153111],
+              [161123, 158248, 158168, 158288, 232750, 159580, 158328, 152830, 156856, 151378, 172279],
+              [181883, 161202, 161443, 158939, 158528, 162194, 304658, 157677, 156345, 155183, 154412],
+              [159200, 154883, 176115, 153291, 149134, 154292, 156165, 150847, 153111, 186050, 153591],
+              [147962, 257948, 148884, 142084, 147832, 152149, 150487, 179340, 153021, 150677, 154603],
+              [152420, 187592, 156506, 159530, 161874, 159941, 158659, 256225, 162024, 159550, 157207]
+            ],
+            "relative_error": 1.425979695039504e-07,
+            "peak_rss_bytes": 1077248,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 520,
+            "max_buffer_copies": 0
+          },
+          "release": {
+            "median_ns": 361088.0,
+            "times_ns": [
+              [397659, 529096, 363087, 349656, 396837, 387413, 391799, 495606, 339461, 365880, 340232],
+              [427052, 372370, 405390, 369766, 394123, 410478, 353472, 373191, 470528, 383907, 395495],
+              [373862, 402846, 352010, 300492, 368785, 367453, 354403, 398159, 366301, 456837, 362696],
+              [415576, 345690, 337648, 408285, 352040, 380212, 374494, 322255, 367644, 350016, 292951],
+              [311218, 378790, 313512, 317097, 346912, 306681, 341674, 330147, 312520, 308605, 340041],
+              [355565, 387543, 354723, 331108, 365690, 351719, 347683, 399841, 341514, 460253, 354303]
+            ],
+            "relative_error": 2.42225609276782e-07,
+            "peak_rss_bytes": 1138688,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 9760,
+            "max_buffer_copies": 0
+          },
+          "upstream": {
+            "median_ns": 108212.5,
+            "times_ns": [
+              [109605, 109234, 108263, 140792, 108623, 113070, 99851, 104237, 103056, 108243, 109175],
+              [114021, 111708, 104017, 103946, 102805, 109144, 102785, 107131, 135334, 114482, 104307],
+              [110757, 110667, 107221, 170276, 108393, 106059, 106280, 107802, 106701, 107922, 106040],
+              [109856, 103455, 97176, 90466, 63366, 62875, 84237, 96996, 99480, 126350, 120752],
+              [98708, 140021, 105899, 102714, 109514, 108303, 109355, 109685, 109225, 103025, 122474],
+              [114592, 113250, 105519, 109966, 111097, 110616, 133931, 110045, 109535, 109886, 103837]
+            ],
+            "relative_error": 2.42225609276782e-07,
+            "peak_rss_bytes": 1150976,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 9760,
+            "max_buffer_copies": 0
+          }
+        }
+      },
+      {
+        "routine": "geqrf",
+        "precision": "f64",
+        "n": 64,
+        "rounds": 6,
+        "providers": {
+          "scalar": {
+            "median_ns": 210912.5,
+            "times_ns": [
+              [206251, 199110, 228644, 200943, 204919, 213691, 206892, 233281, 204528, 200913, 204138],
+              [203987, 233511, 197146, 204167, 215754, 251609, 211678, 216906, 220942, 228644, 237827],
+              [215995, 244608, 208784, 218709, 217788, 254102, 216246, 213842, 246721, 273642, 187122],
+              [190166, 199310, 208804, 232339, 203777, 190196, 197206, 225950, 196676, 206310, 215835],
+              [133120, 191468, 132620, 132539, 160702, 278308, 295735, 131167, 216776, 362316, 131788],
+              [242835, 237978, 217247, 245269, 187161, 358279, 224638, 211598, 210267, 627714, 207772]
+            ],
+            "relative_error": 9.561499790451105e-16,
+            "peak_rss_bytes": 1060864,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 520,
+            "max_buffer_copies": 0
+          },
+          "panel": {
+            "median_ns": 64637.5,
+            "times_ns": [
+              [65839, 66209, 60411, 63515, 96936, 67091, 63356, 62995, 62274, 64777, 64477],
+              [68453, 65438, 68253, 67962, 99921, 66370, 66420, 66911, 68513, 65288, 65799],
+              [72439, 67652, 63676, 65799, 57426, 64337, 64708, 63496, 67111, 64006, 63946],
+              [66000, 65057, 63816, 69144, 64126, 62354, 100471, 65960, 63195, 63485, 64798],
+              [45378, 45038, 44377, 44637, 44537, 60271, 44527, 49023, 96625, 44477, 106871],
+              [96335, 94462, 83135, 64717, 64417, 67212, 104707, 65629, 64978, 65228, 65960]
+            ],
+            "relative_error": 9.561499790451105e-16,
+            "peak_rss_bytes": 1064960,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 520,
+            "max_buffer_copies": 0
+          },
+          "native": {
+            "median_ns": 72429.0,
+            "times_ns": [
+              [75584, 74242, 73351, 73911, 72349, 73411, 72970, 72820, 71398, 72529, 72028],
+              [83185, 76816, 73901, 71909, 71077, 72679, 72479, 73050, 73650, 139380, 75303],
+              [74322, 72449, 64116, 71247, 69876, 74121, 67582, 71888, 119650, 71778, 73300],
+              [75404, 74623, 74682, 77707, 74602, 75083, 73130, 72379, 70806, 72208, 103596],
+              [86039, 60561, 51007, 50666, 168093, 61753, 50185, 58478, 58699, 58428, 50035],
+              [74081, 70366, 70587, 70126, 67501, 69805, 70115, 106460, 70767, 71858, 71367]
+            ],
+            "relative_error": 9.631299683442044e-16,
+            "peak_rss_bytes": 4911104,
+            "max_blood_allocs": 2,
+            "max_blood_bytes": 49168,
+            "max_buffer_copies": 0
+          },
+          "inner": {
+            "median_ns": 150141.0,
+            "times_ns": [
+              [154062, 150796, 152770, 151908, 151738, 181514, 149735, 151878, 140942, 139520, 149765],
+              [150566, 146700, 151809, 270677, 152499, 149955, 150857, 152930, 152730, 184988, 152429],
+              [155684, 198969, 169425, 148974, 144458, 135874, 148594, 149585, 185629, 149475, 143646],
+              [148433, 149295, 148453, 148273, 150496, 233451, 152329, 156455, 149465, 150987, 143576],
+              [98648, 219239, 113271, 113140, 161924, 127121, 99440, 116645, 107121, 98799, 98819],
+              [154783, 182485, 150637, 148314, 141353, 143826, 146751, 172029, 150807, 151428, 151819]
+            ],
+            "relative_error": 9.561499790451105e-16,
+            "peak_rss_bytes": 1064960,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 520,
+            "max_buffer_copies": 0
+          },
+          "release": {
+            "median_ns": 334158.5,
+            "times_ns": [
+              [311158, 421524, 330347, 316085, 351580, 309727, 332801, 348354, 326271, 330358, 355596],
+              [379671, 338630, 370157, 356717, 338059, 370317, 322425, 329796, 493843, 329455, 333261],
+              [337959, 340452, 349025, 297317, 324949, 362796, 324899, 308204, 386521, 337879, 342506],
+              [365580, 344308, 333882, 366021, 337658, 341334, 368294, 336076, 316577, 360823, 321985],
+              [275995, 501955, 240021, 215504, 226732, 286972, 379642, 265219, 286531, 329766, 317618],
+              [328765, 348474, 311639, 326130, 402796, 326191, 328234, 347964, 324539, 405571, 356967]
+            ],
+            "relative_error": 9.73886219434852e-16,
+            "peak_rss_bytes": 1101824,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 18976,
+            "max_buffer_copies": 0
+          },
+          "upstream": {
+            "median_ns": 124006.0,
+            "times_ns": [
+              [131037, 128713, 124457, 128884, 161123, 112539, 120141, 122815, 115453, 123846, 117687],
+              [128082, 126961, 119670, 128965, 121573, 126050, 153652, 123946, 116155, 114422, 111217],
+              [124137, 125499, 129625, 125208, 124808, 116535, 360132, 126110, 124878, 117897, 121783],
+              [124066, 129535, 206591, 115434, 125559, 127832, 123065, 113991, 109004, 117968, 160943],
+              [76875, 76324, 76194, 97367, 137077, 75043, 75884, 78218, 75554, 75463, 74783],
+              [76285, 75854, 373532, 76555, 75914, 136716, 125349, 143586, 143846, 128404, 151098]
+            ],
+            "relative_error": 9.73886219434852e-16,
+            "peak_rss_bytes": 1110016,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 18976,
+            "max_buffer_copies": 0
+          }
+        }
+      },
+      {
+        "routine": "geqrf",
+        "precision": "f32",
+        "n": 256,
+        "rounds": 6,
+        "providers": {
+          "scalar": {
+            "median_ns": 13781695.5,
+            "times_ns": [
+              [13925743, 14198314, 14084222, 13915618, 13750009, 13958713, 13976760, 14031272, 14042659, 14132314, 13992604],
+              [8602838, 8990002, 8920540, 8840282, 8842414, 10074354, 7993859, 10770456, 9727164, 9933487, 10528611],
+              [14488485, 19566046, 14561796, 14923128, 14855877, 14955547, 14584990, 14603397, 14677900, 14608675, 14633874],
+              [14078431, 15822702, 15853059, 17352282, 15115330, 13570787, 13222814, 13211088, 9580976, 10043145, 9827011],
+              [10790138, 12891125, 7756489, 8733622, 16607412, 14965964, 16676416, 14606795, 14533354, 14413284, 14646905],
+              [13048432, 12588521, 12105486, 12441761, 12983545, 11847808, 11959696, 12177483, 14654827, 13177907, 13351618]
+            ],
+            "relative_error": 2.4670855245252386e-07,
+            "peak_rss_bytes": 2064384,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 2056,
+            "max_buffer_copies": 0
+          },
+          "panel": {
+            "median_ns": 2308397.0,
+            "times_ns": [
+              [1818677, 1713338, 1696483, 1703132, 1707219, 1966849, 1700238, 1682441, 1636443, 1665345, 2167902],
+              [2382585, 2435074, 2979993, 2745812, 10530325, 2433762, 3178332, 2196986, 2300692, 2374934, 2377167],
+              [2631776, 2796103, 2731305, 2789112, 2895782, 2601400, 2857044, 2874540, 2806939, 2806088, 2961601],
+              [1992194, 1773075, 2250973, 1686455, 3752600, 2096942, 1922970, 2108469, 1712854, 2028138, 1722709],
+              [2575541, 2623743, 2523382, 2564845, 2520669, 2856714, 2521960, 2571445, 2789342, 2998137, 2757364],
+              [2115089, 2187768, 2137583, 2208529, 2177843, 2183032, 2208219, 2171864, 2367448, 2183942, 1690941]
+            ],
+            "relative_error": 2.4670855245252386e-07,
+            "peak_rss_bytes": 2064384,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 2056,
+            "max_buffer_copies": 0
+          },
+          "native": {
+            "median_ns": 1148497.0,
+            "times_ns": [
+              [1174197, 1145774, 1187116, 1145523, 1141067, 1188649, 1134698, 1108749, 1145984, 1192685, 1156119],
+              [1123060, 1126225, 1148027, 1098914, 1114738, 1184853, 1171022, 1172274, 1127206, 1167266, 1117041],
+              [950726, 1104552, 1227803, 1334570, 1281021, 1243165, 967351, 1096871, 1458197, 889857, 1278557],
+              [1066323, 1156469, 977880, 914174, 1058591, 1081616, 1211822, 1019633, 1706936, 1458032, 1205102],
+              [1163859, 1114165, 1144330, 1269258, 1104681, 1157400, 1180184, 1151010, 1131861, 1143348, 1157470],
+              [1232042, 1177420, 1205713, 1257640, 1246614, 1192543, 3493130, 1231601, 1250570, 1177991, 1184861]
+            ],
+            "relative_error": 3.0677741202297676e-07,
+            "peak_rss_bytes": 7151616,
+            "max_blood_allocs": 2,
+            "max_blood_bytes": 294928,
+            "max_buffer_copies": 0
+          },
+          "inner": {
+            "median_ns": 7475472.5,
+            "times_ns": [
+              [4488513, 4407482, 9106813, 13224368, 11518622, 12680089, 11378381, 7912846, 7893217, 7753215, 6206689],
+              [7132732, 7166373, 6864990, 7139563, 7263729, 5682591, 4540962, 8354661, 4841175, 10480144, 13142375],
+              [5260495, 4579766, 4846037, 4785537, 5101381, 5159667, 4726120, 4931462, 5312301, 5571291, 4730016],
+              [4366733, 7928121, 7989499, 7810620, 7699193, 7973605, 7667635, 7823729, 11251562, 8391223, 7706893],
+              [7811382, 8391752, 8084091, 8012183, 7759413, 7727625, 7667684, 7983740, 7835247, 7637530, 7547154],
+              [4399002, 4368396, 4586664, 5462470, 7773474, 7546323, 7578431, 7468135, 6811788, 6856636, 6028150]
+            ],
+            "relative_error": 2.4670855245252386e-07,
+            "peak_rss_bytes": 2068480,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 2056,
+            "max_buffer_copies": 0
+          },
+          "release": {
+            "median_ns": 19446124.0,
+            "times_ns": [
+              [15505480, 24774578, 19833463, 24029651, 18256359, 40861973, 19636626, 19672530, 18676972, 18488679, 18797574],
+              [19193074, 16006275, 23038636, 29589476, 20805492, 25303948, 22425982, 19948554, 14752143, 14830448, 14387358],
+              [17194940, 21886940, 20974831, 21919098, 21277014, 20572550, 20814395, 15254631, 14921322, 19293697, 20740692],
+              [18883813, 19838519, 19488693, 19792109, 19255152, 19426179, 19255622, 17206803, 19577877, 17175816, 14648738],
+              [13584940, 16460011, 15780689, 20052360, 20456507, 21525495, 20657229, 19007129, 17560314, 18696082, 19169072],
+              [19262604, 19507791, 17214254, 20545421, 17805332, 17546744, 16185267, 14846826, 16426509, 22923936, 24485012]
+            ],
+            "relative_error": 4.303774049188736e-07,
+            "peak_rss_bytes": 2121728,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 35872,
+            "max_buffer_copies": 0
+          },
+          "upstream": {
+            "median_ns": 2206250.5,
+            "times_ns": [
+              [2742096, 2702567, 2723388, 5842551, 3326305, 3586006, 3809421, 2811231, 3162569, 3220426, 3014165],
+              [2225237, 2208503, 2347307, 2816706, 2545428, 3445479, 2709639, 3148624, 2368418, 2021549, 2152241],
+              [2428610, 2408250, 2423232, 2424674, 2727189, 2752467, 2665587, 2538996, 2432796, 2509281, 2465406],
+              [1692494, 1758863, 1772303, 1838293, 2118304, 2784345, 2716753, 2486227, 1748458, 2118034, 1804022],
+              [1764072, 1752564, 1664852, 1690020, 1869610, 1728769, 1815619, 1791653, 2120758, 1843711, 1746045],
+              [1803721, 1696970, 2044083, 2182500, 1943351, 1680556, 1980257, 2480108, 2812247, 2403402, 2363843]
+            ],
+            "relative_error": 4.303774049188736e-07,
+            "peak_rss_bytes": 2129920,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 35872,
+            "max_buffer_copies": 0
+          }
+        }
+      },
+      {
+        "routine": "geqrf",
+        "precision": "f64",
+        "n": 256,
+        "rounds": 6,
+        "providers": {
+          "scalar": {
+            "median_ns": 11459093.0,
+            "times_ns": [
+              [12914491, 12933951, 12703654, 12634630, 12949865, 12562152, 12874541, 13379060, 13197877, 12720028, 13102344],
+              [9649604, 8959647, 9896655, 10318890, 9796635, 9412077, 9689023, 9724477, 14624211, 12732468, 12326667],
+              [12419247, 13154292, 13170717, 12748151, 12289131, 12899289, 13090776, 13046710, 12485377, 11740176, 12020658],
+              [8644022, 9036712, 9030413, 11895073, 12675375, 8732055, 8681939, 8738203, 9319537, 9158606, 10891991],
+              [28061662, 11270890, 9425737, 10822286, 9263053, 11834959, 10170035, 10263666, 9205746, 9503013, 9463774],
+              [14861758, 14771561, 14408005, 14561816, 14854876, 14635167, 14625513, 14840265, 14832743, 14626133, 14856039]
+            ],
+            "relative_error": 1.7671586797326422e-15,
+            "peak_rss_bytes": 2048000,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 2056,
+            "max_buffer_copies": 0
+          },
+          "panel": {
+            "median_ns": 2545460.5,
+            "times_ns": [
+              [2515271, 2554209, 2629682, 2636763, 2570794, 2618757, 2465216, 2677414, 2594389, 2388040, 2429391],
+              [2568230, 2637033, 2503092, 2942322, 2563644, 2564284, 2646778, 2643223, 2584875, 2538926, 2638025],
+              [2510574, 2576774, 2561801, 2508270, 2502130, 2486067, 2445515, 2488881, 2475531, 2459787, 2551665],
+              [2479327, 2521810, 2559486, 2520127, 2492056, 2513188, 2564274, 2462111, 2548360, 2456281, 2562291],
+              [2500828, 2455081, 2521851, 2446477, 2539708, 2479698, 2463363, 2521009, 2512306, 2463633, 2564465],
+              [5660026, 5191664, 4869098, 4301966, 3401683, 2871656, 2667920, 2558996, 2897255, 2840099, 2603152]
+            ],
+            "relative_error": 1.7671586797326422e-15,
+            "peak_rss_bytes": 2052096,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 2056,
+            "max_buffer_copies": 0
+          },
+          "native": {
+            "median_ns": 1689684.5,
+            "times_ns": [
+              [1665694, 1590050, 1757261, 1689289, 1759996, 1646555, 1672574, 1720726, 1745764, 1648678, 1693375],
+              [1761637, 1653836, 1663831, 1714557, 3847924, 2942963, 3576716, 1750451, 2986649, 3613862, 1739755],
+              [2596773, 2004232, 1755448, 1836741, 1934959, 2075930, 2157783, 2180817, 1975660, 2509902, 3125537],
+              [1693726, 1673084, 1641687, 1645603, 1655519, 1743751, 1664412, 1720125, 1674657, 1681327, 1655398],
+              [1638082, 1706345, 1690000, 1749039, 1647226, 1653976, 1690711, 1627045, 1698543, 1645323, 1686866],
+              [1790691, 1746976, 3030335, 1605213, 2631816, 1930331, 1641507, 1678553, 1648117, 1690080, 1605233]
+            ],
+            "relative_error": 1.742079128490239e-15,
+            "peak_rss_bytes": 7114752,
+            "max_blood_allocs": 2,
+            "max_blood_bytes": 589840,
+            "max_buffer_copies": 0
+          },
+          "inner": {
+            "median_ns": 7025694.5,
+            "times_ns": [
+              [6685659, 6820541, 6850657, 6708794, 6737046, 6966662, 6830206, 6864407, 6814763, 6747803, 6877868],
+              [7705031, 8098753, 7805172, 7805793, 7765322, 7584729, 7727235, 7677751, 7630739, 7518902, 7564489],
+              [7368525, 7159821, 7149926, 6687882, 6472328, 7836028, 7902187, 6432849, 9185958, 8032844, 8455610],
+              [6779390, 6778268, 6827512, 6848995, 6625729, 5960119, 8418844, 9641442, 6585939, 6717277, 6792760],
+              [5522710, 5683813, 6586358, 6505919, 5904184, 6957767, 5726166, 5524884, 5482309, 5688069, 5615029],
+              [10682596, 7176901, 7841175, 7015514, 7007142, 7122796, 7473022, 7230848, 7500533, 7752682, 7098934]
+            ],
+            "relative_error": 1.7671586797326422e-15,
+            "peak_rss_bytes": 2048000,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 2056,
+            "max_buffer_copies": 0
+          },
+          "release": {
+            "median_ns": 19016988.5,
+            "times_ns": [
+              [20173542, 22484847, 19736170, 19034891, 19055771, 18743923, 17326743, 18826828, 16616315, 19125257, 15990294],
+              [22934382, 22786140, 18257396, 16911830, 18898066, 19372288, 17138620, 18337232, 18833378, 18987901, 18390191],
+              [20392461, 17119993, 15569923, 22084736, 20251639, 20895808, 21375438, 18627989, 22815412, 18732276, 21215698],
+              [18499605, 14964903, 15607077, 20732775, 16453219, 18887533, 22574269, 22254438, 22157112, 34375737, 60383056],
+              [16585268, 21822735, 21948920, 18129174, 18002303, 17317879, 17142255, 21790297, 22033326, 22074799, 15220486],
+              [18516751, 17618995, 18218813, 20412270, 20008413, 20026069, 20089614, 18999086, 17678812, 18243465, 19795563]
+            ],
+            "relative_error": 1.7055897396988496e-15,
+            "peak_rss_bytes": 2138112,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 69664,
+            "max_buffer_copies": 0
+          },
+          "upstream": {
+            "median_ns": 3996266.5,
+            "times_ns": [
+              [3197570, 4506003, 4298991, 4245111, 4431461, 4518642, 4159181, 4198250, 4265371, 4099262, 4169728],
+              [3862145, 3831549, 3663547, 3666751, 3736376, 3677006, 3691408, 3926872, 3773862, 3845330, 3747422],
+              [6625719, 5630703, 4523439, 4643098, 6154831, 4995459, 4128876, 4850201, 4509438, 4400384, 4347685],
+              [4562618, 4729247, 4665843, 4621977, 4679953, 4596178, 4742589, 4554685, 4524140, 4617661, 4546193],
+              [3406870, 3151106, 3023996, 2919518, 3287300, 2816914, 3498409, 2747480, 3041211, 3500171, 3192329],
+              [2696594, 2935662, 3182884, 3219509, 4570530, 4640864, 4649919, 4585803, 4185531, 2609051, 2860860]
+            ],
+            "relative_error": 1.7055897396988496e-15,
+            "peak_rss_bytes": 2121728,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 69664,
+            "max_buffer_copies": 0
+          }
+        }
+      },
+      {
+        "routine": "geqrf",
+        "precision": "f32",
+        "n": 512,
+        "rounds": 6,
+        "providers": {
+          "scalar": {
+            "median_ns": 99238674.0,
+            "times_ns": [
+              [99467525, 81654527, 104638937, 196558673, 113850557, 115189530, 109453639, 110751250, 136861764, 123295403, 101920697],
+              [98912742, 88664437, 78235747, 108984145, 154675257, 115175125, 111754436, 97066553, 91091344, 96511259, 77421194],
+              [102768762, 103111736, 102523122, 97707637, 84995019, 107981428, 100103276, 106003941, 105193132, 102782232, 95229845],
+              [93036962, 87204804, 87609591, 106413090, 95634042, 85751455, 132285362, 113397165, 99711921, 94557530, 99197629],
+              [67750260, 96138861, 72214695, 79902461, 70885599, 105254696, 108398979, 105103759, 101843545, 82980053, 92560291],
+              [91227435, 82204551, 114937870, 127024127, 101410795, 87379869, 114051314, 113166296, 111860596, 79414108, 66758586]
+            ],
+            "relative_error": 3.4185085539798085e-07,
+            "peak_rss_bytes": 5251072,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 4104,
+            "max_buffer_copies": 0
+          },
+          "panel": {
+            "median_ns": 18005322.0,
+            "times_ns": [
+              [14117919, 12907521, 17832272, 18482009, 17081233, 19714822, 18792305, 18163059, 17746884, 19180429, 17645711],
+              [14091422, 18107666, 19525806, 18395278, 19803975, 18178372, 18198643, 17746874, 17306837, 19439477, 16668614],
+              [18653003, 16118302, 19070711, 17839091, 18948838, 17605200, 17390909, 17096366, 16375794, 17025669, 17775226],
+              [20074824, 18087064, 19383972, 17202813, 19343728, 16865790, 17621035, 22774153, 18435886, 20111910, 17486708],
+              [18318807, 17324725, 28597055, 27208741, 27121260, 44139635, 16792586, 17074799, 17081209, 17327800, 17243823],
+              [70444529, 18673839, 21043547, 21708875, 19191617, 16802161, 17620869, 18189113, 26051985, 22483243, 17886378]
+            ],
+            "relative_error": 3.4185085539798085e-07,
+            "peak_rss_bytes": 5255168,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 4104,
+            "max_buffer_copies": 0
+          },
+          "native": {
+            "median_ns": 6426274.0,
+            "times_ns": [
+              [7516557, 7515626, 7479181, 7116977, 7309065, 7647374, 6735002, 8255147, 6678347, 12382340, 10046390],
+              [9745488, 6965655, 7560219, 6674398, 6702250, 6535279, 6217241, 6144842, 6549871, 6122980, 6145784],
+              [6238261, 6353553, 6550059, 6350809, 6163268, 6489138, 6211440, 6245131, 6516078, 6161856, 6193443],
+              [6330638, 6408295, 6094987, 6212091, 6302677, 6455205, 6314735, 6253624, 6297790, 6361655, 6242607],
+              [7831595, 7076061, 7337453, 10502905, 13278397, 11249065, 13175747, 8971917, 7824485, 7893327, 7091374],
+              [6585815, 6164734, 5935128, 5912965, 7486277, 5794177, 6318574, 5923802, 6167288, 6151974, 6050522]
+            ],
+            "relative_error": 3.438714536754387e-07,
+            "peak_rss_bytes": 11358208,
+            "max_blood_allocs": 2,
+            "max_blood_bytes": 1114128,
+            "max_buffer_copies": 0
+          },
+          "inner": {
+            "median_ns": 56319795.0,
+            "times_ns": [
+              [61590410, 60526502, 61868218, 60596587, 61630321, 52973098, 54199445, 55146766, 54144540, 49904159, 59254648],
+              [38973266, 44989019, 54056127, 39750198, 55586466, 42751127, 54356118, 60034828, 103385740, 59160716, 54797421],
+              [64094201, 62674347, 75851665, 63318180, 62811873, 54133182, 45306542, 40226383, 43279679, 45627902, 58559503],
+              [46347968, 61397199, 48827170, 61991342, 46134517, 61617209, 46727027, 58619197, 60755234, 57284593, 58283472],
+              [63061366, 116669324, 85297774, 46052977, 33064631, 31818821, 31915867, 31941335, 32014614, 32104360, 41773908],
+              [35678423, 38839545, 34298863, 41214227, 47969533, 45928494, 65051819, 94046979, 87352660, 84028955, 58323439]
+            ],
+            "relative_error": 3.4185085539798085e-07,
+            "peak_rss_bytes": 5255168,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 4104,
+            "max_buffer_copies": 0
+          },
+          "release": {
+            "median_ns": 161204551.5,
+            "times_ns": [
+              [169693617, 170448191, 186365372, 159148705, 173759226, 173470873, 172012727, 261953109, 139430329, 160822239, 177460557],
+              [164559565, 164275838, 165903292, 165064534, 155720207, 148516753, 159102381, 145748238, 147491077, 163714235, 148155113],
+              [169760046, 165594927, 138873776, 279530963, 183876490, 183522122, 164354943, 162601458, 165561796, 162600167, 236227417],
+              [116208286, 149899895, 156622663, 133968719, 152779071, 133593977, 168404036, 131858140, 137303878, 120592530, 116186665],
+              [105500456, 116297311, 128060998, 114612551, 112623603, 114859281, 123990374, 206312351, 180517009, 108353711, 111081798],
+              [133039538, 149443015, 118968737, 141856746, 163306722, 207121317, 188476491, 188312916, 188700668, 188277613, 151076584]
+            ],
+            "relative_error": 6.102298043393283e-07,
+            "peak_rss_bytes": 5337088,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 70688,
+            "max_buffer_copies": 0
+          },
+          "upstream": {
+            "median_ns": 16733963.5,
+            "times_ns": [
+              [14820157, 14451953, 15069732, 15257558, 14288127, 12971970, 14441327, 15500895, 12333651, 13008275, 14667117],
+              [17283611, 17028699, 17312515, 17209570, 17326596, 17256100, 17599025, 17673788, 17377002, 16803531, 17191443],
+              [19704998, 14779083, 19595698, 17333896, 12940190, 16273798, 15269039, 16540739, 14597280, 16891286, 14736579],
+              [11507903, 12250328, 12591190, 10969955, 11563236, 10925258, 14484258, 17738560, 17656928, 17469176, 17134142],
+              [15858917, 11750557, 17123667, 17737159, 17605041, 17263668, 17461765, 17885041, 17535687, 17616327, 17628756],
+              [17677064, 17194129, 17327449, 17173037, 17305987, 17216242, 17172776, 16778435, 17216452, 17127899, 17060208]
+            ],
+            "relative_error": 6.102298043393283e-07,
+            "peak_rss_bytes": 5345280,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 70688,
+            "max_buffer_copies": 0
+          }
+        }
+      },
+      {
+        "routine": "geqrf",
+        "precision": "f64",
+        "n": 512,
+        "rounds": 6,
+        "providers": {
+          "scalar": {
+            "median_ns": 94505643.0,
+            "times_ns": [
+              [185445382, 78954510, 69204745, 71971433, 74256934, 70284646, 64663710, 73195821, 64154656, 65901537, 65704983],
+              [224634060, 108580384, 118521609, 125848493, 125264997, 79787222, 65307818, 66542100, 100175593, 83816482, 76326775],
+              [120493073, 121481756, 107971622, 100738565, 91411203, 74085569, 91766095, 119534523, 92230421, 99842451, 99010263],
+              [93211377, 171354291, 92494181, 123543496, 110517273, 121514684, 124759235, 106823311, 126827950, 97505861, 94420049],
+              [71137966, 78090936, 89168835, 94273403, 91813002, 77930236, 95331710, 85356246, 99495746, 85755741, 95441755],
+              [74918893, 72832313, 66435479, 80685321, 70183271, 65218253, 68200707, 84359061, 67742120, 65609641, 156774434]
+            ],
+            "relative_error": 2.413141307996314e-15,
+            "peak_rss_bytes": 5234688,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 4104,
+            "max_buffer_copies": 0
+          },
+          "panel": {
+            "median_ns": 18927108.5,
+            "times_ns": [
+              [13611611, 21469826, 19401726, 19899379, 19178427, 17291725, 15985094, 18685471, 21090928, 20431768, 20029013],
+              [19571340, 20605131, 19411009, 20637180, 19186282, 20386263, 20374424, 20173333, 20385912, 21087936, 19862007],
+              [14043288, 15844080, 18025373, 20432684, 18890892, 20105965, 19043019, 20246295, 17339174, 15748205, 17342108],
+              [21652355, 22358203, 22614617, 22386696, 21378304, 22104453, 22496229, 22451684, 33538928, 32274911, 102592694],
+              [17759131, 16737508, 18452491, 20588655, 15415885, 19572251, 17308205, 19840574, 18485109, 22318160, 17467954],
+              [15915829, 16181059, 14927908, 16283953, 14741019, 15673106, 17006046, 17039906, 16667419, 26010981, 18148659]
+            ],
+            "relative_error": 2.413141307996314e-15,
+            "peak_rss_bytes": 5238784,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 4104,
+            "max_buffer_copies": 0
+          },
+          "native": {
+            "median_ns": 11529548.5,
+            "times_ns": [
+              [10681543, 11200742, 11132190, 10718728, 12437498, 11957469, 11383907, 11217227, 12204990, 11804298, 11501794],
+              [11360959, 11430573, 11436462, 11355641, 11322842, 11384855, 11720068, 11364965, 11099887, 11577997, 10950088],
+              [12828628, 16089351, 17967915, 19024464, 11107786, 11081476, 11068197, 11119995, 11133555, 11065092, 11012243],
+              [13101334, 13953843, 13160954, 13620413, 13132442, 13880904, 13080834, 13758881, 13165420, 13901426, 13418360],
+              [11389205, 13470370, 11411538, 12510562, 10945621, 16955776, 17061645, 14708863, 11686970, 14393600, 10888245],
+              [11485376, 12096652, 11453969, 12074278, 11324274, 12311746, 11322991, 11675190, 12416862, 12959327, 11299227]
+            ],
+            "relative_error": 2.2954438694814764e-15,
+            "peak_rss_bytes": 12267520,
+            "max_blood_allocs": 2,
+            "max_blood_bytes": 2228240,
+            "max_buffer_copies": 0
+          },
+          "inner": {
+            "median_ns": 55061806.5,
+            "times_ns": [
+              [84098553, 45812683, 52405521, 54640706, 47560734, 49390676, 55029945, 62094159, 59629905, 59604467, 64701397],
+              [101726092, 63112311, 62280405, 63609217, 60899285, 66134790, 67280477, 80440808, 117016475, 69046634, 107677802],
+              [62909689, 52298308, 44913288, 71850154, 56819111, 60049758, 57307274, 55093668, 54509606, 54247518, 49294111],
+              [63787614, 66926488, 66345106, 55729800, 90093004, 152934673, 69103956, 58196781, 49540113, 57947127, 60721875],
+              [57723668, 51823407, 50335050, 54269408, 48001717, 53640858, 49289945, 45836457, 51239314, 52989602, 47717093],
+              [48994360, 47931157, 46150518, 47609936, 46672541, 51528027, 54754011, 44603050, 45266223, 45083550, 45506153]
+            ],
+            "relative_error": 2.413141307996314e-15,
+            "peak_rss_bytes": 5238784,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 4104,
+            "max_buffer_copies": 0
+          },
+          "release": {
+            "median_ns": 206614852.5,
+            "times_ns": [
+              [195479142, 196928154, 195595626, 213329109, 197239069, 201346778, 202777782, 201082211, 198858428, 200190694, 201204635],
+              [202216514, 217471874, 217118103, 199376758, 216652791, 201481132, 209696718, 231354321, 203384362, 205464704, 190441239],
+              [191855529, 191187137, 198930163, 211840735, 240213204, 192814589, 201957045, 299680258, 224552228, 207556277, 206748585],
+              [216961271, 231011341, 311113074, 217326209, 222241230, 191393297, 208144292, 235378282, 200234683, 197500694, 182879461],
+              [194769056, 206253518, 192599935, 230137088, 203786357, 192624882, 229665802, 211358284, 358123311, 206481120, 233452084],
+              [202912113, 260918067, 230500866, 268424015, 345144258, 257133206, 238935911, 202675077, 210431741, 232132967, 251330019]
+            ],
+            "relative_error": 2.399593894411192e-15,
+            "peak_rss_bytes": 5386240,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 137248,
+            "max_buffer_copies": 0
+          },
+          "upstream": {
+            "median_ns": 25672758.0,
+            "times_ns": [
+              [31440149, 25187545, 26772081, 44746500, 27782606, 32249421, 24523776, 30775392, 52607458, 21624134, 58277167],
+              [28965097, 26279717, 29426208, 28204755, 27682853, 28186518, 27611525, 27127289, 29646509, 23125245, 23074569],
+              [34166429, 34222072, 34222613, 34439600, 34247280, 34333409, 36377537, 34094180, 36973991, 43137820, 42076526],
+              [28120541, 22234087, 22465273, 21183592, 22336729, 22552855, 22205093, 22376892, 22171362, 31566310, 33349243],
+              [23052520, 23319641, 24953005, 23651577, 23887299, 23697076, 23706809, 26786408, 22879672, 21893587, 23662663],
+              [25032793, 23908551, 23508142, 22397318, 29922161, 25768826, 23136114, 21937482, 21774227, 23029124, 24832583]
+            ],
+            "relative_error": 2.399593894411192e-15,
+            "peak_rss_bytes": 5398528,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 137248,
+            "max_buffer_copies": 0
+          }
+        }
+      },
+      {
+        "routine": "geqp3",
+        "precision": "f32",
+        "n": 64,
+        "rounds": 4,
+        "providers": {
+          "scalar": {
+            "median_ns": 347455.5,
+            "times_ns": [
+              [315403, 468002, 311076, 308111, 417956, 354712, 511076, 365978, 550886, 513590, 342052],
+              [392068, 312589, 472338, 321842, 512087, 412618, 317496, 630444, 532598, 417696, 310745],
+              [351507, 320590, 466058, 370885, 328382, 344887, 320170, 317956, 343295, 321972, 309474],
+              [311306, 309153, 1496332, 1723803, 365187, 321412, 341271, 318257, 309354, 2416552, 328933]
+            ],
+            "relative_error": 1.0060438515952731e-07,
+            "peak_rss_bytes": 1077248,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 520,
+            "max_buffer_copies": 0
+          },
+          "panel": {
+            "median_ns": 74677.0,
+            "times_ns": [
+              [79839, 78067, 77295, 76034, 75113, 75613, 75052, 74862, 74472, 74582, 74682],
+              [76364, 75714, 74672, 71897, 81292, 102654, 73700, 82613, 74422, 82313, 73781],
+              [76876, 76785, 75213, 74311, 74562, 73540, 72478, 72128, 72018, 71698, 71718],
+              [76134, 73470, 94882, 87351, 78588, 78738, 74241, 74121, 73881, 73831, 73941]
+            ],
+            "relative_error": 1.0060438515952731e-07,
+            "peak_rss_bytes": 1052672,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 520,
+            "max_buffer_copies": 0
+          },
+          "native": {
+            "median_ns": 56239.5,
+            "times_ns": [
+              [147861, 124176, 57676, 56104, 55453, 55373, 56245, 55303, 55103, 55143, 56124],
+              [132408, 56946, 55553, 124636, 56996, 54782, 54853, 53610, 54752, 54051, 193580],
+              [58888, 57336, 56455, 55614, 56325, 56375, 59119, 60661, 55873, 54772, 54451],
+              [57746, 57235, 58788, 117736, 57426, 65218, 337086, 57817, 55173, 145067, 59149]
+            ],
+            "relative_error": 2.0751925496345214e-07,
+            "peak_rss_bytes": 5345280,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 25568,
+            "max_buffer_copies": 0
+          },
+          "full": {
+            "median_ns": 257390.5,
+            "times_ns": [
+              [510475, 311987, 262834, 227822, 226379, 278637, 431997, 491246, 492628, 231747, 227060],
+              [246379, 236144, 363224, 228403, 226429, 226319, 350986, 347751, 227270, 334741, 226639],
+              [227111, 363755, 234682, 358497, 394230, 234591, 230816, 317156, 226419, 292499, 378527],
+              [230776, 229013, 224797, 248593, 225658, 225498, 225138, 241482, 224927, 225137, 224958]
+            ],
+            "relative_error": 1.0060438515952731e-07,
+            "peak_rss_bytes": 1064960,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 520,
+            "max_buffer_copies": 0
+          }
+        }
+      },
+      {
+        "routine": "geqp3",
+        "precision": "f64",
+        "n": 64,
+        "rounds": 4,
+        "providers": {
+          "scalar": {
+            "median_ns": 348913.0,
+            "times_ns": [
+              [335673, 306570, 304566, 404617, 305618, 366229, 410395, 376525, 549073, 307140, 699589],
+              [331217, 1135311, 311136, 303655, 2616711, 320870, 343836, 307030, 304587, 508992, 305218],
+              [307100, 411717, 361262, 402253, 760059, 346679, 392498, 305618, 390345, 304577, 303324],
+              [336564, 304276, 302033, 397105, 481171, 429113, 305217, 352769, 325527, 513941, 303865]
+            ],
+            "relative_error": 9.432678712133985e-16,
+            "peak_rss_bytes": 1060864,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 520,
+            "max_buffer_copies": 0
+          },
+          "panel": {
+            "median_ns": 72799.5,
+            "times_ns": [
+              [110566, 74091, 72589, 72148, 72158, 71918, 72008, 71707, 71297, 71337, 71127],
+              [74962, 73591, 141281, 72279, 72479, 155152, 141713, 137195, 72739, 72298, 72269],
+              [74802, 74832, 73039, 71908, 71777, 98638, 72138, 71988, 71628, 71317, 70195],
+              [74261, 75633, 74542, 122774, 72558, 72529, 93380, 73701, 72819, 72458, 72088]
+            ],
+            "relative_error": 9.432678712133985e-16,
+            "peak_rss_bytes": 1060864,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 520,
+            "max_buffer_copies": 0
+          },
+          "native": {
+            "median_ns": 64621.5,
+            "times_ns": [
+              [65438, 64476, 143415, 65037, 63656, 63875, 302554, 65649, 63835, 63596, 63505],
+              [155824, 69154, 66730, 154842, 67691, 66280, 66019, 65968, 66150, 66500, 65969],
+              [65618, 139199, 65298, 63885, 90486, 64787, 63875, 63535, 63816, 63585, 63185],
+              [65749, 64767, 63986, 143144, 67371, 64376, 64046, 64156, 63966, 141001, 64918]
+            ],
+            "relative_error": 9.298357584674073e-16,
+            "peak_rss_bytes": 4907008,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 50784,
+            "max_buffer_copies": 0
+          },
+          "full": {
+            "median_ns": 222819.0,
+            "times_ns": [
+              [220020, 217005, 216695, 346770, 215443, 425457, 215823, 262203, 215733, 215233, 214832],
+              [220029, 424586, 217456, 216444, 294201, 1269382, 219819, 216154, 228012, 451486, 220150],
+              [219398, 225868, 333950, 216124, 265538, 215683, 484696, 225488, 216335, 215182, 400380],
+              [219209, 313670, 247821, 261382, 216384, 221172, 235383, 234100, 215463, 615252, 224096]
+            ],
+            "relative_error": 9.432678712133985e-16,
+            "peak_rss_bytes": 1060864,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 520,
+            "max_buffer_copies": 0
+          }
+        }
+      },
+      {
+        "routine": "geqp3",
+        "precision": "f32",
+        "n": 256,
+        "rounds": 4,
+        "providers": {
+          "scalar": {
+            "median_ns": 21439788.5,
+            "times_ns": [
+              [22053758, 26070638, 23124173, 23759615, 25698320, 24553264, 21143975, 21110755, 24790140, 25677068, 21516784],
+              [20581533, 20808052, 20311808, 20940199, 20526650, 20100030, 18753043, 18849127, 19573802, 20271918, 20036225],
+              [22062284, 24975179, 20892625, 22113230, 19263289, 18871974, 19337470, 21202098, 23453975, 28756102, 23347135],
+              [19320335, 19291111, 22518396, 24426088, 19234997, 18975679, 21594746, 20817293, 20484265, 22940016, 22950223]
+            ],
+            "relative_error": 1.7282302992225303e-07,
+            "peak_rss_bytes": 2064384,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 2056,
+            "max_buffer_copies": 0
+          },
+          "panel": {
+            "median_ns": 3189248.0,
+            "times_ns": [
+              [3368127, 3842688, 3176430, 5002036, 2638765, 2687797, 2789400, 3187848, 2988629, 2743892, 3080776],
+              [3257943, 3379494, 4559242, 3542819, 3224653, 3790610, 2992504, 3348218, 3902227, 2886305, 4538902],
+              [3081137, 5773492, 3356999, 3067536, 4015052, 3297720, 3226584, 3127075, 4823010, 2673146, 6285817],
+              [3285762, 3428486, 2674068, 2985763, 3210880, 4018228, 3142628, 2892044, 2958142, 2781128, 2623813]
+            ],
+            "relative_error": 1.7282302992225303e-07,
+            "peak_rss_bytes": 2064384,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 2056,
+            "max_buffer_copies": 0
+          },
+          "native": {
+            "median_ns": 1277296.5,
+            "times_ns": [
+              [1094560, 1154410, 1117635, 1228080, 1619566, 1082602, 2368800, 2129000, 1923884, 1078816, 2486136],
+              [1409582, 2157253, 1182281, 1556473, 1260799, 1080970, 1493097, 1926858, 1340549, 1290855, 1423202],
+              [1854563, 1197971, 1365392, 1326513, 1553393, 1193113, 1215577, 1423368, 1238732, 1384440, 1134646],
+              [1110991, 1156889, 1155518, 1058032, 1137871, 1065442, 1132814, 1202158, 1237290, 1075808, 1184721]
+            ],
+            "relative_error": 2.583616632863345e-07,
+            "peak_rss_bytes": 6832128,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 298400,
+            "max_buffer_copies": 0
+          },
+          "full": {
+            "median_ns": 13873625.0,
+            "times_ns": [
+              [15217103, 15515641, 14058237, 13264046, 15009864, 13852028, 12605731, 15470193, 13449313, 13837998, 14224495],
+              [17262918, 15535711, 14571927, 15395620, 13082666, 12347312, 13498258, 13689013, 13213291, 14501180, 12766711],
+              [13397980, 13428416, 12984903, 12970281, 12696922, 12468030, 12444385, 13649276, 14150716, 12457885, 13189309],
+              [14672917, 17612362, 19959921, 18174026, 16082279, 15662777, 14810212, 28326393, 18106201, 14501811, 13321346]
+            ],
+            "relative_error": 1.7282302992225303e-07,
+            "peak_rss_bytes": 2039808,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 2056,
+            "max_buffer_copies": 0
+          }
+        }
+      },
+      {
+        "routine": "geqp3",
+        "precision": "f64",
+        "n": 256,
+        "rounds": 4,
+        "providers": {
+          "scalar": {
+            "median_ns": 22700456.0,
+            "times_ns": [
+              [22594801, 29888074, 29479723, 19909856, 23651211, 21096791, 21820693, 22011990, 28263986, 27672913, 28962160],
+              [24496457, 22215860, 21951674, 20705456, 24480494, 25577449, 21494238, 22604512, 23127085, 22038404, 21730923],
+              [21781969, 20378335, 24862597, 25608810, 23957125, 23185052, 22133806, 23157250, 23410611, 29376803, 22040827],
+              [23807355, 21300438, 25402506, 24981505, 20370914, 21279746, 21009692, 19837315, 20426367, 20155751, 23341516]
+            ],
+            "relative_error": 1.7704035713898947e-15,
+            "peak_rss_bytes": 2039808,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 2056,
+            "max_buffer_copies": 0
+          },
+          "panel": {
+            "median_ns": 4046064.5,
+            "times_ns": [
+              [3320695, 3403629, 3219803, 3280205, 3517459, 3711159, 3375957, 3807002, 4356282, 4678264, 4166098],
+              [4016881, 4213876, 7254554, 10160690, 19737065, 4442770, 3954848, 3947397, 4851732, 3804252, 3844753],
+              [3179045, 3856580, 3763131, 3878253, 3830267, 9097306, 7279632, 6098601, 4204893, 5271311, 3253277],
+              [4149009, 4318172, 4350110, 5443530, 5075258, 4887366, 3569771, 4204783, 5214476, 5601626, 3856230]
+            ],
+            "relative_error": 1.7704035713898947e-15,
+            "peak_rss_bytes": 2048000,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 2056,
+            "max_buffer_copies": 0
+          },
+          "native": {
+            "median_ns": 2306697.5,
+            "times_ns": [
+              [2934477, 2440759, 2263494, 3336889, 2196804, 2111537, 2281301, 2547819, 2727778, 2146319, 3308346],
+              [2095601, 2221991, 2182592, 2250002, 2708059, 2726166, 2299948, 2337393, 2221950, 2288601, 2258055],
+              [2184594, 2165646, 2037954, 1971205, 2355340, 2196442, 6282668, 6659172, 3934007, 5902618, 11551565],
+              [2110463, 2332787, 2236282, 2304384, 2235050, 2086417, 1983293, 2127269, 2063864, 3254068, 2911524]
+            ],
+            "relative_error": 1.703214171469396e-15,
+            "peak_rss_bytes": 6799360,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 595488,
+            "max_buffer_copies": 0
+          },
+          "full": {
+            "median_ns": 15385026.0,
+            "times_ns": [
+              [14303650, 14802187, 15600684, 14914785, 16325350, 16653442, 15648375, 14819883, 16459411, 15203849, 32744931],
+              [14586294, 13197862, 16385160, 15036108, 15703989, 17960371, 15044270, 14886193, 15641334, 16067624, 16484148],
+              [14644481, 14199574, 14810379, 16007855, 14007436, 13722770, 14998992, 21136211, 15368345, 13531663, 13613154],
+              [15933943, 14419103, 14014126, 14797890, 15476668, 15827283, 18924275, 13792794, 15193294, 15169368, 14265442]
+            ],
+            "relative_error": 1.7704035713898947e-15,
+            "peak_rss_bytes": 2048000,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 2056,
+            "max_buffer_copies": 0
+          }
+        }
+      },
+      {
+        "routine": "geqp3",
+        "precision": "f32",
+        "n": 512,
+        "rounds": 4,
+        "providers": {
+          "scalar": {
+            "median_ns": 178387720.5,
+            "times_ns": [
+              [162979201, 159845694, 172001359, 173483550, 152742778, 167678109, 179175643, 161576563, 184520359, 169811876, 274452832],
+              [178191604, 206558602, 176796041, 174311156, 179234899, 179847224, 246711409, 175980815, 193589819, 188732159, 180566113],
+              [215529023, 254523667, 234663722, 210998301, 195673960, 232361373, 178183050, 190654384, 155251253, 161578178, 158074695],
+              [224345885, 176294040, 206228910, 192740504, 172196003, 165155011, 161341856, 173495805, 176928217, 184244238, 184269746]
+            ],
+            "relative_error": 2.3181654865139334e-07,
+            "peak_rss_bytes": 5251072,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 4104,
+            "max_buffer_copies": 0
+          },
+          "panel": {
+            "median_ns": 27040021.5,
+            "times_ns": [
+              [22537446, 20934774, 26524963, 22046650, 25840428, 23102393, 21805728, 22435003, 24348651, 21729194, 22127241],
+              [23610825, 27008748, 28851361, 25514800, 28622408, 30252903, 27773966, 26978724, 32643876, 25831003, 27461847],
+              [49582519, 37675179, 31977746, 28446794, 29945561, 27583140, 28675422, 29062287, 24448270, 29040504, 27341056],
+              [26307511, 28901965, 32389228, 29441559, 25442213, 26618196, 24422845, 27190153, 22828675, 24318449, 31518172]
+            ],
+            "relative_error": 2.3181654865139334e-07,
+            "peak_rss_bytes": 5255168,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 4104,
+            "max_buffer_copies": 0
+          },
+          "native": {
+            "median_ns": 8430131.5,
+            "times_ns": [
+              [12061332, 9012881, 8320613, 20947643, 11490315, 18231611, 21103767, 12647791, 9409376, 7730889, 7189148],
+              [18450448, 7839586, 7337393, 7909480, 9847657, 7829761, 7522330, 7642991, 8144854, 10725819, 9890907],
+              [8583422, 8339788, 8094451, 7608842, 8080910, 10323423, 8078366, 7881682, 7601230, 8486158, 9762661],
+              [12433610, 9057599, 9888185, 8759753, 8509798, 8014025, 8044440, 8765812, 8933864, 8314495, 9068235]
+            ],
+            "relative_error": 2.587695609587377e-07,
+            "peak_rss_bytes": 10813440,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 1120928,
+            "max_buffer_copies": 0
+          },
+          "full": {
+            "median_ns": 116378473.5,
+            "times_ns": [
+              [97711580, 97254244, 144848357, 154667021, 95221357, 116007917, 95429268, 99714763, 103568049, 99681122, 305539604],
+              [101480693, 128377076, 123241204, 99082678, 114636361, 126805900, 112166949, 155254144, 138873360, 123437028, 113868721],
+              [177902083, 181983330, 126857116, 142397170, 125527707, 197979557, 116585165, 156262193, 141596392, 116005906, 235301384],
+              [114486936, 104241016, 111645628, 107480282, 99607311, 99355583, 109515743, 111044625, 97098069, 113028179, 135513508]
+            ],
+            "relative_error": 2.3181654865139334e-07,
+            "peak_rss_bytes": 5251072,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 4104,
+            "max_buffer_copies": 0
+          }
+        }
+      },
+      {
+        "routine": "geqp3",
+        "precision": "f64",
+        "n": 512,
+        "rounds": 4,
+        "providers": {
+          "scalar": {
+            "median_ns": 215163228.0,
+            "times_ns": [
+              [219963255, 218403507, 196536208, 203814371, 215360550, 213592149, 262532761, 219922629, 214059750, 237909626, 253587169],
+              [227264422, 288987626, 248988131, 257812020, 265938526, 219951221, 220312529, 224186421, 230063275, 267433046, 217359219],
+              [207894677, 207638288, 211922949, 197423392, 199289811, 211004792, 251092516, 231751008, 291829189, 214902708, 229619396],
+              [204730425, 198351693, 207285985, 215884832, 199562618, 194208054, 214977409, 212915673, 212112783, 202366102, 212376961]
+            ],
+            "relative_error": 2.4257291999803075e-15,
+            "peak_rss_bytes": 5226496,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 4104,
+            "max_buffer_copies": 0
+          },
+          "panel": {
+            "median_ns": 30515926.5,
+            "times_ns": [
+              [31685763, 30868267, 29143252, 32279814, 34466693, 33863239, 30412104, 37563095, 32328187, 30641738, 31071393],
+              [36092516, 35854709, 32907846, 32916405, 40226820, 33904542, 30683969, 35813627, 34435759, 32966534, 32568778],
+              [36732167, 39428260, 30436632, 28046480, 27895452, 28018188, 27300095, 28301965, 28904012, 29440371, 29990659],
+              [35408387, 27382517, 26890668, 27620265, 35451919, 28985473, 28914283, 34608517, 41448299, 29502501, 29346090]
+            ],
+            "relative_error": 2.4257291999803075e-15,
+            "peak_rss_bytes": 5234688,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 4104,
+            "max_buffer_copies": 0
+          },
+          "native": {
+            "median_ns": 17749504.0,
+            "times_ns": [
+              [19880786, 19301917, 16970848, 16205551, 15274844, 16416977, 18426924, 18462106, 16508706, 16471689, 16757429],
+              [18270699, 17647424, 20077941, 19072413, 21097752, 17683799, 17208155, 19329119, 16306352, 16652741, 17451971],
+              [17386556, 17389320, 20961725, 17886237, 17815209, 19663335, 17803202, 17353877, 21845772, 16533315, 24852727],
+              [21776029, 19583934, 21414300, 19610109, 16165585, 15331728, 15697452, 21690007, 21353036, 18338671, 18319321]
+            ],
+            "relative_error": 2.3018644252770624e-15,
+            "peak_rss_bytes": 11665408,
+            "max_blood_allocs": 4,
+            "max_blood_bytes": 2239264,
+            "max_buffer_copies": 0
+          },
+          "full": {
+            "median_ns": 156078897.5,
+            "times_ns": [
+              [191879862, 181400931, 183581198, 190846252, 204869195, 205883247, 195184994, 167493094, 207933895, 192948496, 169318954],
+              [140049297, 139917128, 163146418, 142840629, 166875187, 165335935, 157817306, 147861658, 162719471, 145752220, 142979217],
+              [144215800, 170240973, 154257480, 164296137, 183357926, 185046719, 253734449, 157770980, 155780765, 184141260, 159642412],
+              [143530480, 139252343, 131024155, 142315940, 146564381, 234934792, 142472826, 142268688, 139894621, 151127001, 143653786]
+            ],
+            "relative_error": 2.4257291999803075e-15,
+            "peak_rss_bytes": 5210112,
+            "max_blood_allocs": 1,
+            "max_blood_bytes": 4104,
+            "max_buffer_copies": 0
+          }
+        }
+      }
+    ]
+  }
+}

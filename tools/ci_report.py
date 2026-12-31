@@ -342,7 +342,22 @@ def lu_panel_summary(out, md, result):
             cells = [f"{decisions[k][i]['pivot']} / {decisions[k][i]['info']}"
                      for k in ("scalar", "panel", "native")]
             md.append(f"| {typ} | " + " | ".join(cells) + " |")
-    if "timing" not in data:
+    panel_timings(out, md, result, data, "lu-panel")
+
+
+def qr_panel_summary(out, md, result):
+    data = result["qr_panel"]
+    md.extend(["", "### Single-thread panel QR", "",
+               f"Passed {data['qr']['count']} factorizations and {data['fits']['count']} least-squares fits. "
+               f"Matched scalar Blood bit for bit on {data['factors']:,} factor, {data['tau']:,} tau, "
+               f"{data['pivots']:,} pivot and {data['solutions']:,} solution slots, including guards."])
+    write_csv(out / "qr-panel-accuracy.csv", data["cases"]["qr"])
+    write_csv(out / "qr-panel-fits.csv", data["cases"]["fits"])
+    panel_timings(out, md, result, data, "qr-panel")
+
+
+def panel_timings(out, md, result, data, prefix):
+    if not data.get("timing", {}).get("sizes"):
         return
     md.extend(["", "| Routine | Type | n | Scalar ms | Panel ms | Native ms | Scalar / panel | "
                "Panel / native | Panel heap bytes |", "|---|---|---:|---:|---:|---:|---:|---:|---:|"])
@@ -359,8 +374,8 @@ def lu_panel_summary(out, md, result):
                        for i, value in enumerate(t["times_ns"], 1))
         md.append(f"| {op} | {typ} | {n} | {scalar/1e6:.4f} | {median/1e6:.4f} | {native/1e6:.4f} | "
                   f"{scalar/median:.2f}× | {median/native:.2f}× | {t['max_blood_bytes']:,} |")
-    write_csv(out / "lu-panel-timings.csv", rows)
-    write_csv(out / "lu-panel-samples.csv", samples)
+    write_csv(out / f"{prefix}-timings.csv", rows)
+    write_csv(out / f"{prefix}-samples.csv", samples)
 
 
 def save(out, result):
@@ -432,6 +447,8 @@ def save(out, result):
         panel_summary(out, md, result)
     if "lu_panel" in result:
         lu_panel_summary(out, md, result)
+    if "qr_panel" in result:
+        qr_panel_summary(out, md, result)
     if "eigen_comparison" in result:
         comparison = result["eigen_comparison"]
         md.extend(["", f"Scalar and SIMD bit differences on this runner totaled {comparison['mismatches']:,} "
@@ -446,12 +463,12 @@ def save(out, result):
     for kind, records in rows.items():
         for r in records:
             item = {k:v for k,v in r.items() if k not in ("times_ns", "speedup_vs_portable")}
-            timings.append(dict(provider=kind, **item, speedup_vs_portable=r.get("speedup_vs_portable", 1)))
+            timings.append(dict(provider=kind, **item, speedup_vs_portable=1 if kind == "portable" else r.get("speedup_vs_portable")))
             for index, ns in enumerate(r["times_ns"], 1):
                 samples.append(dict(provider=kind, routine=r["routine"], precision=r["precision"], n=r["n"], trial=index, ns=ns))
     for a, b in zip(rows["portable"], rows["accelerated"]):
         md.append(f"| {routine_label(a['routine'])} | {a['precision']} | {a['n']} | {a['median_ns']/1e6:.5f} | {b['median_ns']/1e6:.5f} | "
-                  f"{b['speedup_vs_portable']:.2f}× | {mib(a['peak_rss_bytes'])} / {mib(b['peak_rss_bytes'])} | "
+                  f"{a['median_ns']/b['median_ns']:.2f}× | {mib(a['peak_rss_bytes'])} / {mib(b['peak_rss_bytes'])} | "
                   f"{max(a['max_blood_allocs'], b['max_blood_allocs'])} / "
                   f"{max(a['max_buffer_copies'], b['max_buffer_copies'])} |")
     md.extend(["", "LU solves use eight RHS columns. Medians of 11 measurements after 3 warmups. Speedup divides portable time by native time. "

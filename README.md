@@ -1,6 +1,6 @@
 # blood-lapack
 
-**Cholesky, LU, QR, least squares, thin SVD and symmetric eigenproblems for Blood 0.0.28** · Package version 0.10.0
+**Cholesky, LU, QR, least squares, thin SVD and symmetric eigenproblems for Blood 0.0.28** · Package version 0.11.0
 
 Factor a real matrix, solve a system or compute a pseudoinverse. [Iterative refinement](docs/Refinement.md) adds per-column error checks and an optional mixed-precision solve for LU and Cholesky. The [SVD least-squares guide](docs/Rank.md) shows when dropping one weak direction changes the answer and how to reuse factors across solves. Both precisions use row-major slices with optional row padding. Choose a pure Blood provider or the host's numerical library at the application boundary, following [Blood's BLAS design](https://github.com/anomalyco/blood/tree/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/blas).
 
@@ -16,6 +16,18 @@ Factor a real matrix, solve a system or compute a pseudoinverse. [Iterative refi
 | [Real symmetric eigenproblem](docs/Eigen.md) | `lapack.Eigen` | `ssyevd`, `dsyevd` | Ascending eigenvalues and orthonormal eigenvectors | `ssyevd_values`, `dsyevd_values` skip vectors |
 
 GETRF accepts square, tall and wide matrices. LU solves require a square system. GETRS supports both A and Aᵀ. The `s` prefix selects f32 and `d` selects f64.
+
+## Single-thread QR in 0.11.0
+
+Choose `lapack.QrPanel` to factor a general matrix with or without column pivoting. The same provider works with the existing least-squares driver. It preserves the scalar order of the Householder updates, widens f32 products to f64 and rechecks close pivot candidates with scaled norms. It needs one f64 work vector of length n. The scalar reference and the native library remain available.
+
+```blood
+provide { lapack.QrPanel } {
+    lapack.Qr.dgeqp3(m,n,mut a,lda,mut jpvt,mut tau)?
+}
+```
+
+Initialize `jpvt` to zero for free pivoting. On return it contains zero-based original column indices. See [timings and the cancellation test](experiments/qr/README.md), [native QR profiling](experiments/qr/native.md) and [notes for the Blood maintainers](docs/Blood.md#what-qr-adds).
 
 ## Single-thread LU in 0.10.0
 
@@ -51,17 +63,18 @@ The [CI workflow](.github/workflows/ci.yml) runs on pushes and pull requests. To
 | `windows-2025` | x64 | OpenBLAS 0.3.34 with LAPACKE, MSVC and LLVM |
 | `macos-15` | Apple Silicon ARM64 | Apple Accelerate |
 
-Each job installs the checksum-pinned Blood 0.0.28 release, checks architecture and linkage, and runs the reference, panel and native checks for Cholesky and LU. The jobs run independently. A failure on one runner leaves the others running. No repository secrets are required.
+Each job installs the checksum-pinned Blood 0.0.28 release, checks architecture and linkage, and runs the reference, panel and native checks for Cholesky, LU and QR. The jobs run independently. A failure on one runner leaves the others running. No repository secrets are required.
 
 Each job checks the following.
 
-- Type and ownership checks, lint, 67 portable VM tests, 133 native release tests and two examples. Linux also repeats the native suite with both heap guard modes.
+- Type and ownership checks, lint, 73 portable VM tests, 139 native release tests and two examples. Linux also repeats the native suite with both heap guard modes.
 - 744 Cholesky factorizations per provider across 31 orders, three seeds, two strides, both triangles and both precisions. CI checks the complete case grid and compares each relative Frobenius residual against `50 × n × machine epsilon`.
 - 336 Cholesky solve checks per provider across 14 sizes, both precisions and triangles, two strides and 1, 3 or 8 right-hand sides. Check the known solution, reconstruct B and verify read-only factors and untouched padding.
 - The Cholesky panel provider runs the same factor and solve grids. Compare 9,762,576 storage elements with the scalar implementation bit for bit. Time lower POTRF at orders 64, 256 and 512 for all three providers.
 - 648 LU records per provider. They cover 108 GETRF reconstructions, 180 GETRS solves for A, 180 for Aᵀ and 180 GESV calls. The grid checks pivot ranges, solution errors and residuals, including on padded buffers.
 - Compare `LuPanel` with `LuRef` on 1,932,840 slots including pivot sentinels and row padding. Record a separate rounding-sensitive pivot decision for each provider. Time GETRF and GESV on all three paths.
 - 328 QR checks and 224 least-squares cases per provider. The grids check column permutations, reconstruction, orthogonality, applying Q on either side, numerical rank, residual stationarity and minimum-norm solutions.
+- Compare `QrPanel` and `QrRef` bit for bit across 595,728 factor, reflector, permutation and solution slots. Check the fitted ranks and time both unpivoted and pivoted QR.
 - 320 known-spectrum SVD cases and 1,125 scaled f64 cases for each of scalar Blood, SIMD Blood and native GESDD. Compare reconstruction, orthogonality, spectra and repeated-value subspaces. Measure both precisions at 16×16, 64×64, 128×128, 128×32 and 32×128.
 - 1,152 symmetric matrices per provider. For each, check both eigenpairs and eigenvalues alone. Exercise signed, repeated, clustered, rank-deficient, zero and positive spectra, both input triangles, NaN guards and extreme scales. Compare scalar and SIMD output bits separately. Benchmark both jobs at orders 16, 64 and 128 in each precision.
 - 224 minimum-norm solves per path using scalar Blood, SIMD Blood, native GESDD with the Blood solver and direct native GELSD. Each of the first three paths also checks 112 pseudoinverses against the four Moore–Penrose identities and known solutions. Time fresh solves and factor reuse separately.
@@ -79,6 +92,8 @@ Open the workflow summary for pass counts, worst and median reconstruction error
 | `accuracy.csv` | 1,488 residuals with order, seed, stride, triangle, precision and tolerance |
 | `solves.csv` | 672 solution and residual checks with order, precision, triangle, RHS count, padding and tolerance |
 | `lu.csv` | 1,296 LU observations with routine, dimensions, RHS count, padding, pivoted reconstruction or solve residual, solution error and tolerance |
+| `qr-panel-accuracy.csv`, `qr-panel-fits.csv` | 328 QR cases and 224 least-squares fits using QrPanel |
+| `qr-panel-timings.csv`, `qr-panel-samples.csv` | 12 comparisons against scalar and native QR, with 132 raw panel samples |
 | `qr.csv` | 656 QR records with shape, pivoting, dependence, precision, stride and four errors |
 | `fits.csv` | 448 fits with rank, solution error and stationarity |
 | `svd.csv` | 960 thin SVD checks for geometric, repeated, rank-deficient and zero spectra |
@@ -104,7 +119,7 @@ The SVD and symmetric eigenvalue ratios divide the two named median times on the
 
 ### Validation status
 
-Version 0.10.0 was tested on Linux x86-64 with OpenBLAS and reference LAPACK. The panel LU and Cholesky, scalar and SIMD SVD, symmetric eigenvalue, minimum-norm solve, pseudoinverse and portable refinement grids also ran in Chromium via WebAssembly. Native Windows x64 and Apple Silicon execution is pending for this version. The [0.9.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53040463455) passed all three platforms. See [refinement accuracy, fallback and cost](docs/Refinement.md), [rank, NIST comparisons and performance](docs/Rank.md), [symmetric eigenvalue results](docs/Eigen.md), [SVD accuracy, independent references and performance](docs/SVD.md), [QR tests, NIST results and timings](docs/QR.md), [Blood integration notes](docs/Blood.md), [LU tests and measurements](docs/LU.md), [0.2.0 Cholesky measurements](experiments/blocked/README.md) and [0.1.0 validation notes](docs/Validation.md).
+Version 0.11.0 was tested on Linux x86-64 with OpenBLAS and reference LAPACK. The panel QR, LU and Cholesky, scalar and SIMD SVD, symmetric eigenvalue, minimum-norm solve, pseudoinverse and portable refinement grids also ran in Chromium via WebAssembly. Native Windows x64 and Apple Silicon execution is pending for this version. The [0.9.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53040463455) passed all three platforms. See [refinement accuracy, fallback and cost](docs/Refinement.md), [rank, NIST comparisons and performance](docs/Rank.md), [symmetric eigenvalue results](docs/Eigen.md), [SVD accuracy, independent references and performance](docs/SVD.md), [QR tests, NIST results and timings](docs/QR.md), [Blood integration notes](docs/Blood.md), [LU tests and measurements](docs/LU.md), [0.2.0 Cholesky measurements](experiments/blocked/README.md) and [0.1.0 validation notes](docs/Validation.md).
 
 [Platform setup](docs/Platforms.md) · [Reference implementation](lapack/src/ref.blood) · [Native bridge](lapack/native/bridge.c)
 
@@ -224,7 +239,7 @@ let rank = provide { lapack.QrRef } {
 // rank = 2. Intercept ≈ 0.7, slope ≈ 1.2, residual sum of squares ≈ 1.8.
 ```
 
-Use `lapack.native.Sys, lapack.native.QrLive` in the provider block for native QR. The [QR guide](docs/QR.md) explains the relative diagonal cutoff, the minimum-norm step and a case where LAPACK GELSY gives a different rank.
+Choose `lapack.QrPanel` for the optimized pure Blood path or `lapack.native.Sys, lapack.native.QrLive` for native QR. The [QR guide](docs/QR.md) explains the relative diagonal cutoff, the minimum-norm step and a case where LAPACK GELSY gives a different rank.
 
 ## Solve a general system
 
@@ -280,6 +295,7 @@ The factor is read-only. A nonpositive diagonal yields `InvalidFactor` with a on
 | `checks` | Provider wiring, cross-provider comparison and runnable test entry points |
 | `examples` | Minimal clients showing both dependency declarations |
 | `tools` | Optional test orchestration and in-browser execution |
+| `experiments/qr` | QR profiling, timing controls, pivot stress tests and a cancellation example |
 | `experiments/lu` | Single-thread LU benchmarks, pivot decisions and code generation |
 | `experiments/scaling` | Cholesky analysis and the single-thread native profiler |
 | `experiments/blocked` | Opt-in blocked Cholesky, LU and QR, benchmark script and Linux measurements |

@@ -65,6 +65,7 @@ if __name__ == "__main__":
     parser.add_argument("--refine", type=Path)
     parser.add_argument("--panel", type=Path)
     parser.add_argument("--lu-panel", type=Path)
+    parser.add_argument("--qr-panel", type=Path)
     parser.add_argument("--rank", type=Path, nargs="+")
     parser.add_argument("--eigen-compare", type=Path)
     args = parser.parse_args()
@@ -100,6 +101,9 @@ if __name__ == "__main__":
         if args.lu_panel:
             import verify
             run(chromium, args.lu_panel, True, verify.lu_panel_result)
+        if args.qr_panel:
+            import verify
+            run(chromium, args.qr_panel, True, verify.qr_panel_result)
         if args.eigen_compare:
             import eigen
             run(chromium, args.eigen_compare, True, eigen.comparison)

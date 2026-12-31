@@ -1,4 +1,4 @@
-# QR and least squares · 0.4.0
+# QR and least squares
 
 ## Contract
 
@@ -17,6 +17,12 @@ For nonempty matrices, require `ld >= cols`, a span of at least `(rows−1)*ld+c
 
 The [reference implementation](../lapack/src/qr_core.blood) uses scaled column norms and normalized reflector construction. It accumulates f32 updates in f64 and recomputes trailing norms after each pivot. The [native layer](../lapack/native/src/qr.blood) queries the vendor workspace, checks LP64 lengths and packs column-major buffers. General QR needs no Cholesky symmetry assumption.
 
+## Single-thread QR
+
+The [QrPanel provider](../lapack/src/qr_panel.blood) in 0.11.0 uses the [same scalar reflector construction](../lapack/src/qr_core.blood) as QrRef. The [row updates](../lapack/src/qr_ordered.blood) process independent columns together while preserving the order of each dot product. They validate finite inputs before writing, check the completed factor for nonfinite entries and retain the existing range checks. The contents of output buffers after an arithmetic failure may differ. Discard those buffers.
+
+For GEQP3, fresh f64 sums of squares screen out smaller columns before the scaled norm calculation. Close contenders are evaluated in original scan order. Screening is disabled for extreme sums, fewer than four remaining columns or more than 65,536 remaining rows. The [QR study](../experiments/qr/README.md) gives the thresholds and evidence. The screen is internal to pivot selection. The caller's rank cutoff remains independent. QrPanel shares ORGQR and ORMQR with QrRef.
+
 ## Least squares and the rank decision
 
 The [driver](../lapack/src/least_squares.blood) takes `m, n, nrhs, a, lda, b, ldb, mut x, ldx, rtol`. A and B are read-only. The n × nrhs output X uses the original column order. The return value is the selected rank. See the [line fit](../README.md#fit-a-line-with-qr).
@@ -31,7 +37,9 @@ The driver applies Qᵀ to B without forming Q. At full column rank it solves an
 
 The [QR grid](../tests/shared/src/qr_grid.blood) checks 328 cases per provider. It independently multiplies the stored reflectors into a full Q in f64, verifies reconstruction and orthogonality, checks the trailing pivot norms, compares thin Q and tests both sides and both transpose choices. The [fit grid](../tests/shared/src/fit_grid.blood) covers 224 fits per provider. It repeats columns so the known solution lies in the row space and adds opposite residuals to repeated rows. It checks rank, solution error and ‖Aᵀ(AX−B)‖ / (‖A‖ ‖B‖). Grids use relative Frobenius limits of 50 × max(m,n) × machine epsilon. These limits apply to the generated cases.
 
-Linux x86-64 passed 60/60 release tests on OpenBLAS and on reference LAPACK, 23/23 portable VM tests and both heap guards with OpenBLAS. Both blocked builds passed 29/29 in native release, VM and both guard modes. The QR and fit grids also ran in Chromium for all three pure configurations. Linux cross-compilation produced 37 native-provider and 38 blocked-provider objects per target. The Windows bridge resolved 18 symbols against the OpenBLAS 0.3.34 import library. Windows x64 and macOS arm64 need native runs for 0.4.0.
+The [0.11.0 comparison](../tests/shared/src/qr_compare.blood) repeats both grids with QrPanel and QrRef and compares all 595,728 stored slots, including padding and guards. It also verifies matching rank decisions. [Edge cases](../checks/portable/src/qr_panel_tests.blood) exercise ties, fixed columns, cancellation, scaling, overflow protection, tiny residuals and two larger rectangular inputs.
+
+**Historical 0.4.0 run.** Linux x86-64 passed 60/60 release tests on OpenBLAS and on reference LAPACK, 23/23 portable VM tests and both heap guards with OpenBLAS. Both blocked builds passed 29/29 in native release, VM and both guard modes. The QR and fit grids also ran in Chromium for all three pure configurations. Linux cross-compilation produced 37 native-provider and 38 blocked-provider objects per target. The Windows bridge resolved 18 symbols against the OpenBLAS 0.3.34 import library. Windows x64 and macOS arm64 need native runs for 0.4.0.
 
 ### Independent NIST data
 
@@ -51,8 +59,10 @@ mkdir -p /tmp/lapack-nist
 for name in Norris Pontius Longley Wampler2; do
   curl -fsSL "https://www.itl.nist.gov/div898/strd/lls/data/LINKS/DATA/$name.dat" -o "/tmp/lapack-nist/$name.dat"
 done
-python3 tools/nist.py /tmp/lapack-nist
+python3 tools/nist.py /tmp/lapack-nist --qr-panel
 ```
+
+The [0.11.0 NIST rerun](../experiments/qr/linux-x64.json) used the same four file hashes. All four fits passed with QrRef, QrPanel and native QR. QrPanel matched every reported scalar coefficient, rank and residual. The largest relative coefficient error for QrPanel was 1.46 × 10⁻¹¹ on Longley.
 
 ### Range limits
 
@@ -60,11 +70,11 @@ The [C probe](../tools/probe_qr_range.c) bypasses Blood. With Debian LAPACKE 3.1
 
 When any active magnitude exceeds the largest finite value divided by 2²⁰, the providers divide the input by 2²⁰ and check that each value round-trips exactly. They restore the scale of R alone or the full ORMQR output. An unsafe reduction or unrepresentable result gives `ArithmeticFailure`. Discard working buffers after a numerical failure. This safeguard covers the observed inputs and can reject mixed-scale problems.
 
-## Blocked GEQRF
+## Earlier blocked GEQRF experiment
 
 [QrBlocked](../experiments/blocked/src/qr.blood) factors 16-column panels. Let V hold their reflector vectors and D the diagonal of tau. With C the trailing matrix, compute G = VᵀV and solve (I + D strictlyLower(G)) W = D Vᵀ C. Update C ← C − VW. Blood BLAS supplies two GEMMs. Local SYRK forms G and unit TRSM solves for W. GEQP3, ORGQR and ORMQR share the pure reference path.
 
-Median milliseconds for square matrices on Linux x86-64.
+Historical 0.4.0 medians in milliseconds for square matrices on Linux x86-64.
 
 | Call | Order | Type | Scalar | Release BLAS | SIMD BLAS | Native | Scalar / SIMD |
 |---|---:|---|---:|---:|---:|---:|---:|

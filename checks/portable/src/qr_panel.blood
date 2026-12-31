@@ -1,0 +1,25 @@
+namespace checks_portable
+
+@derive(std.Json)
+priv struct QrPanelReport {
+    qr: Vec<contract.QrObservation>, fits: Vec<contract.FitObservation>,
+    factors: u64, tau: u64, pivots: u64, solutions: u64,
+}
+
+pub fn checks_portable.qr_panel.main() fails { lapack.Error,contract.Failure,std.sys.IoError } {
+    let qr = provide { lapack.QrPanel } { contract.qr_grid()? }
+    let fits = provide { lapack.QrPanel } { contract.fit_grid()? }
+    let factors = 0u64
+    let tau = 0u64
+    let pivots = 0u64
+    let solutions = 0u64
+    for c in qr {
+        let (a,t,p) = contract.qr_panel_bits(c)?
+        factors += a
+        tau += t
+        pivots += p
+    }
+    for c in fits { solutions += contract.fit_panel_bits(c)? }
+    let report = QrPanelReport { qr: move qr, fits: move fits, factors, tau, pivots, solutions }
+    provide { std.sys.Host } { std.sys.Stdio.write_out("${std.json.encode(report)}\n")? }
+}

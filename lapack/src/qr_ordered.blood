@@ -1,0 +1,218 @@
+/// Ordered Householder updates for QrPanel. Reuse the scalar pivot swaps,
+/// reflectors, range reduction and final rescaling.
+namespace lapack.qr
+
+// GEQRF and GEQP3 share a one-column panel. Compute H A as A - v w,
+// w = tau v^T A. Each row slice covers adjacent independent columns.
+// Keep the row reduction order, including the f32 -> f64 -> f32 conversions.
+//
+// The input/scale checks remain before mutation. Check the finished factor
+// once instead of branching on every subtraction. Nonfinite entries stay
+// nonfinite under subsequent updates or fail reflector construction.
+// Restore only R, with the same representability check as QrRef.
+
+// A sum of squares screens out distant candidates only. Use fresh f64
+// sums on short enough columns, with a wide margin for rounding. Recompute
+// every contender in column order using QrRef's scaled norm. The cut never
+// selects a pivot or determines the numerical rank by itself.
+priv const QR_SCREEN_ROWS: u64 = 65536;
+priv const QR_KEEP: f64 = 0.999999;
+
+@inline(always)
+priv fn ssubtract(mut row: [f32],v: f64,w: [f64]) {
+    for k in 0..row.len() { row[k] = (row[k].to_f64()-v*w[k]).to_f32() }
+}
+
+priv fn srows(m: u64,j: u64,stop: u64,mut a: [f32],ld: u64,tau: f32,mut w: [f64]) {
+    if tau==0.0f32 || j+1>=stop { return }
+    let cols = stop-j-1
+    let top = j*ld+j+1
+    for k in 0..cols { w[k] = a[top+k].to_f64() }
+    for i in (j+1)..m {
+        let at = i*ld+j
+        let v = a[at].to_f64()
+        let row = a[at+1..at+1+cols]
+        for k in 0..cols { w[k] += v*row[k].to_f64() }
+    }
+    for k in 0..cols { w[k] *= tau.to_f64() }
+    for i in j..m {
+        let at = i*ld+j
+        let v = if i==j { 1.0f64 } else { a[at].to_f64() }
+        ssubtract(mut a[at+1..at+1+cols],v,w[0..cols])
+    }
+}
+
+pub fn spanel_factor(m: u64,n: u64,mut a: [f32],ld: u64,mut tau: [f32]) fails { lapack.Error } {
+    if m==0 || n==0 { return }
+    let large = sinput(m,n,a,ld,tau.len())?
+    if large { sreduce_scale(m,n,mut a,ld)? }
+    let w = Vec.filled<f64>(n,0.0)
+    for j in 0..count(m,n) {
+        let h = sreflect(m,j,mut a,ld)?
+        tau[j] = h
+        srows(m,j,n,mut a,ld,h,mut w)
+    }
+    sfinite(m,n,a,ld)?
+    if large { srestore_scale(m,n,mut a,ld,true)? }
+}
+
+priv fn schoose(m: u64,n: u64,start: u64,a: [f32],ld: u64,mut sums: [f64]) -> u64 {
+    let cutoff = 0.0f64
+    if n-start>=4 && m-start<=QR_SCREEN_ROWS {
+        for k in start..n { sums[k] = 0.0 }
+        for i in start..m {
+            let row = a[i*ld..i*ld+n]
+            for k in start..n {
+                let x = row[k].to_f64()
+                sums[k] += x*x
+            }
+        }
+        let largest = 0.0f64
+        for k in start..n {
+            if sums[k]>largest { largest = sums[k] }
+        }
+        if largest>=1e-240 && largest<=1e240 { cutoff = largest*QR_KEEP }
+    }
+    let best = start
+    let size = 0.0f64
+    for k in start..n {
+        if cutoff>0.0 && sums[k]<cutoff { continue }
+        let (scale,ss) = snorm_parts(m,start,k,a,ld)
+        let v = scale*ss.sqrt()
+        if v>size {
+            best = k
+            size = v
+        }
+    }
+    best
+}
+
+pub fn spanel_pivoted(m: u64,n: u64,mut a: [f32],ld: u64,mut piv: [i32],
+    mut tau: [f32]) fails { lapack.Error } {
+    if m==0 || n==0 { return }
+    let large = sinput(m,n,a,ld,tau.len())?
+    space(n,piv.len())?
+    if large { sreduce_scale(m,n,mut a,ld)? }
+    let fixed = 0u64
+    for j in 0..n {
+        let pin = piv[j]!=0
+        piv[j] = j.to_i32()
+        if pin {
+            sswap(m,mut a,ld,mut piv,j,fixed)
+            fixed += 1
+        }
+    }
+    let w = Vec.filled<f64>(n,0.0)
+    for j in 0..count(m,n) {
+        if j>=fixed {
+            let best = schoose(m,n,j,a,ld,mut w)
+            sswap(m,mut a,ld,mut piv,j,best)
+        }
+        let h = sreflect(m,j,mut a,ld)?
+        tau[j] = h
+        srows(m,j,n,mut a,ld,h,mut w)
+    }
+    sfinite(m,n,a,ld)?
+    if large { srestore_scale(m,n,mut a,ld,true)? }
+}
+
+@inline(always)
+priv fn dsubtract(mut row: [f64],v: f64,w: [f64]) {
+    for k in 0..row.len() { row[k] = row[k]-v*w[k] }
+}
+
+priv fn drows(m: u64,j: u64,stop: u64,mut a: [f64],ld: u64,tau: f64,mut w: [f64]) {
+    if tau==0.0 || j+1>=stop { return }
+    let cols = stop-j-1
+    let top = j*ld+j+1
+    for k in 0..cols { w[k] = a[top+k] }
+    for i in (j+1)..m {
+        let at = i*ld+j
+        let v = a[at]
+        let row = a[at+1..at+1+cols]
+        for k in 0..cols { w[k] += v*row[k] }
+    }
+    for k in 0..cols { w[k] *= tau }
+    for i in j..m {
+        let at = i*ld+j
+        let v = if i==j { 1.0f64 } else { a[at] }
+        dsubtract(mut a[at+1..at+1+cols],v,w[0..cols])
+    }
+}
+
+pub fn dpanel_factor(m: u64,n: u64,mut a: [f64],ld: u64,mut tau: [f64]) fails { lapack.Error } {
+    if m==0 || n==0 { return }
+    let large = dinput(m,n,a,ld,tau.len())?
+    if large { dreduce_scale(m,n,mut a,ld)? }
+    let w = Vec.filled<f64>(n,0.0)
+    for j in 0..count(m,n) {
+        let h = dreflect(m,j,mut a,ld)?
+        tau[j] = h
+        drows(m,j,n,mut a,ld,h,mut w)
+    }
+    dfinite(m,n,a,ld)?
+    if large { drestore_scale(m,n,mut a,ld,true)? }
+}
+
+priv fn dchoose(m: u64,n: u64,start: u64,a: [f64],ld: u64,mut sums: [f64]) -> u64 {
+    let cutoff = 0.0f64
+    if n-start>=4 && m-start<=QR_SCREEN_ROWS {
+        for k in start..n { sums[k] = 0.0 }
+        for i in start..m {
+            let row = a[i*ld..i*ld+n]
+            for k in start..n {
+                // Capping makes the square safe. A capped term by itself
+                // exceeds the upper screening bound, forcing a full scan.
+                let v = row[k].abs()
+                let x = if v>1e125 { 1e125 } else { v }
+                sums[k] += x*x
+            }
+        }
+        let largest = 0.0f64
+        for k in start..n {
+            if sums[k]>largest { largest = sums[k] }
+        }
+        if largest>=1e-240 && largest<=1e240 { cutoff = largest*QR_KEEP }
+    }
+    let best = start
+    let size = 0.0f64
+    for k in start..n {
+        if cutoff>0.0 && sums[k]<cutoff { continue }
+        let (scale,ss) = dnorm_parts(m,start,k,a,ld)
+        let v = scale*ss.sqrt()
+        if v>size {
+            best = k
+            size = v
+        }
+    }
+    best
+}
+
+pub fn dpanel_pivoted(m: u64,n: u64,mut a: [f64],ld: u64,mut piv: [i32],
+    mut tau: [f64]) fails { lapack.Error } {
+    if m==0 || n==0 { return }
+    let large = dinput(m,n,a,ld,tau.len())?
+    space(n,piv.len())?
+    if large { dreduce_scale(m,n,mut a,ld)? }
+    let fixed = 0u64
+    for j in 0..n {
+        let pin = piv[j]!=0
+        piv[j] = j.to_i32()
+        if pin {
+            dswap(m,mut a,ld,mut piv,j,fixed)
+            fixed += 1
+        }
+    }
+    let w = Vec.filled<f64>(n,0.0)
+    for j in 0..count(m,n) {
+        if j>=fixed {
+            let best = dchoose(m,n,j,a,ld,mut w)
+            dswap(m,mut a,ld,mut piv,j,best)
+        }
+        let h = dreflect(m,j,mut a,ld)?
+        tau[j] = h
+        drows(m,j,n,mut a,ld,h,mut w)
+    }
+    dfinite(m,n,a,ld)?
+    if large { drestore_scale(m,n,mut a,ld,true)? }
+}

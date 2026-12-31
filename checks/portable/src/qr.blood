@@ -9,14 +9,20 @@ pub fn checks_portable.qr.main() fails { lapack.Error, contract.Failure, std.sys
 }
 
 pub fn checks_portable.qr_timing.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
-    let args = provide { std.sys.SystemEnv } { std.os.args() }
+    provide { lapack.QrRef, std.sys.Host } { time_qr()? }
+}
+
+pub fn checks_portable.qr_panel_timing.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    provide { lapack.QrPanel, std.sys.Host } { time_qr()? }
+}
+
+priv fn time_qr() needs { lapack.Qr, std.sys.Env, std.sys.Stdio }
+    fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let args = std.os.args()
     if args.len()!=3 || (args[0]!="f32" && args[0]!="f64") ||
         (args[2]!="geqrf" && args[2]!="geqp3") { fail contract.Failure.BadFactor }
     let n = std.num.parse_u64(args[1]) ?? 0u64
-    let result = provide { lapack.QrRef } {
-        contract.measure_qr(n,args[0]=="f32",if args[2]=="geqp3" { .Geqp3 } else { .Geqrf })?
-    }
-    provide { std.sys.Host } {
-        std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
-    }
+    let routine: contract.QrRoutine = if args[2]=="geqp3" { .Geqp3 } else { .Geqrf }
+    let result = contract.measure_qr(n,args[0]=="f32",routine)?
+    std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
 }

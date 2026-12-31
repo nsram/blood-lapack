@@ -1,0 +1,127 @@
+namespace checks_portable
+
+test "QR panel preserves shape, validation, reflector and application contracts" {
+    provide { lapack.QrPanel } {
+        contract.qr_known()?
+        contract.qr_pivots()?
+        contract.qr_reject()?
+        contract.qr_edge()?
+        contract.qr_range()?
+    }
+    // Larger padded rectangles with a short final strip.
+    for tall in [true,false] {
+        let m = if tall { 145u64 } else { 79u64 }
+        let n = 224-m
+        let (a,t,p) = contract.qr_panel_bits(contract.QrObservation {
+            m,n,pad: 5,single: tall,pivoted: !tall,dependent: tall,
+            reconstruction: 0.0,orthogonality: 0.0,formation: 0.0,application: 0.0,
+        })?
+        assert a==m*(n+5)-5 && t==80
+        assert (tall && p==0) || (!tall && p==146)
+    }
+}
+
+test "QR panel preserves the rank cutoff and minimum-norm solve contracts" {
+    provide { lapack.QrPanel } {
+        contract.qr_fit()?
+        contract.qr_minimum()?
+        contract.qr_rank()?
+    }
+}
+
+test "QR panel reduces rows in order and widens f32 products before accumulation" {
+    // The first column [0,1,1,1,1,...] produces tau=1 and four tails of 1/2.
+    // Row zero in each probe column becomes 1 - ((1 + M) - M). M = 2^25
+    // preserves the unit in f64 but loses it in f32. At 2^54 even f64 loses it.
+    let n = 67u64
+    let s = Vec.filled<f32>(n*n,0.0f32)
+    let d = Vec.filled<f64>(n*n,0.0)
+    let ts = Vec.filled<f32>(n,0.0f32)
+    let td = Vec.filled<f64>(n,0.0)
+    for i in 1..5u64 {
+        s[i*n] = 1.0f32
+        d[i*n] = 1.0
+    }
+    for j in [16u64,32,63,66] {
+        let twice = if j%2==0 { 67108864.0f64 } else { 36028797018963968.0f64 }
+        s[j] = 1.0f32
+        d[j] = 1.0
+        s[n+j] = twice.to_f32()
+        d[n+j] = twice
+        s[2*n+j] = -twice.to_f32()
+        d[2*n+j] = -twice
+    }
+    provide { lapack.QrPanel } {
+        lapack.Qr.sgeqrf(n,n,mut s,n,mut ts)?
+        lapack.Qr.dgeqrf(n,n,mut d,n,mut td)?
+    }
+    assert ts[0]==1.0f32 && td[0]==1.0
+    for j in [16u64,32,63,66] {
+        let want = if j%2==0 { 0.0f64 } else { 1.0f64 }
+        assert s[j].to_f64()==want && d[j]==want
+    }
+}
+
+test "QR panel resolves one-ulp gaps, ties and tiny residuals after fixed columns" {
+    // All free columns have an enormous component in the first fixed
+    // direction. Subtracting squared norms can erase the residual lengths.
+    let n = 67u64
+    let ld = n+3
+    let a = Vec.filled<f64>((n-1)*ld+n,0.0)
+    let piv = Vec.filled<i32>(n+1,0)
+    let tau = Vec.filled<f64>(n,0.0)
+    a[0] = 1.0
+    a[ld+66] = 1.0
+    piv[0] = -2
+    piv[66] = 3
+    piv[n] = -73
+    for j in 1..66u64 { a[j] = 1.0e200 }
+    a[2*ld+3] = 1.0
+    a[3*ld+49] = std.f64.from_bits(0x3ff0000000000001)
+    a[4*ld+50] = 1.0
+    a[5*ld+53] = 1.0e-250
+    a[6*ld+54] = 2.0e-250
+    provide { lapack.QrPanel } { lapack.Qr.dgeqp3(n,n,mut a,ld,mut piv,mut tau)? }
+    assert piv[0]==0 && piv[1]==66 && piv[2]==49
+    assert piv[3]==3 && piv[4]==50
+    assert piv[5]==54 && piv[6]==53 && piv[n]== -73
+}
+
+test "QR panel rescales the trailing columns and refuses lossy global scaling before writes" {
+    let n = 67u64
+    let a = Vec.filled<f64>(n*n,0.0)
+    let tau = Vec.filled<f64>(n,-1.0)
+    a[0] = 1.0e308
+    a[n] = 1.0e308
+    a[n+66] = 1.0e308
+    a[n*n-1] = std.f64.from_bits(1)
+    provide { lapack.QrPanel } {
+        assert (try lapack.Qr.dgeqrf(n,n,mut a,n,mut tau))==.Err(.ArithmeticFailure)
+        assert a[0]==1.0e308 && a[n*n-1].to_bits()==1u64 && tau[0]== -1.0
+        a[n*n-1] = 0.0
+        lapack.Qr.dgeqrf(n,n,mut a,n,mut tau)?
+    }
+    assert (a[66]/1.0e308+0.7071067811865475).abs()<1e-14
+    assert (a[n]-0.4142135623730951).abs()<1e-14
+}
+
+test "QR panel checks scaled norms before breaking a tie in squared lengths" {
+    // Squared lengths differ by one f64 ulp, but the two rounded norms
+    // are both 1. Picking the largest sum alone would swap these columns.
+    let tiny = 1.0f64/67108864.0
+    assert 1.0+tiny*tiny>1.0 && (1.0+tiny*tiny).sqrt()==1.0
+    let x = [1.0f64,1.0,0.0,0.0,0.0,tiny,0.0,0.0]
+    let p = [0i32,0,0,0]
+    let t = [0.0f64,0.0]
+    provide { lapack.QrPanel } {
+        lapack.Qr.dgeqp3(2,4,mut x,4,mut p,mut t)?
+        assert p[0]==0 && p[1]==1
+        // All four sums underflow or exceed the screening range.
+        for scale in [1.0e-250f64,1.0e200] {
+            let a = [scale,2.0*scale,4.0*scale,3.0*scale]
+            let piv = [0i32,0,0,0]
+            lapack.Qr.dgeqp3(1,4,mut a,4,mut piv,mut t)?
+            assert piv[0]==2 && a[0]==4.0*scale
+        }
+    }
+}

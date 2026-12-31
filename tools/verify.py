@@ -14,8 +14,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BLOOD = os.getenv("BLOOD", "blood")
-PORTABLE_TESTS = 67
-WORKSPACE_TESTS = 133
+PORTABLE_TESTS = 73
+WORKSPACE_TESTS = 139
 KERNEL_TESTS = 7
 PRECISIONS = {"f32": 2**-23, "f64": 2**-52}
 ORDERS = (1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 23, 31, 32, 33, 47, 63, 64,
@@ -268,6 +268,21 @@ def lu_panel_result(record):
     return {**summary, **counts}
 
 
+def qr_panel_result(record):
+    summary = qr_result({k: record[k] for k in ("qr", "fits")})
+    qr, fits = record["qr"], record["fits"]
+    # Each strided buffer omits the last row gap. Tau and JPVT have one guard slot.
+    counts = {
+        "factors": sum(c["m"]*(c["n"]+c["pad"])-c["pad"] for c in qr),
+        "tau": sum(min(c["m"], c["n"])+1 for c in qr),
+        "pivots": sum(c["n"]+1 for c in qr if c["pivoted"]),
+        "solutions": sum(c["n"]*(c["nrhs"]+c["pad"])-c["pad"] for c in fits),
+    }
+    if any(record.get(k) != v for k, v in counts.items()):
+        raise ValueError("Incomplete factor, tau, pivot or solution comparison with scalar QR")
+    return {**summary, **counts}
+
+
 def panel_result(record):
     grid = check_sweep(record["sweep"], True)
     solves = solve_result(record["solves"])
@@ -365,6 +380,13 @@ def verify(args, tmp, result):
     if not args.portable_only:
         probe = build(tmp, "checks_accelerated.lu_rounding.main", "lu-rounding")
         result["lu_decisions"] = lu_decisions(json.loads(run(probe)[0]))
+    qr_panel = build(tmp, "checks_portable.qr_panel.main", "qr-panel")
+    data = result["qr_panel"] = qr_panel_result(json.loads(run(qr_panel)[0]))
+    data["binary_bytes"] = qr_panel.stat().st_size
+    if CI or platform.system() == "Linux":
+        data["libraries"] = libraries(qr_panel, "portable")
+    if not CI:
+        data.pop("cases")
     if args.browser:
         contract = build(tmp, "checks_portable.main", "contract", True)
         sweep = build(tmp, "checks_portable.sweep.main", "sweep", True)
@@ -380,10 +402,11 @@ def verify(args, tmp, result):
         ref_grid = build(tmp, "checks_portable.refine.main", "refine", True)
         panel_grid = build(tmp, "checks_portable.panel.main", "panel", True)
         lu_panel_grid = build(tmp, "checks_portable.lu_panel.main", "lu-panel", True)
+        qr_panel_grid = build(tmp, "checks_portable.qr_panel.main", "qr-panel", True)
         lines = run(sys.executable, ROOT / "tools" / "browser.py", contract, sweep, "--lu", lu,
                     "--qr", qr, "--svd", scalar, simd, "--eigen", eig_ref, eig_simd,
                     "--eigen-compare", eig_compare, "--rank", rank_ref, rank_simd, "--refine", ref_grid,
-                    "--panel", panel_grid, "--lu-panel", lu_panel_grid)[0]
+                    "--panel", panel_grid, "--lu-panel", lu_panel_grid, "--qr-panel", qr_panel_grid)[0]
         result["browser"] = [json.loads(line) for line in lines.splitlines()]
     if args.bench or CI:
         for kind in kinds:
@@ -395,6 +418,9 @@ def verify(args, tmp, result):
             qr = build(tmp, f"checks_{kind}.qr_timing.main", "qr-timing-" + kind)
             for routine in QR_ROUTINES:
                 timings["sizes"].extend(benchmark(qr, args.gnu_time, qr=routine)["sizes"])
+        if len(kinds) == 2:
+            for ref, live in zip(*(result[k]["timing"]["sizes"] for k in kinds)):
+                live["speedup_vs_portable"] = ref["median_ns"] / live["median_ns"]
         exe = build(tmp, "checks_portable.panel_timing.main", "timing-panel")
         result["panel"]["timing"] = benchmark(exe, args.gnu_time)
         exe = build(tmp, "checks_portable.lu_panel_timing.main", "timing-lu-panel")
@@ -402,9 +428,10 @@ def verify(args, tmp, result):
         timings = benchmark(exe, args.gnu_time, lu_op=0)
         timings["sizes"].extend(benchmark(exe, args.gnu_time, lu_op=3)["sizes"])
         result["lu_panel"]["timing"] = timings
-        if len(kinds) == 2:
-            for ref, live in zip(*(result[k]["timing"]["sizes"] for k in kinds)):
-                live["speedup_vs_portable"] = ref["median_ns"] / live["median_ns"]
+        exe = build(tmp, "checks_portable.qr_panel_timing.main", "timing-qr-panel")
+        timings = result["qr_panel"]["timing"] = {"sizes": []}
+        for routine in QR_ROUTINES:
+            timings["sizes"].extend(benchmark(exe, args.gnu_time, qr=routine)["sizes"])
 
 
 if __name__ == "__main__":

@@ -110,6 +110,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--portable-only", action="store_true")
+    parser.add_argument("--qr-panel", action="store_true", help="also test single-thread QrPanel")
     parser.add_argument("--svd", action="store_true", help="also test SVD solves and direct GELSD")
     parser.add_argument("--scale-columns", action="store_true",
                         help="power-of-two column scaling for the full-rank NIST models only")
@@ -123,6 +124,8 @@ def main():
         for folder in ("lapack", "examples", "checks", "tests"):
             shutil.copytree(ROOT / folder, ws / folder, ignore=shutil.ignore_patterns(".blood", ".git"))
         results = {"portable": run(ws, "portable", "lapack.QrRef", models, args.scale_columns)}
+        if args.qr_panel:
+            results["qr_panel"] = run(ws, "portable", "lapack.QrPanel", models, args.scale_columns)
         if not args.portable_only:
             results["accelerated"] = run(ws, "accelerated", "lapack.native.Sys, lapack.native.QrLive", models, args.scale_columns)
         if args.svd:

@@ -1,0 +1,52 @@
+/// Optional release test. Stage in tests/shared/src so the same bit checks
+/// as the main validation grid run on different matrix families.
+namespace contract
+
+priv fn stress_matrix(m: u64,n: u64,seed: u64,single: bool,mode: u64)
+    fails { Failure,lapack.Error } {
+    let a = Vec.filled<f64>(m*n,0.0)
+    let state = seed
+    let small = if single { 1.0e-33f64 } else { 1.0e-240f64 }
+    let large = if single { 1.0e31f64 } else { 1.0e200f64 }
+    let gap = if single { 1.1920928955078125e-7f64 } else { 2.220446049250313e-16f64 }
+    for i in 0..m {
+        for j in 0..n {
+            state = (state*48271)%2147483647
+            let x = state.to_f64()/1073741824.0-1.0
+            let value = x
+            if mode==1 { value = x*small }
+            if mode==2 { value = x*large }
+            if mode==3 && j%5==1 { value = a[i*n+j-1] }
+            if mode==4 { value = if i==j%m { 1.0+gap*(j%3).to_f64() } else { 0.0 } }
+            if mode==5 { value = if j%2==0 { x*small } else { x*large } }
+            if mode==6 { value = if i==0 { 1.0 } else { x*gap } }
+            if mode==7 && state%3!=0 { value = -0.0 }
+            a[i*n+j] = value
+        }
+    }
+    let c = QrObservation { m,n,pad: 3,single,pivoted: true,dependent: false,
+        reconstruction: 0.0,orthogonality: 0.0,formation: 0.0,application: 0.0 }
+    if single { let _ = sqr_bits(c,a)? }
+    else { let _ = dqr_bits(c,a)? }
+}
+
+test "QR screening stress on ties, scaling, duplicates and the height limit" {
+    let cases = 0u64
+    for single in [true,false] {
+        for j in 0..128u64 {
+            let m = 1+(37*j)%61
+            let n = 4+(53*j)%48
+            for mode in 0..8u64 {
+                stress_matrix(m,n,2411+31*j+mode,single,mode)?
+                cases += 1
+            }
+        }
+        for m in [65535u64,65536,65537] {
+            stress_matrix(m,5,2411,single,0)?
+            cases += 1
+        }
+        stress_matrix(512,512,2411,single,0)?
+        cases += 1
+    }
+    assert cases==2056
+}
