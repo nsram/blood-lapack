@@ -1,12 +1,24 @@
 namespace lapack.native
 
 test "native success and first failing minor retain their meanings" {
+    // Exercise the linked backend so Blood runs this test with the host DLL path.
+    let a: [f64; 1] = [4.0]
+    provide { Sys, Live } {
+        lapack.Lapack.dpotrf(.Lower, 1, mut a, 1)?
+    }
+    assert a[0] == 2.0
     check_info(0, 4)?
     let result = try check_info(3, 4)
     assert result == .Err(lapack.Error.NotPositiveDefinite { minor: 3 })
 }
 
 test "unexpected native status is never treated as a valid factor" {
+    // A real failing pivot has a different meaning from an invalid INFO code.
+    let a: [f32; 1] = [-1.0f32]
+    provide { Sys, Live } {
+        let rejected = try lapack.Lapack.spotrf(.Upper, 1, mut a, 1)
+        assert rejected == .Err(lapack.Error.NotPositiveDefinite { minor: 1 })
+    }
     let neg = try check_info(-2, 3)
     let high = try check_info(4, 3)
     assert neg == .Err(lapack.Error.Backend { info: -2 })
