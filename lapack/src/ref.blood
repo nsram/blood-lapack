@@ -1,0 +1,55 @@
+namespace lapack
+
+/// Stateless, allocation-free Cholesky. Address logical L(i,j) at
+/// i*rs+j*cs, including when it is stored transposed as an upper factor.
+/// Accumulate single-precision inner products in f64, rounding each stored entry once.
+pub layer Ref: Lapack {
+    fn spotrf(triangle: Triangle, n: u64, mut a: [f32], ld: u64) fails { Error } {
+        validate_s(triangle, n, a, ld)?
+        let rs = if triangle == .Lower { ld } else { 1u64 }
+        let cs = if triangle == .Lower { 1u64 } else { ld }
+        for i in 0..n {
+            let row = i*rs
+            for j in 0..=i {
+                let at = row+j*cs
+                let t = a[at].to_f64()
+                for k in 0..j {
+                    t -= a[row+k*cs].to_f64() * a[j*rs+k*cs].to_f64()
+                }
+                if !t.is_finite() { fail .ArithmeticFailure }
+                if i == j {
+                    if t <= 0.0 { fail Error.NotPositiveDefinite { minor: i+1 } }
+                    a[at] = t.sqrt().to_f32()
+                } else {
+                    let value = (t / a[j*rs+j*cs].to_f64()).to_f32()
+                    if !value.is_finite() { fail .ArithmeticFailure }
+                    a[at] = value
+                }
+            }
+        }
+    }
+    fn dpotrf(triangle: Triangle, n: u64, mut a: [f64], ld: u64) fails { Error } {
+        validate_d(triangle, n, a, ld)?
+        let rs = if triangle == .Lower { ld } else { 1u64 }
+        let cs = if triangle == .Lower { 1u64 } else { ld }
+        for i in 0..n {
+            let row = i*rs
+            for j in 0..=i {
+                let at = row+j*cs
+                let t = a[at]
+                for k in 0..j {
+                    t -= a[row+k*cs] * a[j*rs+k*cs]
+                }
+                if !t.is_finite() { fail .ArithmeticFailure }
+                if i == j {
+                    if t <= 0.0 { fail Error.NotPositiveDefinite { minor: i+1 } }
+                    a[at] = t.sqrt()
+                } else {
+                    let value = (t / a[j*rs+j*cs])
+                    if !value.is_finite() { fail .ArithmeticFailure }
+                    a[at] = value
+                }
+            }
+        }
+    }
+}

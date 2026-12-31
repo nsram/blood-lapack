@@ -1,0 +1,18 @@
+namespace checks_accelerated
+
+/// Standalone contract runner.
+pub fn main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    provide { lapack.native.Sys, lapack.native.Live } {
+        contract.exact()?
+        contract.empty()?
+        contract.invalid()?
+        contract.nonfinite()?
+        contract.minors()?
+        contract.small()?
+        contract.scales()?
+        contract.correlated()?
+    }
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("PASS accelerated contract\n")?
+    }
+}

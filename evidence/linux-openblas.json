@@ -1,0 +1,217 @@
+{
+  "system": "Linux",
+  "machine": "x86_64",
+  "blood": "blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)",
+  "threads_requested": {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "check": "ok: check",
+  "lint": "ok: 0 lint findings",
+  "vm": {
+    "executed": 8,
+    "passed": 8,
+    "failed": 0,
+    "skipped": 0,
+    "refused": 0
+  },
+  "release": {
+    "executed": 23,
+    "passed": 23,
+    "failed": 0,
+    "skipped": 0,
+    "refused": 0
+  },
+  "guard": {
+    "executed": 23,
+    "passed": 23,
+    "failed": 0,
+    "skipped": 0,
+    "refused": 0
+  },
+  "guard=underflow": {
+    "executed": 23,
+    "passed": 23,
+    "failed": 0,
+    "skipped": 0,
+    "refused": 0
+  },
+  "portable": {
+    "example": "L = [[2.0, 0], [1.0, 3.0]]",
+    "sweep": {
+      "factorizations": 744,
+      "worst_f32": 7.78705705487459e-08,
+      "worst_f64": 7.868198712985799e-16,
+      "worst_fraction_f32": 0.012211050987243652,
+      "worst_fraction_f64": 0.013333333333333332
+    },
+    "numerical_libraries": [],
+    "timing": {
+      "sizes": [
+        {
+          "n": 64,
+          "times_ns": [
+            29544,
+            29494,
+            29515,
+            105098,
+            305369,
+            29485,
+            567583,
+            53040,
+            55003,
+            29464,
+            29394
+          ],
+          "max_blood_allocs": 0,
+          "max_buffer_copies": 0,
+          "relative_error": 3.8660971419694274e-16,
+          "median_ns": 29544
+        },
+        {
+          "n": 256,
+          "times_ns": [
+            4268568,
+            2777527,
+            4529250,
+            3393523,
+            4060916,
+            2012376,
+            5238907,
+            2021820,
+            1986447,
+            5511968,
+            3661411
+          ],
+          "max_blood_allocs": 0,
+          "max_buffer_copies": 0,
+          "relative_error": 7.548798084422107e-16,
+          "median_ns": 3661411
+        },
+        {
+          "n": 512,
+          "times_ns": [
+            20885947,
+            24658639,
+            20787458,
+            20393665,
+            20376490,
+            19447513,
+            21261131,
+            22087042,
+            23844545,
+            23465966,
+            23590653
+          ],
+          "max_blood_allocs": 0,
+          "max_buffer_copies": 0,
+          "relative_error": 1.1108036997553986e-15,
+          "median_ns": 21261131
+        }
+      ],
+      "process_peak_rss_kib": 4916
+    }
+  },
+  "accelerated": {
+    "example": "L = [[2.0, 0], [1.0, 3.0]]",
+    "sweep": {
+      "factorizations": 744,
+      "worst_f32": 9.163193549107274e-08,
+      "worst_f64": 2.282465115017763e-16,
+      "worst_fraction_f32": 0.012211050987243652,
+      "worst_fraction_f64": 0.013333333333333332
+    },
+    "numerical_libraries": [
+      "liblapacke.so.3",
+      "libblas.so.3",
+      "liblapack.so.3",
+      "libopenblas.so.0"
+    ],
+    "timing": {
+      "sizes": [
+        {
+          "n": 64,
+          "times_ns": [
+            13500,
+            13280,
+            18528,
+            182384,
+            13360,
+            13390,
+            13150,
+            13180,
+            13190,
+            13109,
+            13220
+          ],
+          "max_blood_allocs": 0,
+          "max_buffer_copies": 0,
+          "relative_error": 1.3726993625476496e-16,
+          "median_ns": 13280
+        },
+        {
+          "n": 256,
+          "times_ns": [
+            394083,
+            299370,
+            351038,
+            276957,
+            363236,
+            436557,
+            279590,
+            363907,
+            348795,
+            277978,
+            302976
+          ],
+          "max_blood_allocs": 0,
+          "max_buffer_copies": 0,
+          "relative_error": 1.9322729733809745e-16,
+          "median_ns": 348795
+        },
+        {
+          "n": 512,
+          "times_ns": [
+            1911004,
+            2325136,
+            2471786,
+            2234390,
+            2203734,
+            1888850,
+            2362863,
+            2039657,
+            1971384,
+            2662203,
+            2208821
+          ],
+          "max_blood_allocs": 0,
+          "max_buffer_copies": 0,
+          "relative_error": 2.1006908974735886e-16,
+          "median_ns": 2208821
+        }
+      ],
+      "process_peak_rss_kib": 9204
+    }
+  },
+  "browser": [
+    {
+      "chromium": "156.0.8078.79",
+      "module": "contract.wasm",
+      "size_bytes": 33000,
+      "result": "PASS portable contract"
+    },
+    {
+      "chromium": "156.0.8078.79",
+      "module": "sweep.wasm",
+      "size_bytes": 68012,
+      "result": {
+        "factorizations": 744,
+        "worst_f32": 7.78705705487459e-08,
+        "worst_f64": 7.868198712985799e-16,
+        "worst_fraction_f32": 0.012211050987243652,
+        "worst_fraction_f64": 0.013333333333333332
+      }
+    }
+  ]
+}

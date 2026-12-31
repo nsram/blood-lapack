@@ -1,0 +1,8 @@
+Package {
+    name: "examples_portable"
+    src: "src"
+    entry: "examples_portable.main"
+    deps: [
+        Dep { name: "lapack" }
+    ]
+}

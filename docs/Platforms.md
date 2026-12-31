@@ -1,0 +1,97 @@
+# Building blood-lapack
+
+Use the [Blood v0.0.28 release](https://github.com/anomalyco/blood/releases/tag/v0.0.28). The [target list](https://github.com/anomalyco/blood/blob/c3b7430d145ebedb7248e0b92a86780d14c8c211/docs/targets.md) and [FFI guide](https://github.com/anomalyco/blood/blob/c3b7430d145ebedb7248e0b92a86780d14c8c211/docs/guide/ffi.md) describe the toolchain. Commands below assume the root of the extracted workspace. The portable examples and unit tests need only Blood and its build tools. Python is optional.
+
+## Portable
+
+Use the `lapack` package alone for a pure Blood client. From this workspace, `blood test checks_portable --engine native --release` selects only portable contracts. A full workspace test also builds the optional FFI package. `python3 tools/verify.py --portable-only` runs the portable suite, example and numerical sweep and reports the dynamic numerical libraries on Linux.
+
+## Linux x86-64 · run here
+
+For Debian 13, use the standard integer API in [LAPACKE](https://packages.debian.org/trixie/liblapacke-dev) and OpenBLAS. A system installation in the default compiler search paths can use the following commands.
+
+```bash
+sudo apt install clang liblapacke-dev libopenblas-dev
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+blood build checks_accelerated.sweep.main --release -o ./lapack-sweep
+ldd ./lapack-sweep | grep -E 'blas|lapack'
+./lapack-sweep
+blood test --engine native --release
+```
+
+Linux links `liblapacke`. The loader and BLAS/LAPACK providers determine which numerical kernel executes. Check resolved paths, especially on machines with multiple providers. The evidence used extracted Debian packages in local directories and a compiler wrapper supplying the include, library and runtime paths. One wrapper selected OpenBLAS. A second wrapper omitted the OpenBLAS directories so the host reference libraries loaded. Both configurations used the same LAPACKE headers and shared library. No system alternatives were changed.
+
+## macOS arm64 · native verification pending
+
+Use macOS 15 or later with Xcode Command Line Tools, the Apple SDK and the corresponding Blood release. The package selects the [Accelerate framework](https://developer.apple.com/documentation/accelerate/blas-library) and defines `ACCELERATE_NEW_LAPACK` before including its headers. It uses the SDK's `__LAPACK_int`, `spotrf_` and `dpotrf_` declarations. Keep the ILP64 option off.
+
+```bash
+export VECLIB_MAXIMUM_THREADS=1
+blood test --engine native --release
+blood run checks_accelerated.sweep.main --release
+python3 tools/verify.py --bench > macos-arm64.json
+```
+
+The first required native evidence is a successful SDK build and link, then 23 passing tests and both 744-case sweeps. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
+
+## Windows x64 · native verification pending
+
+Use an x64 Visual Studio developer shell with Clang, LLD, Windows SDK, Blood and a Python 3 interpreter. Use the standard [OpenBLAS 0.3.34 x64 ZIP](https://github.com/OpenMathLib/OpenBLAS/releases/tag/v0.3.34) containing `include/lapacke.h`, `lib/libopenblas.lib` and `bin/libopenblas.dll`. Set the paths in this process only. The following PowerShell commands assume that the archive was extracted to `C:\OpenBLAS`.
+
+```powershell
+$root = 'C:\OpenBLAS'
+$env:INCLUDE = "$root\include;$env:INCLUDE"
+$env:LIB = "$root\lib;$env:LIB"
+$env:PATH = "$root\bin;$env:PATH"
+$env:OPENBLAS_NUM_THREADS = "1"
+blood test --engine native --release
+blood run checks_accelerated.sweep.main --release
+python tools/verify.py --bench | Set-Content -Encoding utf8 windows-x64.json
+```
+
+Use the import library and DLL from the same archive. The tested import library selects symbols by ordinal. A different DLL with the same filename can give a different binding. Confirm the host Blood build sees the intended include and library paths and loads that exact DLL. Windows is an experimental Blood target in this release.
+
+## Chromium · run here
+
+Install `wasm-ld`, Python 3, the Playwright Python package and Chromium. For a managed Chromium installation, run `python3 -m playwright install chromium`. Alternatively set `CHROMIUM_BIN` to an absolute path to an installed Chromium executable. Run `python3 tools/verify.py --portable-only --browser`. The runner uses a blank headless page with minimal WASI imports for writing output and exiting. It serves no remote content.
+
+The equivalent manual commands are below.
+
+```bash
+blood build checks_portable.main --target wasm32-wasip1 --release -o contract.wasm
+blood build checks_portable.sweep.main --target wasm32-wasip1 --release -o sweep.wasm
+python3 tools/browser.py contract.wasm sweep.wasm
+```
+
+## ABI and storage
+
+[The LAPACK POTRF contract](https://www.netlib.org/lapack/explore-html/d2/d09/group__potrf_ga84e90859b02139934b166e579dd211d4.html) overwrites one triangle in column-major storage. A row-major matrix and its column-major transpose share offsets and the same leading dimension. The adapter asks LAPACK for upper storage when Blood asks for lower, and vice versa. The factors are transposes, so the result already occupies the requested triangle. This shortcut depends on symmetry and the triangular output. A future general rectangular QR binding needs its own layout strategy.
+
+The C boundary checks that the declared LAPACK integer size is 32 bits. It cannot check a separately loaded binary against its headers. Both Linux and Windows use the LAPACKE column-major `_work` calls. The bridge creates no packed matrix. Vendor routines may allocate internally. Only the optional native package authorizes the two foreign functions. Installing trusted, ABI-compatible numerical libraries remains the host's responsibility.
+
+## Cross-build checks from Linux
+
+The tested Blood entries were `checks_portable.sweep.main` and `checks_accelerated.sweep.main`. For each entry and each target `macos-arm64` and `windows-x64`, emit IR and compile every shard with the exact flags from Blood's manifest. The following example uses Bash, Clang 19 and a fresh output directory.
+
+```bash
+target=macos-arm64
+entry=checks_portable.sweep.main
+dir="ir-$target-$entry"
+blood build "$entry" --release --target "$target" --emit ir -o "$dir"
+read -r -a flags <<< "$(sed -n 's/^cflags: //p' "$dir/MANIFEST.txt")"
+for source in "$dir"/*.ll; do
+    clang "${flags[@]}" -c "$source" -o "$source.o" || exit 1
+done
+```
+
+For the Windows bridge probe, set `OPENBLAS_DIR` to the extracted x64 ZIP root and `MINGW_INCLUDE` to the MinGW-w64 common include directory on Linux. The GNU compatibility option lets the MSVC-targeting compiler consume those test headers. This probe builds a DLL without a runtime entry point. It verifies symbol resolution only.
+
+```bash
+clang --target=x86_64-pc-windows-msvc -fms-runtime-lib=dll -fgnuc-version=4.2.1 \
+  -isystem "$MINGW_INCLUDE" -I"$OPENBLAS_DIR/include" -O3 \
+  -c lapack/native/bridge.c -o bridge.obj
+lld-link /dll /noentry /nodefaultlib /out:probe.dll \
+  /export:blapack_spotrf /export:blapack_dpotrf bridge.obj "$OPENBLAS_DIR/lib/libopenblas.lib"
+objdump -p probe.dll
+objdump -p "$OPENBLAS_DIR/bin/libopenblas.dll" | grep -E 'LAPACKE_[ds]potrf_work$'
+```

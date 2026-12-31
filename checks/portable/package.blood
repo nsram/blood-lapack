@@ -1,0 +1,9 @@
+Package {
+    name: "checks_portable"
+    src: "src"
+    entry: "checks_portable.main"
+    deps: [
+        Dep { name: "lapack" }
+        Dep { name: "contract" }
+    ]
+}

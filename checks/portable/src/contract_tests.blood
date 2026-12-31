@@ -1,0 +1,33 @@
+namespace checks_portable
+
+test "exact factors leave the other triangle and padding bitwise intact" {
+    provide { lapack.Ref } { contract.exact()? }
+}
+
+test "empty matrices are no-ops" {
+    provide { lapack.Ref } { contract.empty()? }
+}
+
+test "short buffers, invalid strides and overflows fail before writes" {
+    provide { lapack.Ref } { contract.invalid()? }
+}
+
+test "selected NaNs and infinities fail with row and column" {
+    provide { lapack.Ref } { contract.nonfinite()? }
+}
+
+test "report the first failing minor including a late failure" {
+    provide { lapack.Ref } { contract.minors()? }
+}
+
+test "seeded matrices reconstruct within 50 n eps" {
+    provide { lapack.Ref } { contract.small()? }
+}
+
+test "extreme scales and a one-ULP positive pivot" {
+    provide { lapack.Ref } { contract.scales()? }
+}
+
+test "highly correlated covariance retains tiny known factors" {
+    provide { lapack.Ref } { contract.correlated()? }
+}

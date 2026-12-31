@@ -1,0 +1,27 @@
+namespace lapack
+
+test "required span excludes final row padding" {
+    assert required_len(2, 4)? == 6
+    assert required_len(5, 5)? == 25
+    assert required_len(0, 0)? == 0
+    assert required_len(1, std.u64.MAX)? == 1
+}
+
+test "checked addition and multiplication reject wraparound" {
+    let add = try required_len(2, std.u64.MAX)
+    let mul = try required_len(3, std.u64.MAX)
+    assert add == .Err(Error.DimensionOverflow)
+    assert mul == .Err(Error.DimensionOverflow)
+}
+
+test "a short leading dimension is distinct from a short buffer" {
+    let result = try required_len(4, 3)
+    assert result == .Err(Error.InvalidLeadingDim { expected: 4, actual: 3 })
+}
+
+test "an exact three by three factor uses the supplied lower triangle" {
+    let a: [f64; 9] = [4.0, 0.0, 0.0, 12.0, 37.0, 0.0, -16.0, -43.0, 98.0]
+    provide { Ref } { Lapack.dpotrf(.Lower, 3, mut a, 3)? }
+    assert a[0] == 2.0 && a[3] == 6.0 && a[4] == 1.0
+    assert a[6] == -8.0 && a[7] == 5.0 && a[8] == 3.0
+}

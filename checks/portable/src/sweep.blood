@@ -1,0 +1,15 @@
+namespace checks_portable
+
+pub fn checks_portable.sweep.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let result = provide { lapack.Ref } { contract.sweep()? }
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
+    }
+}
+
+pub fn checks_portable.details.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let result = provide { lapack.Ref } { contract.run_sweep(true)? }
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
+    }
+}

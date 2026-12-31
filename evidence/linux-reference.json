@@ -1,0 +1,196 @@
+{
+  "system": "Linux",
+  "machine": "x86_64",
+  "blood": "blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)",
+  "threads_requested": {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "check": "ok: check",
+  "lint": "ok: 0 lint findings",
+  "vm": {
+    "executed": 8,
+    "passed": 8,
+    "failed": 0,
+    "skipped": 0,
+    "refused": 0
+  },
+  "release": {
+    "executed": 23,
+    "passed": 23,
+    "failed": 0,
+    "skipped": 0,
+    "refused": 0
+  },
+  "guard": {
+    "executed": 23,
+    "passed": 23,
+    "failed": 0,
+    "skipped": 0,
+    "refused": 0
+  },
+  "guard=underflow": {
+    "executed": 23,
+    "passed": 23,
+    "failed": 0,
+    "skipped": 0,
+    "refused": 0
+  },
+  "portable": {
+    "example": "L = [[2.0, 0], [1.0, 3.0]]",
+    "sweep": {
+      "factorizations": 744,
+      "worst_f32": 7.78705705487459e-08,
+      "worst_f64": 7.868198712985799e-16,
+      "worst_fraction_f32": 0.012211050987243652,
+      "worst_fraction_f64": 0.013333333333333332
+    },
+    "numerical_libraries": [],
+    "timing": {
+      "sizes": [
+        {
+          "n": 64,
+          "times_ns": [
+            29525,
+            57898,
+            29504,
+            29445,
+            29524,
+            29295,
+            29325,
+            29434,
+            29385,
+            29484,
+            811961
+          ],
+          "max_blood_allocs": 0,
+          "max_buffer_copies": 0,
+          "relative_error": 3.8660971419694274e-16,
+          "median_ns": 29484
+        },
+        {
+          "n": 256,
+          "times_ns": [
+            3058466,
+            4484889,
+            3108092,
+            1998649,
+            2585680,
+            2219124,
+            3009542,
+            2932866,
+            2463315,
+            2637478,
+            6882984
+          ],
+          "max_blood_allocs": 0,
+          "max_buffer_copies": 0,
+          "relative_error": 7.548798084422107e-16,
+          "median_ns": 2932866
+        },
+        {
+          "n": 512,
+          "times_ns": [
+            64804557,
+            42175475,
+            32825039,
+            34026611,
+            30440555,
+            30971280,
+            33487584,
+            26969643,
+            34202988,
+            32773882,
+            37397561
+          ],
+          "max_blood_allocs": 0,
+          "max_buffer_copies": 0,
+          "relative_error": 1.1108036997553986e-15,
+          "median_ns": 33487584
+        }
+      ],
+      "process_peak_rss_kib": 4872
+    }
+  },
+  "accelerated": {
+    "example": "L = [[2.0, 0], [1.0, 3.0]]",
+    "sweep": {
+      "factorizations": 744,
+      "worst_f32": 4.1278165627119903e-07,
+      "worst_f64": 7.869422828804484e-16,
+      "worst_fraction_f32": 0.012211050987243652,
+      "worst_fraction_f64": 0.013333333333333332
+    },
+    "numerical_libraries": [
+      "liblapacke.so.3",
+      "libblas.so.3",
+      "liblapack.so.3"
+    ],
+    "timing": {
+      "sizes": [
+        {
+          "n": 64,
+          "times_ns": [
+            26010,
+            26210,
+            26250,
+            26180,
+            26119,
+            26030,
+            26070,
+            26500,
+            26049,
+            26100,
+            26089
+          ],
+          "max_blood_allocs": 0,
+          "max_buffer_copies": 0,
+          "relative_error": 1.5228502716958811e-16,
+          "median_ns": 26100
+        },
+        {
+          "n": 256,
+          "times_ns": [
+            2651800,
+            5141754,
+            1595719,
+            2058560,
+            1651323,
+            2031209,
+            4340019,
+            3101502,
+            1719427,
+            3093810,
+            2049086
+          ],
+          "max_blood_allocs": 0,
+          "max_buffer_copies": 0,
+          "relative_error": 1.8583723483957794e-16,
+          "median_ns": 2058560
+        },
+        {
+          "n": 512,
+          "times_ns": [
+            28571605,
+            24871901,
+            28249505,
+            27780963,
+            23769875,
+            20175731,
+            21126627,
+            19080807,
+            18468031,
+            19475898,
+            19076832
+          ],
+          "max_blood_allocs": 0,
+          "max_buffer_copies": 0,
+          "relative_error": 2.1170535567523606e-16,
+          "median_ns": 21126627
+        }
+      ],
+      "process_peak_rss_kib": 6072
+    }
+  }
+}

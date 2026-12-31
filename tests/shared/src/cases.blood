@@ -1,0 +1,133 @@
+/// Tests independent of the chosen Lapack provider, usable in VM, native and Wasm.
+namespace contract
+
+@derive(std.Eq, std.Show, Copy)
+pub enum Failure {
+    ExpectedError,
+    WrongError,
+    PartialValidation,
+    BadFactor,
+    GuardChanged,
+    Reconstruction,
+}
+
+priv fn expect(got: Result<(), lapack.Error>, want: lapack.Error) fails { Failure } {
+    match got {
+        .Ok(_) => fail .ExpectedError,
+        .Err(e) => if e != want { fail .WrongError },
+    }
+}
+
+/// Supply a single logical lower triangle to both storage conventions.
+priv fn pos(triangle: lapack.Triangle, ld: u64, i: u64, j: u64) -> u64 {
+    if triangle == .Lower { i*ld+j } else { j*ld+i }
+}
+
+pub fn exact() needs { lapack.Lapack } fails { Failure, lapack.Error } {
+    for side in [lapack.Triangle.Lower, lapack.Triangle.Upper] {
+        for ld in [2u64, 4u64] {
+            let nan64 = std.f64.from_bits(0x7ff8000000001234)
+            let nan32 = std.f32.from_bits(0x7fc01234)
+            let a = Vec.filled<f64>(ld+2, nan64)
+            let b = Vec.filled<f32>(ld+2, nan32)
+            let at = pos(side, ld, 1, 0)
+            a[0] = 4.0
+            a[at] = 2.0
+            a[ld+1] = 10.0
+            b[0] = 4.0f32
+            b[at] = 2.0f32
+            b[ld+1] = 10.0f32
+            lapack.Lapack.dpotrf(side, 2, mut a, ld)?
+            lapack.Lapack.spotrf(side, 2, mut b, ld)?
+            if a[0] != 2.0 || a[at] != 1.0 || a[ld+1] != 3.0 { fail .BadFactor }
+            if b[0] != 2.0f32 || b[at] != 1.0f32 || b[ld+1] != 3.0f32 { fail .BadFactor }
+            for k in 1..(ld+1) {
+                if k != at && (a[k].to_bits()!=nan64.to_bits() || b[k].to_bits()!=nan32.to_bits()) {
+                    fail .GuardChanged
+                }
+            }
+        }
+    }
+}
+
+pub fn empty() needs { lapack.Lapack } fails { lapack.Error } {
+    let d: Vec<f64> = []
+    let s: Vec<f32> = []
+    for ld in [0u64, std.u64.MAX] {
+        lapack.Lapack.dpotrf(.Lower, 0, mut d, ld)?
+        lapack.Lapack.spotrf(.Upper, 0, mut s, ld)?
+    }
+}
+
+pub fn invalid() needs { lapack.Lapack } fails { Failure } {
+    let a: [f64; 3] = [4.0, 2.0, 10.0]
+    let b: [f32; 3] = [4.0f32, 2.0f32, 10.0f32]
+    let bad = lapack.Error.InvalidLeadingDim { expected: 2, actual: 1 }
+    let short = lapack.Error.BufferTooSmall { expected: 4, actual: 3 }
+    let over = lapack.Error.DimensionOverflow
+    expect(try lapack.Lapack.dpotrf(.Upper, 2, mut a, 1), bad)?
+    expect(try lapack.Lapack.spotrf(.Lower, 2, mut b, 1), bad)?
+    expect(try lapack.Lapack.dpotrf(.Lower, 2, mut a, 2), short)?
+    expect(try lapack.Lapack.spotrf(.Upper, 2, mut b, 2), short)?
+    for ld in [2147483648u64, std.u64.MAX] {
+        expect(try lapack.Lapack.dpotrf(.Upper, 1, mut a, ld), over)?
+        expect(try lapack.Lapack.spotrf(.Lower, 1, mut b, ld), over)?
+        expect(try lapack.Lapack.dpotrf(.Upper, 3, mut a, ld), over)?
+        expect(try lapack.Lapack.spotrf(.Lower, 3, mut b, ld), over)?
+    }
+    expect(try lapack.Lapack.spotrf(.Upper, 46341, mut b, 46341), over)?
+    expect(try lapack.Lapack.dpotrf(.Upper, 46341, mut a, 46341), over)?
+    if a[0]!=4.0 || a[1]!=2.0 || a[2]!=10.0 { fail .PartialValidation }
+    if b[0]!=4.0f32 || b[1]!=2.0f32 || b[2]!=10.0f32 { fail .PartialValidation }
+}
+
+pub fn nonfinite() needs { lapack.Lapack } fails { Failure } {
+    for side in [lapack.Triangle.Lower, lapack.Triangle.Upper] {
+        for v in [0x7ff8000000000001u64, 0x7ff0000000000000u64, 0xfff0000000000000u64] {
+            let bad = std.f64.from_bits(v)
+            for at in [pos(side, 2, 1, 0), 3u64] {
+                let a: [f64; 4] = [4.0, 2.0, 2.0, 10.0]
+                let b: [f32; 4] = [4.0f32, 2.0f32, 2.0f32, 10.0f32]
+                a[at] = bad
+                b[at] = bad.to_f32()
+                let before = b[at].to_bits()
+                let err = lapack.Error.NonFinite { row: at/2, col: at%2 }
+                expect(try lapack.Lapack.dpotrf(side, 2, mut a, 2), err)?
+                expect(try lapack.Lapack.spotrf(side, 2, mut b, 2), err)?
+                if a[0]!=4.0 || b[0]!=4.0f32 || a[at].to_bits()!=v || b[at].to_bits()!=before {
+                    fail .PartialValidation
+                }
+            }
+        }
+    }
+}
+
+pub fn minors() needs { lapack.Lapack } fails { Failure } {
+    for side in [lapack.Triangle.Lower, lapack.Triangle.Upper] {
+        for value in [-1.0f64, 0.0] {
+            let d: [f64; 1] = [value]
+            let s: [f32; 1] = [value.to_f32()]
+            let err = lapack.Error.NotPositiveDefinite { minor: 1 }
+            expect(try lapack.Lapack.dpotrf(side, 1, mut d, 1), err)?
+            expect(try lapack.Lapack.spotrf(side, 1, mut s, 1), err)?
+        }
+        // Singular and indefinite matrices, both with a positive first pivot.
+        for value in [1.0f64, 2.0] {
+            let a: [f64; 4] = [1.0, value, value, 1.0]
+            let b: [f32; 4] = [1.0f32, value.to_f32(), value.to_f32(), 1.0f32]
+            let err = lapack.Error.NotPositiveDefinite { minor: 2 }
+            expect(try lapack.Lapack.dpotrf(side, 2, mut a, 2), err)?
+            expect(try lapack.Lapack.spotrf(side, 2, mut b, 2), err)?
+        }
+        let n = 67u64
+        let a = Vec.filled<f64>(n*n, 0.0)
+        let b = Vec.filled<f32>(n*n, 0.0f32)
+        for k in 0..(n-1) {
+            a[k*n+k] = 1.0
+            b[k*n+k] = 1.0f32
+        }
+        let late = lapack.Error.NotPositiveDefinite { minor: n }
+        expect(try lapack.Lapack.dpotrf(side, n, mut a, n), late)?
+        expect(try lapack.Lapack.spotrf(side, n, mut b, n), late)?
+    }
+}

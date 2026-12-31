@@ -1,0 +1,7 @@
+namespace lapack.native
+
+/// Only Live may invoke these functions. Sys is visible for effect wiring.
+pub extern service Sys {
+    priv fn spotrf(lower: i32, n: i32, @ptr mut a: [f32], ld: i32) -> i32 = "blapack_spotrf";
+    priv fn dpotrf(lower: i32, n: i32, @ptr mut a: [f64], ld: i32) -> i32 = "blapack_dpotrf";
+}

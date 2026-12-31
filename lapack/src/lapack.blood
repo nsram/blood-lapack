@@ -1,0 +1,71 @@
+/// In-place real Cholesky. Both providers use row-major element strides.
+namespace lapack
+
+@derive(std.Eq, std.Hash, std.Show, Copy)
+pub enum Triangle {
+    Lower,
+    Upper,
+}
+
+@derive(std.Eq, std.Hash, std.Show, Copy)
+pub enum Error {
+    InvalidLeadingDim { expected: u64, actual: u64 },
+    BufferTooSmall { expected: u64, actual: u64 },
+    DimensionOverflow,
+    /// Zero-based coordinates in the caller's view.
+    NonFinite { row: u64, col: u64 },
+    /// Order of the first failing leading principal minor, starting at one.
+    NotPositiveDefinite { minor: u64 },
+    /// Non-finite arithmetic encountered while computing the factor.
+    ArithmeticFailure,
+    /// Unexpected provider status, such as a rejected native argument.
+    Backend { info: i32 },
+}
+
+/// Only the selected triangle is read or written. On success it stores L
+/// (A = L Lᵀ) or U (A = Uᵀ U). A numerical failure may leave partial factors.
+pub service Lapack {
+    fn spotrf(triangle: Triangle, n: u64, mut a: [f32], ld: u64) fails { Error }
+    fn dpotrf(triangle: Triangle, n: u64, mut a: [f64], ld: u64) fails { Error }
+}
+
+/// A span has no required padding after the final row. Empty matrices use no storage.
+pub fn required_len(n: u64, ld: u64) -> u64 fails { Error } {
+    if n == 0 { return 0 }
+    if ld < n { fail Error.InvalidLeadingDim { expected: n, actual: ld } }
+    let offset = (n-1).checked_mul(ld) catch { std.Overflow {} => fail Error.DimensionOverflow }
+    offset.checked_add(n) catch { std.Overflow {} => fail Error.DimensionOverflow }
+}
+
+priv fn shape(n: u64, ld: u64, len: u64) fails { Error } {
+    if n == 0 { return }
+    let expected = required_len(n, ld)?
+    // Use a common conservative LP64 contract, even when testing the pure provider.
+    // Bound the complete rectangular footprint for implementations with i32 offsets.
+    if ld > std.i32.MAX.to_u64()/n { fail Error.DimensionOverflow }
+    if len < expected { fail Error.BufferTooSmall { expected, actual: len } }
+}
+
+/// Validate the complete input before any write. Ignore padding and the opposite half.
+pub fn validate_s(triangle: Triangle, n: u64, a: [f32], ld: u64) fails { Error } {
+    shape(n, ld, a.len())?
+    for row in 0..n {
+        let first = if triangle == .Lower { 0u64 } else { row }
+        let end = if triangle == .Lower { row+1 } else { n }
+        for col in first..end {
+            if !a[row*ld+col].is_finite() { fail Error.NonFinite { row, col } }
+        }
+    }
+}
+
+/// Double-precision counterpart of validate_s.
+pub fn validate_d(triangle: Triangle, n: u64, a: [f64], ld: u64) fails { Error } {
+    shape(n, ld, a.len())?
+    for row in 0..n {
+        let first = if triangle == .Lower { 0u64 } else { row }
+        let end = if triangle == .Lower { row+1 } else { n }
+        for col in first..end {
+            if !a[row*ld+col].is_finite() { fail Error.NonFinite { row, col } }
+        }
+    }
+}

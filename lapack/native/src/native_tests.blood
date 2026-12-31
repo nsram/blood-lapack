@@ -1,0 +1,14 @@
+namespace lapack.native
+
+test "native success and first failing minor retain their meanings" {
+    check_info(0, 4)?
+    let result = try check_info(3, 4)
+    assert result == .Err(lapack.Error.NotPositiveDefinite { minor: 3 })
+}
+
+test "unexpected native status is never treated as a valid factor" {
+    let neg = try check_info(-2, 3)
+    let high = try check_info(4, 3)
+    assert neg == .Err(lapack.Error.Backend { info: -2 })
+    assert high == .Err(lapack.Error.Backend { info: 4 })
+}

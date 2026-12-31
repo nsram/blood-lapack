@@ -1,0 +1,10 @@
+Package {
+    name: "checks_accelerated"
+    src: "src"
+    entry: "checks_accelerated.main"
+    deps: [
+        Dep { name: "lapack" }
+        Dep { name: "lapack.native", allow_ffi: true }
+        Dep { name: "contract" }
+    ]
+}

@@ -1,0 +1,9 @@
+Package {
+    name: "examples_accelerated"
+    src: "src"
+    entry: "examples_accelerated.main"
+    deps: [
+        Dep { name: "lapack" }
+        Dep { name: "lapack.native", allow_ffi: true }
+    ]
+}

@@ -1,0 +1,6 @@
+Package {
+    name: "contract"
+    src: "src"
+    deps: [Dep { name: "lapack" }]
+    caps: []
+}

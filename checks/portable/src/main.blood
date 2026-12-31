@@ -1,0 +1,18 @@
+namespace checks_portable
+
+/// Standalone contract runner. This is also the portable Wasm entry point.
+pub fn main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    provide { lapack.Ref } {
+        contract.exact()?
+        contract.empty()?
+        contract.invalid()?
+        contract.nonfinite()?
+        contract.minors()?
+        contract.small()?
+        contract.scales()?
+        contract.correlated()?
+    }
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("PASS portable contract\n")?
+    }
+}

@@ -1,0 +1,70 @@
+namespace contract
+
+@derive(std.Json, Copy)
+pub struct Summary {
+    factorizations: u64,
+    worst_f32: f64,
+    worst_f64: f64,
+    worst_fraction_f32: f64,
+    worst_fraction_f64: f64,
+}
+
+@derive(std.Json, Copy)
+pub struct Observation {
+    n: u64,
+    seed: u64,
+    ld: u64,
+    upper: bool,
+    f32_error: f64,
+    f64_error: f64,
+}
+
+@derive(std.Json)
+pub struct Report {
+    summary: Summary,
+    cases: Vec<Observation>,
+}
+
+/// Both entry points use this loop. Only CI retains the individual residuals.
+pub fn run_sweep(record: bool) -> Report needs { lapack.Lapack } fails { Failure, lapack.Error } {
+    let cases: Vec<Observation> = []
+    let counts = Summary {
+        factorizations: 0,
+        worst_f32: 0.0,
+        worst_f64: 0.0,
+        worst_fraction_f32: 0.0,
+        worst_fraction_f64: 0.0,
+    }
+    let sizes: Vec<u64> = [
+        1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 23, 31, 32, 33, 47,
+        63, 64, 65, 95, 96, 97, 127, 128, 129, 191, 192, 193, 255, 256, 257,
+    ]
+    for n in sizes {
+        for seed in [1u64, 7661, 62026] {
+            for pad in [0u64, 3] {
+                for side in [lapack.Triangle.Lower, lapack.Triangle.Upper] {
+                    let err = one(n, pad, seed, side)?
+                    if record {
+                        cases.push(Observation {
+                            n, seed, ld: n + pad, upper: side == .Upper,
+                            f32_error: err.single, f64_error: err.double,
+                        })
+                    }
+                    counts.factorizations += 2
+                    if counts.worst_f32<err.single { counts.worst_f32 = err.single }
+                    if counts.worst_f64<err.double { counts.worst_f64 = err.double }
+                    let sf = err.single/(50.0*n.to_f64()*1.1920928955078125e-7)
+                    let df = err.double/(50.0*n.to_f64()*2.220446049250313e-16)
+                    if counts.worst_fraction_f32<sf { counts.worst_fraction_f32 = sf }
+                    if counts.worst_fraction_f64<df { counts.worst_fraction_f64 = df }
+                }
+            }
+        }
+    }
+    Report { summary: counts, cases: move cases }
+}
+
+pub fn sweep() -> Summary needs { lapack.Lapack } fails { Failure, lapack.Error } {
+    let result = run_sweep(false)?
+    result.summary
+}

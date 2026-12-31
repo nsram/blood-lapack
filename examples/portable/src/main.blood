@@ -1,0 +1,12 @@
+namespace examples_portable
+
+/// Lower half of [[4, 2], [2, 10]] in row-major order. The other half is untouched.
+pub fn main() fails { lapack.Error, std.sys.IoError } {
+    let a: [f64; 4] = [4.0, 0.0, 2.0, 10.0]
+    provide { lapack.Ref } {
+        lapack.Lapack.dpotrf(.Lower, 2, mut a, 2)?
+    }
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("L = [[${a[0]}, 0], [${a[2]}, ${a[3]}]]\n")?
+    }
+}

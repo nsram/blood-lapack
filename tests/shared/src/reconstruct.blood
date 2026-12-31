@@ -1,0 +1,145 @@
+namespace contract
+
+/// A symmetric, strictly diagonally dominant matrix. Every value in the test
+/// range is exactly representable in both precisions. No factor is used to
+/// build the input. The LCG uses bounded u64 arithmetic.
+pub fn design(n: u64, seed: u64) -> Vec<f64> {
+    let data = Vec.filled<f64>(n*n, 0.0)
+    let state = seed % 2147483647
+    for i in 0..n {
+        data[i*n+i] = 1.0 + n.to_f64()/2.0
+        for j in 0..i {
+            state = (48271*state) % 2147483647
+            let v = (state%257).to_f64()/256.0 - 0.5
+            data[i*n+j] = v
+            data[j*n+i] = v
+        }
+    }
+    move data
+}
+
+/// Return the relative Frobenius reconstruction error, accumulating in f64.
+priv fn reconstruction(n: u64, original: [f64], factor: [f64]) -> f64 {
+    let mass: f64 = 0.0
+    let error: f64 = 0.0
+    for i in 0..n {
+        for j in 0..=i {
+            let x = original[i*n+j]
+            let product: f64 = 0.0
+            for k in 0..=j { product += factor[i*n+k]*factor[j*n+k] }
+            let delta = x - product
+            let weight = if i==j { 1.0f64 } else { 2.0f64 }
+            mass += weight*x*x
+            error += weight*delta*delta
+        }
+    }
+    (error/mass).sqrt()
+}
+
+@derive(Copy)
+pub struct Errors {
+    single: f64,
+    double: f64,
+}
+
+/// Check both precisions, including the physical layout of the result.
+pub fn one(n: u64, pad: u64, seed: u64, side: lapack.Triangle) -> Errors
+    needs { lapack.Lapack } fails { Failure, lapack.Error } {
+    if n==0 || n>1024 || pad>128 { fail .BadFactor }
+    let ld = n+pad
+    let input = design(n,seed)
+    let guard_d = std.f64.from_bits(0x7ff8000000001031)
+    let guard_s = std.f32.from_bits(0x7fc01031)
+    let a = Vec.filled<f64>(ld*n,guard_d)
+    let b = Vec.filled<f32>(ld*n,guard_s)
+    for i in 0..n {
+        for j in 0..=i {
+            let k = pos(side,ld,i,j)
+            a[k] = input[i*n+j]
+            b[k] = input[i*n+j].to_f32()
+        }
+    }
+    lapack.Lapack.dpotrf(side,n,mut a,ld)?
+    lapack.Lapack.spotrf(side,n,mut b,ld)?
+    let fd = Vec.filled<f64>(n*n,0.0)
+    let fs = Vec.filled<f64>(n*n,0.0)
+    for i in 0..n {
+        for j in 0..ld {
+            let unread = j>=n || (side==.Lower && j>i) || (side==.Upper && i>j)
+            if unread && (a[i*ld+j].to_bits()!=guard_d.to_bits() || b[i*ld+j].to_bits()!=guard_s.to_bits()) {
+                fail .GuardChanged
+            }
+        }
+        for j in 0..=i {
+            let k = pos(side,ld,i,j)
+            fd[i*n+j] = a[k]
+            fs[i*n+j] = b[k].to_f64()
+        }
+        if fd[i*n+i] <= 0.0 || fs[i*n+i] <= 0.0 { fail .BadFactor }
+    }
+    let single = reconstruction(n,input,fs)
+    let double = reconstruction(n,input,fd)
+    let bound = 50.0*n.to_f64()
+    if !single.is_finite() || single > bound*1.1920928955078125e-7 { fail .Reconstruction }
+    if !double.is_finite() || double > bound*2.220446049250313e-16 { fail .Reconstruction }
+    Errors { single, double }
+}
+
+pub fn small() needs { lapack.Lapack } fails { Failure, lapack.Error } {
+    for side in [lapack.Triangle.Lower, lapack.Triangle.Upper] {
+        for n in [1u64, 2, 3, 5, 8, 13, 17] {
+            let _ = one(n, 0, 2026, side)?
+            let _ = one(n, 3, 71, side)?
+        }
+    }
+}
+
+/// Stress a very large range of scales without making reconstruction overflow.
+pub fn scales() needs { lapack.Lapack } fails { Failure, lapack.Error } {
+    for side in [lapack.Triangle.Lower, lapack.Triangle.Upper] {
+        let a: [f64; 4] = [std.f64.from_bits(0x0170000000000000), 0.0, 0.0, std.f64.from_bits(0x7e70000000000000)]
+        let b: [f32; 4] = [std.f32.from_bits(0x03800000), 0.0f32, 0.0f32, std.f32.from_bits(0x7b800000)]
+        lapack.Lapack.dpotrf(side,2,mut a,2)?
+        lapack.Lapack.spotrf(side,2,mut b,2)?
+        if a[0].to_bits()!=0x20b0000000000000 || a[3].to_bits()!=0x5f30000000000000 { fail .BadFactor }
+        if b[0].to_bits()!=0x21800000 || b[3].to_bits()!=0x5d800000 { fail .BadFactor }
+        // One ULP above a rank-one matrix. Check the last pivot exactly.
+        let c: [f64; 4] = [1.0,1.0,1.0,std.f64.from_bits(0x3ff0000000000001)]
+        let d: [f32; 4] = [1.0f32,1.0f32,1.0f32,std.f32.from_bits(0x3f800001)]
+        lapack.Lapack.dpotrf(side,2,mut c,2)?
+        lapack.Lapack.spotrf(side,2,mut d,2)?
+        if c[3] != std.f64.from_bits(0x3e50000000000000) { fail .BadFactor }
+        if d[3] != std.f32.from_bits(0x34000000).sqrt() { fail .BadFactor }
+    }
+}
+
+/// Covariance of a common shock plus independent, tiny random-walk steps.
+/// The exact factor has first column 1 and all subsequent lower entries h.
+/// A(i,j) = 1 + min(i,j)*h^2 is dense, highly correlated and exactly dyadic.
+pub fn correlated() needs { lapack.Lapack } fails { Failure, lapack.Error } {
+    let n = 65u64
+    let ld = n+1
+    let hd = 1.0f64 / 16777216.0
+    let hs = 1.0f32 / 2048.0f32
+    for side in [lapack.Triangle.Lower, lapack.Triangle.Upper] {
+        let a = Vec.filled<f64>(ld*n,-99.0)
+        let b = Vec.filled<f32>(ld*n,-99.0f32)
+        for i in 0..n {
+            for j in 0..=i {
+                let k = pos(side,ld,i,j)
+                a[k] = 1.0 + j.to_f64()*hd*hd
+                b[k] = 1.0f32 + j.to_f32()*hs*hs
+            }
+        }
+        lapack.Lapack.dpotrf(side,n,mut a,ld)?
+        lapack.Lapack.spotrf(side,n,mut b,ld)?
+        for i in 0..n {
+            for j in 0..=i {
+                let k = pos(side,ld,i,j)
+                let want_d = if j==0 { 1.0f64 } else { hd }
+                let want_s = if j==0 { 1.0f32 } else { hs }
+                if a[k]!=want_d || b[k]!=want_s { fail .BadFactor }
+            }
+        }
+    }
+}

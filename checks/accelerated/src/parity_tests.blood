@@ -1,0 +1,42 @@
+namespace checks_accelerated
+
+test "both providers agree on selected entries of full and padded designs" {
+    for n in [1u64, 7, 32, 65, 129] {
+        let input = contract.design(n, 1021+n)
+        for triangle in [lapack.Triangle.Lower, lapack.Triangle.Upper] {
+            let ld = n + n%4
+            let a = Vec.filled<f64>(n*ld, -37.0)
+            let b = Vec.filled<f32>(n*ld, -37.0f32)
+            for i in 0..n {
+                for j in 0..n {
+                    a[i*ld+j] = input[i*n+j]
+                    b[i*ld+j] = input[i*n+j].to_f32()
+                }
+            }
+            let x = a.clone()
+            let y = b.clone()
+            provide { lapack.Ref } {
+                lapack.Lapack.dpotrf(triangle,n,mut a,ld)?
+                lapack.Lapack.spotrf(triangle,n,mut b,ld)?
+            }
+            provide { lapack.native.Sys, lapack.native.Live } {
+                lapack.Lapack.dpotrf(triangle,n,mut x,ld)?
+                lapack.Lapack.spotrf(triangle,n,mut y,ld)?
+            }
+            for i in 0..n {
+                for j in 0..ld {
+                    let p = i*ld+j
+                    let used = j<n && (if triangle==.Lower { i>=j } else { i<=j })
+                    if used {
+                        assert (a[p]-x[p]).abs() <= 5e-14*(1.0+a[p].abs())
+                        assert (b[p]-y[p]).abs() <= 3e-6f32*(1.0f32+b[p].abs())
+                    } else {
+                        let original = if j<n { input[i*n+j] } else { -37.0f64 }
+                        assert a[p]==original && x[p]==original
+                        assert b[p]==original.to_f32() && y[p]==original.to_f32()
+                    }
+                }
+            }
+        }
+    }
+}

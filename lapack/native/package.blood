@@ -1,0 +1,22 @@
+Package {
+    name: "lapack.native"
+    version: "0.1.0"
+    src: "src"
+    caps: []
+    deps: [Dep { name: "lapack" }]
+    ffi: Ffi {
+        symbols: ["blapack_spotrf", "blapack_dpotrf"]
+        linux: Link {
+            c_sources: ["bridge.c"]
+            libs: ["lapacke"]
+        }
+        macos: Link {
+            c_sources: ["bridge.c"]
+            frameworks: ["Accelerate"]
+        }
+        windows: Link {
+            c_sources: ["bridge.c"]
+            libs: ["libopenblas"]
+        }
+    }
+}

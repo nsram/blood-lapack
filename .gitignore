@@ -1,0 +1,23 @@
+# Local build and CI output
+/.blood/
+/ci-results/
+/build/
+/target/
+/lapack-sweep
+/lapack-sweep.exe
+/contract.wasm
+/sweep.wasm
+/ir-*/
+*.obj
+*.o
+*.dll
+*.exe
+*.pdb
+*.dylib
+*.so
+*.wasm
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+Thumbs.db

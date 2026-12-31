@@ -1,0 +1,15 @@
+{
+  "OpenBLAS": {
+    "asan-limited": "ok listed=0 picked=23 executed=23 passed=23 failed=0 skipped=0 refused=0",
+    "ubsan": "ok listed=0 picked=23 executed=23 passed=23 failed=0 skipped=0 refused=0",
+    "asan-default-summary": "listed=0 picked=23 executed=23 passed=0 failed=23 skipped=0 refused=0",
+    "lsan-fatal-errors": 23
+  },
+  "Debian reference LAPACK": {
+    "asan-limited": "ok listed=0 picked=23 executed=23 passed=23 failed=0 skipped=0 refused=0",
+    "ubsan": "ok listed=0 picked=23 executed=23 passed=23 failed=0 skipped=0 refused=0",
+    "asan-default-summary": "listed=0 picked=23 executed=23 passed=0 failed=23 skipped=0 refused=0",
+    "lsan-fatal-errors": 23
+  },
+  "asan-limited": "AddressSanitizer with detect_leaks=0 via a test-only __asan_default_options hook. LeakSanitizer could not run in this host environment."
+}

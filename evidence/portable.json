@@ -1,0 +1,57 @@
+{
+  "system": "Linux",
+  "machine": "x86_64",
+  "blood": "blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)",
+  "threads_requested": {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "check": "ok: check",
+  "lint": "ok: 0 lint findings",
+  "vm": {
+    "executed": 8,
+    "passed": 8,
+    "failed": 0,
+    "skipped": 0,
+    "refused": 0
+  },
+  "release": {
+    "executed": 8,
+    "passed": 8,
+    "failed": 0,
+    "skipped": 0,
+    "refused": 0
+  },
+  "portable": {
+    "example": "L = [[2.0, 0], [1.0, 3.0]]",
+    "sweep": {
+      "factorizations": 744,
+      "worst_f32": 7.78705705487459e-08,
+      "worst_f64": 7.868198712985799e-16,
+      "worst_fraction_f32": 0.012211050987243652,
+      "worst_fraction_f64": 0.013333333333333332
+    },
+    "numerical_libraries": []
+  },
+  "browser": [
+    {
+      "chromium": "156.0.8078.79",
+      "module": "contract.wasm",
+      "size_bytes": 25681,
+      "result": "PASS portable contract"
+    },
+    {
+      "chromium": "156.0.8078.79",
+      "module": "sweep.wasm",
+      "size_bytes": 58541,
+      "result": {
+        "factorizations": 744,
+        "worst_f32": 7.78705705487459e-08,
+        "worst_f64": 7.868198712985799e-16,
+        "worst_fraction_f32": 0.012211050987243652,
+        "worst_fraction_f64": 0.013333333333333332
+      }
+    }
+  ]
+}

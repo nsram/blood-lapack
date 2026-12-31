@@ -1,0 +1,60 @@
+"""Execute the portable Blood contract in a blank local Chromium page. No network or Node."""
+import argparse
+import base64
+import json
+import os
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+JS = r"""async ({binary, sweep}) => {
+    const module = await WebAssembly.compile(Uint8Array.from(atob(binary), c => c.charCodeAt(0)));
+    const stdout = [], stderr = [];
+    let instance, exitCode = 0;
+    const exited = Symbol('exit');
+    const api = {
+        fd_write(fd, iov, count, ptr) {
+            if (fd !== 1 && fd !== 2) return 8;
+            const view = new DataView(instance.exports.memory.buffer);
+            let written = 0;
+            for (let i = 0; i < count; i++) {
+                const start = view.getUint32(iov + 8*i, true);
+                const n = view.getUint32(iov + 8*i + 4, true);
+                const bytes = new Uint8Array(view.buffer, start, n);
+                for (const b of bytes) (fd === 1 ? stdout : stderr).push(b);
+                written += n;
+            }
+            view.setUint32(ptr, written, true);
+            return 0;
+        },
+        proc_exit(rc) { exitCode = rc; throw exited; }
+    };
+    instance = await WebAssembly.instantiate(module, {wasi_snapshot_preview1:api});
+    try { instance.exports._start(); } catch (e) { if (e !== exited) throw e; }
+    const decode = a => new TextDecoder().decode(Uint8Array.from(a));
+    if (exitCode !== 0 || stderr.length) throw Error("WASI status " + exitCode + " " + decode(stderr));
+    return sweep ? JSON.parse(decode(stdout)) : decode(stdout).trim();
+}"""
+
+def run(browser, path, sweep):
+    raw = path.read_bytes()
+    page = browser.new_page()
+    result = page.evaluate(JS, {"binary": base64.b64encode(raw).decode(), "sweep": sweep})
+    page.close()
+    if sweep:
+        if result["factorizations"] != 744 or max(result["worst_fraction_f32"], result["worst_fraction_f64"]) > 1:
+            raise RuntimeError(result)
+    elif result != "PASS portable contract":
+        raise RuntimeError(result)
+    print(json.dumps(dict(chromium=browser.version, module=path.name, size_bytes=len(raw), result=result)))
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("contract", type=Path)
+    parser.add_argument("sweep", type=Path, nargs="?")
+    args = parser.parse_args()
+    with sync_playwright() as pw:
+        chromium = pw.chromium.launch(headless=True, executable_path=os.environ.get("CHROMIUM_BIN"))
+        run(chromium, args.contract, False)
+        if args.sweep:
+            run(chromium, args.sweep, True)
+        chromium.close()

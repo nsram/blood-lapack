@@ -1,0 +1,110 @@
+name: Blood LAPACK CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-lapack-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: "${{ matrix.label }}"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux x64 · OpenBLAS
+            runner: ubuntu-24.04
+            target: linux-x86_64
+            arch: x64
+          - label: Windows x64 · OpenBLAS
+            runner: windows-2025
+            target: windows-x86_64
+            arch: x64
+          - label: macOS Apple Silicon · Accelerate
+            runner: macos-15
+            target: macos-arm64
+            arch: arm64
+    env:
+      BLOOD_JOBS: "3"
+      BLOOD_NO_VERDICT_CACHE: "1"
+      BLOOD_TEST_CC: clang
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      VECLIB_MAXIMUM_THREADS: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          architecture: ${{ matrix.arch }}
+
+      - name: Install Blood 0.0.28 and verify release checksums
+        run: python .github/install.py ${{ matrix.target }}
+
+      - name: Install LAPACKE and OpenBLAS on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang lld liblapacke-dev libopenblas-pthread-dev
+          echo "LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu/openblas-pthread:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+          echo "BLOOD_CC=/usr/bin/clang" >> "$GITHUB_ENV"
+          dpkg-query -W liblapacke-dev libopenblas-pthread-dev
+
+      - name: Verify Apple Silicon and select the macOS SDK
+        if: runner.os == 'macOS'
+        run: |
+          test "$(uname -m)" = arm64
+          echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+          echo "BLOOD_CC=$(xcrun --find clang)" >> "$GITHUB_ENV"
+          xcodebuild -version
+
+      - name: Set up MSVC, LLVM and OpenBLAS 0.3.34 on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $where = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $where -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'Visual Studio x64 build tools are missing' }
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -HostArch amd64 -Arch amd64 -SkipAutomaticLocation | Out-Null
+          $blas = "$env:RUNNER_TEMP\bl-openblas"
+          $llvm = "$env:ProgramFiles\LLVM\bin"
+          if (!(Test-Path "$llvm\lld-link.exe")) { throw 'LLVM and lld-link are required' }
+          foreach ($f in 'include\lapacke.h','lib\libopenblas.lib','bin\libopenblas.dll') {
+            if (!(Test-Path "$blas\$f")) { throw "Missing OpenBLAS file $f" }
+          }
+          "INCLUDE=$blas\include;$env:INCLUDE" >> $env:GITHUB_ENV
+          "LIB=$blas\lib;$env:LIB" >> $env:GITHUB_ENV
+          "BLOOD_CC=$llvm\clang.exe" >> $env:GITHUB_ENV
+          foreach ($key in 'LIBPATH','WindowsSdkDir','WindowsSDKVersion','VCToolsInstallDir') {
+            "$key=$([Environment]::GetEnvironmentVariable($key))" >> $env:GITHUB_ENV
+          }
+          "$env:VCToolsInstallDir\bin\Hostx64\x64" >> $env:GITHUB_PATH
+          $llvm >> $env:GITHUB_PATH
+          "$blas\bin" >> $env:GITHUB_PATH
+
+      - name: Check, test, reconstruct and benchmark both providers
+        run: python tools/verify.py --ci --bench
+
+      - name: Upload measurements and diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blood-lapack-${{ matrix.target }}-${{ github.run_attempt }}
+          path: ci-results/
+          if-no-files-found: warn
+          retention-days: 30

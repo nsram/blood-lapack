@@ -1,0 +1,15 @@
+namespace checks_accelerated
+
+pub fn checks_accelerated.sweep.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let result = provide { lapack.native.Sys, lapack.native.Live } { contract.sweep()? }
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
+    }
+}
+
+pub fn checks_accelerated.details.main() fails { lapack.Error, contract.Failure, std.sys.IoError } {
+    let result = provide { lapack.native.Sys, lapack.native.Live } { contract.run_sweep(true)? }
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
+    }
+}
