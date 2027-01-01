@@ -1,6 +1,6 @@
 # blood-lapack
 
-**Cholesky, LU, QR, least squares, thin SVD and symmetric eigenproblems for Blood 0.0.28** · Package version 0.14.0
+**Cholesky, LU, QR, least squares, thin SVD and symmetric eigenproblems for Blood 0.0.28** · Package version 0.15.0
 
 Factor a real matrix, solve a system or compute a pseudoinverse. [Iterative refinement](docs/Refinement.md) adds per-column error checks and an optional mixed-precision solve for LU and Cholesky. The [SVD least-squares guide](docs/Rank.md) shows when dropping one weak direction changes the answer and how to reuse factors across solves. Both precisions use row-major slices with optional row padding. Choose a pure Blood provider or the host's numerical library at the application boundary, following [Blood's BLAS design](https://github.com/anomalyco/blood/tree/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/blas).
 
@@ -16,6 +16,39 @@ Factor a real matrix, solve a system or compute a pseudoinverse. [Iterative refi
 | [Real symmetric eigenproblem](docs/Eigen.md) | `lapack.Eigen` | `ssyevd`, `dsyevd` | Ascending eigenvalues and orthonormal eigenvectors | `ssyevd_values`, `dsyevd_values` skip vectors |
 
 GETRF accepts square, tall and wide matrices. LU solves require a square system. GETRS supports both A and Aᵀ. The `s` prefix selects f32 and `d` selects f64.
+
+## Inside LAPACK · 0.15.0
+
+We started with a question about fitting regressions in Blood. Fourteen releases later, we could reduce a performance puzzle in an eigensolver to two rows of numbers and a repeated index.
+
+- **[For Blood maintainers](docs/Maintainers.md)** covers the compiler reproducer, five useful BLAS operations and small accuracy tests. The [experiment notes](docs/Blood.md) explain how we separated algorithm changes, memory layout and code generation.
+- **[The release journey](docs/Journey.svg)** traces 0.1.0 through 0.14.0 and compares six optimized Blood routines with native LAPACK.
+- **[Inside LAPACK](docs/Inside-LAPACK.html)** has eleven interactive chapters. Download the HTML and open it in a browser, or open [docs/index.html](docs/index.html) from a checkout. The examples run locally in JavaScript. The timings and instruction counts come from the Blood experiments.
+
+This release keeps the 0.14.0 solver code, Blood 0.0.28 pin and CI workflows. To publish the static site, select **Settings → Pages → Deploy from a branch → main → /docs** and save. The empty `docs/.nojekyll` file tells GitHub Pages to serve the files directly.
+
+### Optimized Blood vs native LAPACK
+
+One local Linux run of the CI benchmark with the 0.15.0 package. The [132 samples](evidence/journey-linux-x64.json) cover 11 timed calls after three warmups per provider and job. The columns show f64 median milliseconds. Ratios divide the unrounded Blood median by the native median. Below 1× means Blood took less time in this run.
+
+| Job | n | Blood provider | Blood ms | Native ms | Blood / native |
+|---|---:|---|---:|---:|---:|
+| POTRF lower | 512 | Panel | 3.718 | 2.110 | 1.76× |
+| GETRF | 512 | LuPanel | 5.323 | 7.495 | 0.71× |
+| GEQRF | 512 | QrPanel | 19.105 | 12.026 | 1.59× |
+| GEQP3 | 256 | QrPanel | 4.636 | 2.416 | 1.92× |
+| GESDD thin, U and Vᵀ | 128 | SvdFast | 8.783 | 2.408 | 3.65× |
+| SYEVD with vectors | 128 | EigenQl | 1.261 | 1.210 | 1.04× |
+
+The shared AMD EPYC 9V74 host ran Debian x86-64, Clang 19.1.7, LAPACKE 3.12.1 and OpenBLAS 0.3.29. We pinned the process to one logical CPU and requested one library thread. Native LU ranged from 6.24 to 52.48 ms and the eigenpair timing ranges overlapped. The earlier studies below used separate runs. Compare providers within a row.
+
+To regenerate the table from a local run or an extracted Actions artifact, give [tools/journey.py](tools/journey.py) one or more `results.json` paths. It checks the run status and recomputes medians from the raw samples. Each platform gets its own table. Add `--json` for the per-call data.
+
+```sh
+python3 tools/verify.py --ci --bench
+python3 tools/journey.py ci-results/results.json
+```
+
 
 ## Checked SIMD loops in 0.14.0
 
@@ -147,7 +180,7 @@ The SVD and symmetric eigenvalue ratios divide the two named median times on the
 
 ### Validation status
 
-Version 0.14.0 was tested on Linux x86-64 with OpenBLAS and reference LAPACK. The panel QR, LU and Cholesky, all three pure SVD providers, all four pure symmetric eigenvalue providers, minimum-norm solve, pseudoinverse and portable refinement grids also ran in Chromium via WebAssembly. Native Windows x64 and Apple Silicon execution is pending for this version. The [0.13.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53053542594) passed all three platforms. See [refinement accuracy, fallback and cost](docs/Refinement.md), [rank, NIST comparisons and performance](docs/Rank.md), [symmetric eigenvalue results](docs/Eigen.md), [SVD accuracy, independent references and performance](docs/SVD.md), [QR tests, NIST results and timings](docs/QR.md), [Blood integration notes](docs/Blood.md), [LU tests and measurements](docs/LU.md), [0.2.0 Cholesky measurements](experiments/blocked/README.md) and [0.1.0 validation notes](docs/Validation.md).
+Version 0.14.0 was tested on Linux x86-64 with OpenBLAS and reference LAPACK. The panel QR, LU and Cholesky, all three pure SVD providers, all four pure symmetric eigenvalue providers, minimum-norm solve, pseudoinverse and portable refinement grids also ran in Chromium via WebAssembly. The [0.14.0 workflow](https://github.com/nsram/blood-lapack/actions/runs/53057264937) passed on Linux x64, Windows x64 and Apple Silicon. The local 0.15.0 Linux run passed check, lint, 88 VM tests and 160 native tests, including two additional runs of the native suite with heap guards. See [refinement accuracy, fallback and cost](docs/Refinement.md), [rank, NIST comparisons and performance](docs/Rank.md), [symmetric eigenvalue results](docs/Eigen.md), [SVD accuracy, independent references and performance](docs/SVD.md), [QR tests, NIST results and timings](docs/QR.md), [Blood integration notes](docs/Blood.md), [LU tests and measurements](docs/LU.md), [0.2.0 Cholesky measurements](experiments/blocked/README.md) and [0.1.0 validation notes](docs/Validation.md).
 
 [Platform setup](docs/Platforms.md) · [Reference implementation](lapack/src/ref.blood) · [Native bridge](lapack/native/bridge.c)
 

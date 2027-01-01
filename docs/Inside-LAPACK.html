@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#112c38">
+<meta name="description" content="Explore numerical linear algebra in eleven interactive chapters. Step through matrix factorizations, change rank cutoffs and inspect a real Blood compiler experiment.">
+<title>Inside LAPACK · blood-lapack</title>
+<style>
+:root{--ink:#112c38;--red:#b3362c;--sea:#08716f;--sand:#f7f5ef;--line:#cfd7d2;--muted:#49606a;--pale:#e2efea;--rust:#fbe6de;--gold:#f4c865;--mono:ui-monospace,'SFMono-Regular',Consolas,'Liberation Mono',monospace;--book:Georgia,'Times New Roman',serif}
+*{box-sizing:border-box}body{margin:0;background:var(--sand);color:var(--ink);font:17px/1.58 system-ui,sans-serif}a{color:var(--sea);text-decoration-thickness:1px;text-underline-offset:3px}
+a:hover{color:var(--red)}:focus-visible{outline:3px solid #d27810;outline-offset:3px}
+header,.topline,.line,.pair,.footnav,.tool,.logo,.controls,.barlabel,.links,.result{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line);justify-content:space-between;padding:18px max(calc(50% - 613px),4%);background:#fffdf8}
+.logo{color:var(--ink);font-weight:760;letter-spacing:-.04em;text-decoration:none;font-size:19px;gap:10px}.logo svg{width:28px}
+.links{font-size:14px;gap:20px}.links a{color:var(--ink);font-weight:600;text-decoration:none}.links a:hover{text-decoration:underline}
+.shell{display:grid;grid-template-columns:244px minmax(0,1fr);gap:clamp(36px,6vw,92px);max-width:1230px;width:92%;margin:auto}
+aside{align-self:start;position:sticky;top:0;max-height:100vh;overflow:auto;padding:42px 0}
+.kicker,.label,.caption,.serial{font:600 12px/1.5 var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.kicker{color:var(--red)}.label,.caption{color:var(--muted)}.serial{color:var(--sea)}
+aside .label{display:block;margin:0 0 15px 10px}#toc a{display:flex;align-items:baseline;gap:14px;padding:10px 12px;border-radius:5px;text-decoration:none;font-size:15px;line-height:1.35;font-weight:550;color:var(--muted)}
+#toc a span{font:13px var(--mono);opacity:.85}#toc a:hover{background:#eae8e0}#toc [aria-current=page]{color:white;background:var(--ink)!important}
+aside footer{border-top:1px solid var(--line);padding:18px 11px;font-size:13px;line-height:1.75;margin-top:20px;color:var(--muted)}
+#picker{display:none}
+main{max-width:842px;min-width:0;padding:44px 0 48px}article{display:none;scroll-margin-top:280px}article.active{display:block}
+h1,h2,h3,p,figure{margin:0}h1,h2{font-family:var(--book);font-weight:400;letter-spacing:-.045em;text-wrap:balance}
+h1{font-size:clamp(42px,4.55vw,68px);line-height:1.03;margin:15px 0 18px}h1 em,h2 em{color:var(--red);font-weight:normal}
+h2{font-size:clamp(30px,3.1vw,40px);line-height:1.15;margin:40px 0 12px}
+h3{font-size:21px;line-height:1.32;letter-spacing:-.025em;margin:8px 0}
+p{margin:12px 0;max-width:76ch}.lead{font:23px/1.39 var(--book);color:#334e58;max-width:62ch}
+code,pre,.math,.value{font-family:var(--mono);font-variant-numeric:tabular-nums}code{font-size:.89em;overflow-wrap:anywhere}pre{background:var(--ink);color:#f4fcf9;padding:19px 22px;font-size:14px;border-radius:6px;overflow:auto;line-height:1.65;tab-size:3}pre b{color:var(--gold)}
+.lab{background:#fff;border:1px solid #c6d1cb;border-radius:12px;box-shadow:0 4px 0 #112c3808;overflow:hidden;margin:28px 0 23px}
+.labhead{background:var(--ink);color:white;padding:15px 24px;display:flex;gap:14px;align-items:center;justify-content:space-between}
+.labhead strong{letter-spacing:-.02em;font-size:18px;line-height:1.35}.labhead small{font:12px/1.4 var(--mono);text-align:right;color:#b2d9d7}
+.labbody{padding:22px 25px}.labbody>p:first-child{margin-top:0}.labbody>p:last-child{margin-bottom:0}
+.controls{margin:0 0 18px;font-size:15px;gap:8px 12px}.controls label,.tool label{font-weight:630}.controls output{font:bold 16px var(--mono);color:var(--sea)}
+input[type=range]{max-width:100%;min-width:90px;width:230px;flex:1;accent-color:var(--sea);cursor:pointer;height:28px}
+button,select,.btn{cursor:pointer;font:600 14px/1.4 system-ui,sans-serif;border:1px solid #acbdbd;background:white;color:var(--ink);padding:9px 13px;border-radius:6px;text-decoration:none;max-width:100%;white-space:normal}
+button:hover,select:hover,.btn:hover{background:var(--pale);border-color:var(--sea);color:var(--sea)}button[aria-pressed=true],.primary{background:var(--sea);color:white;border-color:var(--sea)}button:disabled{opacity:.46;cursor:default}.primary:hover{background:var(--ink);color:white}
+.tool{gap:8px}.pair{justify-content:center;gap:15px 22px}.pair>div{min-width:0}.line,.topline,.barlabel,.footnav{justify-content:space-between}
+.math{font-size:16px;letter-spacing:-.02em;overflow-wrap:anywhere}.formula{padding:14px 19px;border-left:3px solid var(--sea);background:#e4eee9;line-height:1.8}
+.result{gap:12px 24px;background:var(--sand);padding:14px 16px;border-radius:6px;justify-content:space-around;margin:15px 0 12px}.result>div{text-align:center}.result small,.matcap{font-size:14px;display:block;color:var(--muted);text-align:center}.value{font-size:clamp(16px,2vw,21px);line-height:1.4;font-weight:600}.red{color:var(--red)}.teal{color:var(--sea)}
+.matrix{position:relative;display:grid;padding:5px 8px;gap:4px;width:max-content;max-width:100%;margin:6px auto}.matrix:before,.matrix:after{content:"";position:absolute;inset:0 auto 0 0;width:6px;border:solid var(--ink);border-width:2px 0 2px 2px}.matrix:after{left:auto;right:0;border-width:2px 2px 2px 0}
+.cell{display:grid;place-items:center;border-radius:3px;height:38px;min-width:45px;padding:0 7px;background:#eef1ef;font:15px var(--mono)}.cell:empty{visibility:hidden}.cell.hot{background:var(--sea);color:white}.cell.fail{background:var(--rust);color:var(--red)}.cell.soft{color:#6b7c7b;background:#f7f6f1}.cell.mark{background:var(--gold)}.matcap{margin-top:8px}
+.eq{font:26px var(--book)}.stage{border-top:1px solid var(--line);padding-top:17px;margin-top:14px}
+figure{margin:19px 0 12px}.bar{margin:13px 0}.barlabel{font-size:15px;gap:8px}.barlabel b{font:600 15px var(--mono)}.track{height:11px;background:#e0e5df;border-radius:2px;overflow:hidden;display:flex;margin-top:6px}.track i{display:block;min-width:1px;background:var(--sea)}
+.note,figcaption,.feedback,.labbody p,.small{font-size:15px;line-height:1.58}.note,figcaption,.small{color:var(--muted)}.note{border-top:1px solid var(--line);padding-top:12px;margin-top:18px}.evidence{border-top:2px solid var(--ink);padding-top:19px;margin-top:30px}
+.refs{display:flex;gap:7px 19px;flex-wrap:wrap;font-size:14px;margin:16px 0}.refs a:after{content:"";margin-left:5px}
+.challenge{background:#e5eee8;padding:20px 24px;border-radius:8px;margin-top:28px}.challenge .controls{margin:13px 0 0}.challenge h3{font-size:18px}.feedback{margin:10px 0 0}.feedback:empty{display:none}
+.footnav{margin:35px 0 12px;padding:24px 0 0;border-top:1px solid var(--line)}.footnav a{font-size:15px;font-weight:660;text-decoration:none}main>footer{margin-top:30px;font-size:13px;color:var(--muted)}
+.plot{display:block;max-width:100%;height:auto;margin:auto}.steps{list-style:none;padding:0}.steps li{display:grid;grid-template-columns:84px 1fr;padding:14px 0;border-bottom:1px solid var(--line);gap:13px}.steps b{color:var(--red);font-size:21px}
+ul,ol{padding-left:25px}li{margin:7px 0}.split{display:grid;grid-template-columns:1.1fr 1fr;gap:16px;align-items:center}
+#memory .cell{min-width:30px;height:30px;font-size:12px}#memory .matrix{gap:3px}
+.dense .cell{min-width:42px;height:36px;padding:0 4px;font-size:13px}.lane{display:flex;height:25px;background:#e7e9e6;overflow:hidden;margin:8px 0;border-radius:3px}.lane i{display:block;background:var(--sea)}.lane b{display:block;background:var(--red)}
+@media(max-width:960px){.shell{display:block;max-width:810px}aside{background:var(--sand);z-index:5;padding:10px 0;border-bottom:1px solid var(--line)}#toc,aside footer,aside .label{display:none}#picker{display:block;width:100%}main{padding-top:21px}header{padding:10px 4%}.links{font-size:13px;gap:14px}}
+@media(max-width:610px){body{font-size:16px}.links .wide{display:none}.logo{font-size:17px}.shell{width:91%}.lead{font-size:21px}.split{grid-template-columns:1fr}.labhead{padding:13px 15px}.labhead strong{font-size:16px}.labbody,.challenge{padding:16px}.controls{gap:8px}.controls>input{flex:auto;width:100%;order:3}.pair{gap:12px}.cell{font-size:14px;min-width:38px;padding:0 4px}button,select{font-size:14px;padding:9px}.steps li{grid-template-columns:56px 1fr}.steps b{font-size:18px}.math{font-size:14px}.footnav{gap:10px}.footnav a{font-size:14px}.dense .cell{min-width:39px;font-size:12px}pre{font-size:12px;padding:14px}h1{font-size:41px}.barlabel b,.barlabel{font-size:14px}.topline{gap:6px}.kicker,.caption,.serial{font-size:11px}}
+#simd>pre,#simd>pre code{white-space:pre-wrap;overflow-wrap:anywhere}
+@media print{body{background:white;font-size:11pt}header,aside,.footnav,main>footer,.challenge,.controls button,.links{display:none}.shell{display:block;width:auto}main{padding:0;max-width:none}article{display:block!important;break-before:page}article:first-child{break-before:auto}.lab,figure,.refs,pre,.formula,.result{break-inside:avoid}h1,h2,h3{break-after:avoid}h1{font-size:34pt}h2{font-size:21pt}.labhead,.matrix,.lane,.track,pre,.result{-webkit-print-color-adjust:exact;print-color-adjust:exact}pre{white-space:pre-wrap}a{text-decoration:none}}
+.ext,.refs a:after{display:inline-block;width:11px;height:11px;font-size:0;background:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1 11L10 2M2 2H10V10' stroke='%2308716f' stroke-width='1.6' fill='none'/%3E%3C/svg%3E")}
+</style>
+</head>
+<body>
+<header>
+<a class="logo" href="index.html"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path fill="#bd382e" d="M1 1h8v8H1zm0 11h8v8H1zm11 0h8v8h-8zM1 23h8v8H1zm11 0h8v8h-8zm11 0h8v8h-8z"/><path fill="#08716f" d="M12 1h8v8h-8zm11 0h8v8h-8zm0 11h8v8h-8z"/></svg>blood-lapack</a>
+<div class="links"><a href="index.html">Project</a><a class="wide" href="Journey.svg">Timeline</a><a class="wide" href="https://github.com/nsram/blood-lapack/blob/main/docs/Maintainers.md">Maintainers <span class="ext" aria-hidden="true">→</span></a><button id="print">Print guide</button></div>
+</header>
+<div class="shell">
+<aside><span class="label">Inside LAPACK</span><nav id="toc" aria-label="Chapters"></nav><select id="picker" aria-label="Chapter"></select>
+<footer>Edition 0.15.0 · Blood 0.0.28<br>Examples run here in JavaScript. Timings and counters come from the linked experiments.<br><a href="https://github.com/nsram/blood-lapack/tree/e403530df25c7098c5b6480ac607447bfbd5d5a1">Source snapshot <span class="ext" aria-hidden="true">→</span></a></footer></aside>
+<main id="book"><noscript>Enable JavaScript for the interactive guide. The <a href="Journey.svg">infographic</a> and <a href="https://github.com/nsram/blood-lapack/blob/main/docs/Blood.md">research notes</a> can be read separately.</noscript>
+
+<article id="start" data-title="One matrix, four tests">
+<h1>Inside <em>LAPACK</em></h1>
+<p class="lead">One matrix can be invertible, fail Cholesky and have a negative eigenvalue. Change a single number to see why.</p>
+<section class="lab">
+<div class="labhead"><strong>When does a direction disappear?</strong><small>Exact model · 2 × 2</small></div>
+<div class="labbody">
+<div class="controls"><label for="coupling">Off-diagonal t</label><input id="coupling" type="range" min="0" max="4" step=".25" value="3"><output id="couplingV" for="coupling"></output></div>
+<div class="split"><div id="arrows"></div><div id="first" aria-live="polite"></div></div>
+<p class="note">Try t = 2, then 3. Along (1, 1) the matrix multiplies by 2 + t. Along (1, −1) it multiplies by 2 − t. A negative multiplier reverses the arrow. Its length stays positive.</p>
+</div></section>
+<h2>Which question are you asking?</h2>
+<p><a href="#cholesky">Cholesky</a> needs positive curvature in every direction. <a href="#lu">LU</a> with row swaps can still solve a square, invertible system with a negative direction. The <a href="#eigen">symmetric eigenproblem</a> keeps the sign. The <a href="#svd">singular value decomposition</a> measures stretch. Those four answers agree because the questions differ.</p>
+<p>We started with a question about building statistical software in Blood. A regression fit needs a dependable answer even when two columns almost agree. Blood already had a BLAS package, so we built and tested the next layer, from triangular factors to minimum-norm solutions.</p>
+<h2>How to use this guide</h2>
+<p>Read in order or jump to a problem. If you work on the compiler, start with <a href="#simd">the loop that never ran</a>. If you work on numerical libraries, try the <a href="#blas">BLAS swap</a>. For regression, compare <a href="#qr">QR</a> with a <a href="#rank">rank cutoff</a>.</p>
+<p class="small">The interactive examples use small JavaScript calculations. Recorded results come from the repository and need no local benchmark. Unless marked otherwise, timings are f64 medians from a shared AMD EPYC 9V74 on Linux x86-64 with Blood 0.0.28 and one library thread requested. Compare within a chart. Source links open the measured project snapshot on GitHub. Printing includes every chapter at the current settings.</p>
+<div class="refs"><a data-file="README.md#compute-signed-eigenvalues-and-eigenvectors">The original matrix</a><a href="Journey.svg">14-release timeline</a><a href="https://github.com/nsram/blood-lapack/blob/main/docs/Maintainers.md">Maintainer report</a></div>
+</article>
+
+<article id="history" data-title="A library since 1992">
+<h1>Why has LAPACK <em>lasted?</em></h1>
+<p class="lead">The equations fit on a page. A reliable implementation has to handle the memory hierarchy, the limits of floating point and decades of callers.</p>
+<p>LINPACK solved linear systems. EISPACK computed eigenvalues and eigenvectors. LAPACK brought those tasks together and reorganized much of the work into blocks. A tuned matrix multiply could then benefit several algorithms on each new machine.</p>
+<ol class="steps">
+<li><b>1992</b><span><strong>February 29 · 1.0.</strong> The first LAPACK release. Its separation between numerical algorithms and reusable kernels still shapes our experiments.</span></li>
+<li><b>1994</b><span><strong>September 30 · 2.0.</strong> A second major release followed. The same routine name can survive many changes to the work a routine does internally.</span></li>
+<li><b>1999</b><span><strong>June 30 · 3.0.</strong> The third edition of the Users’ Guide explains how the library uses the three levels of BLAS.</span></li>
+<li><b>2025</b><span><strong>January 8 · 3.12.1.</strong> More than 32 years after 1.0, this is the Reference LAPACK release used for our source comparisons. The native libraries on different systems may contain other implementations.</span></li>
+</ol>
+<h2>Decode a routine name</h2>
+<p>The first letter usually gives the arithmetic. Here S and D mean single and double precision. The next two letters describe the matrix, and the suffix describes the job.</p>
+<section class="lab"><div class="labhead"><strong>From a name to a job</strong><small>Real routines</small></div><div class="labbody">
+<div class="controls"><label for="dtype">Precision</label><select id="dtype"><option>D</option><option>S</option></select><label for="op">Routine</label><select id="op"><option>POTRF</option><option>GETRF</option><option>GEQRF</option><option>GESDD</option><option>SYEVD</option></select></div>
+<div id="decode" aria-live="polite"></div>
+</div></section>
+<p>Blood uses services to select an implementation. A call to <code>dgesdd</code> can use pure Blood Jacobi or a native divide-and-conquer driver. A familiar name tells you which outputs to expect. The arithmetic, scratch storage and failure modes can differ.</p>
+<p>Our package covers a subset of real dense problems. Reference LAPACK also handles complex numbers, structured matrices and many more drivers. Linux and Windows in this project use LAPACKE with OpenBLAS. Apple Silicon uses Accelerate. “Native” in the timings means the library provider. The pure Blood benchmarks also compile to machine code.</p>
+<div class="refs"><a href="https://www.netlib.org/lapack/release_notes.html">Release dates</a><a href="https://www.netlib.org/lapack/lug/node10.html">LINPACK and EISPACK</a><a href="https://www.netlib.org/lapack/lug/node11.html">LAPACK and BLAS</a><a data-file="docs/Platforms.md">Platforms</a></div>
+</article>
+
+<article id="blas" data-title="BLAS &amp; memory">
+<h1>How far apart are <em>two numbers?</em></h1>
+<p class="lead">A row and a column hold the same number of entries in a square matrix. A processor can have a much easier time reading one of them.</p>
+<section class="lab"><div class="labhead"><strong>Follow the load addresses</strong><small>Row-major · f64</small></div><div class="labbody">
+<div class="controls"><label for="walk">Read</label><select id="walk"><option value="row">Second row</option><option value="col">Second column</option></select><label for="stride">Row stride</label><select id="stride"><option>4</option><option selected>5</option><option>6</option></select></div>
+<div id="memory" aria-live="polite"></div>
+<p class="note">Cells show zero-based element offsets. Dashes mark padding. Blood accepts a final row without trailing padding. The extra storage in the diagram represents only the gaps between rows.</p>
+</div></section>
+<h2>Three levels of reuse</h2>
+<p><strong>Level 1</strong> combines vectors, as in a dot product. <strong>Level 2</strong> multiplies a matrix by a vector. <strong>Level 3</strong> multiplies matrices, allowing many outputs to reuse the same inputs. For square order n, a matrix multiply does about 2n³ arithmetic operations on three n² arrays.</p>
+<p>A cache holds a small working set close to the processor. Blocking splits a matrix into tiles small enough to reuse there. Packing rearranges a tile into contiguous storage. Both have overhead. Single instruction, multiple data (SIMD) lets one instruction update several values in parallel on one core.</p>
+<section class="lab"><div class="labhead"><strong>Change the BLAS underneath a solver</strong><small>Recorded · n = 512</small></div><div class="labbody">
+<div class="controls"><label for="blocked">Factorization</label><select id="blocked"><option>Cholesky</option><option>Pivoted LU</option><option>Unpivoted QR</option></select></div>
+<div id="blasTimes" aria-live="polite"></div>
+<p class="note">Each workload is its own study from 0.2–0.4. Within a workload, the two blocked builds keep the compiler and panel algorithm fixed. The kernel implementation changes as a whole.</p>
+</div></section>
+<p>All three blocked experiments used general matrix multiplication (<strong>GEMM</strong>). We supplied triangular solves (<strong>TRSM</strong>) and symmetric rank-k updates (<strong>SYRK</strong>) where needed. The later panel providers use their own ordered loops. Keeping both designs lets a BLAS maintainer test a new kernel against three real callers.</p>
+<div class="refs"><a data-file="experiments/blocked/README.md">BLAS pins and experiment</a><a data-file="docs/Blood.md#one-kernel-three-algorithms">Timing table</a><a data-file="lapack/src/kernels.blood">Local kernels</a><a data-file="lapack/native/bridge.c">Native layouts</a></div>
+</article>
+
+<article id="cholesky" data-title="Cholesky">
+<h1>Build a <em>triangular factor</em></h1>
+<p class="lead">Cholesky builds a lower triangle L so that A = LLᵀ. Every diagonal entry must be positive. A zero or negative updated pivot tells us where to stop before taking a square root.</p>
+<section class="lab"><div class="labhead"><strong>Build L one entry at a time</strong><small>Lower triangle</small></div><div class="labbody">
+<div class="controls"><label for="diag">Bottom-right b</label><input id="diag" type="range" min="0" max="9" value="5"><output id="diagV" for="diag"></output></div>
+<div class="controls"><label for="cholStep">Step</label><select id="cholStep"><option value="1">1 · Take the root</option><option value="2">2 · Solve below it</option><option value="3" selected>3 · Update and finish</option></select></div>
+<div id="cholView" aria-live="polite"></div>
+<p class="note">Set b to 1. The second pivot vanishes. At b = 0 it is negative. Both cases fail at leading minor 2, even though the latter matrix is invertible.</p>
+</div></section>
+<h2>From one entry to a block</h2>
+<p>Factor the top-left block. Solve for the rectangular block below it with TRSM. Subtract its product with its transpose from the remaining triangle using SYRK. Repeat on the smaller matrix. For a solve Ax = b, use L to solve Ly = b and then Lᵀ to solve Lᵀx = y. Each additional right-hand side can reuse L.</p>
+<p class="formula math">Factor ≈ n³/3 operations<br>Two triangular solves ≈ 2n² per right-hand side</p>
+<section class="evidence"><div class="serial">0.9.0 · lower POTRF · n = 512</div>
+<h3>Would rewriting the scalar loop in C close the gap?</h3>
+<figure id="cholTimes"></figure>
+<p>The C control still took eight times as long as OpenBLAS. The Blood panel implementation packed prefixes for 16 independent results while preserving subtraction order within each one. Its 64 KiB workspace here helped reduce the original 9.99× gap to 1.60×. The scalar path remains useful for small orders and for checking results.</p></section>
+<div class="refs"><a data-file="lapack/src/ref.blood">Scalar Blood</a><a data-file="lapack/src/panel.blood">Packed panel</a><a data-file="experiments/scaling/README.md">C control and profiles</a><a href="https://github.com/Reference-LAPACK/lapack/blob/v3.12.1/SRC/dpotrf.f">Reference DPOTRF</a></div>
+</article>
+
+<article id="lu" data-title="LU &amp; pivoting">
+<h1>When a row swap <em>changes the answer</em></h1>
+<p class="lead">Gaussian elimination makes zeros below each pivot. A tiny pivot can make the multiplier huge. Partial pivoting moves the largest available absolute value in that column into place.</p>
+<p>Write PA = LU, where P applies the row swaps, L stores the multipliers with a unit diagonal and U is upper triangular. On our opening matrix at t = 3, the first pivot is 3. The multiplier is 2/3 and the last pivot is 3 − 2·(2/3) = 5/3. We can solve this system even though Cholesky failed.</p>
+<section class="lab"><div class="labhead"><strong>A small pivot in single precision</strong><small>Simulated f32</small></div><div class="labbody">
+<div class="controls"><label for="tiny">ε = 10⁻ᵏ</label><input id="tiny" type="range" min="1" max="12" step="1" value="8"><output id="tinyV" for="tiny"></output></div>
+<div class="pair"><div id="luA"></div><span class="eq">x =</span><div id="luB"></div></div>
+<div id="luView" aria-live="polite"></div>
+<p class="note">Each multiplication, division and subtraction in the toy solve rounds to f32 with Math.fround. The residual uses f64 on the stored inputs. At k = 8, watch what happens when two different large values round to the same float.</p>
+</div></section>
+<h2>Small differences can change control flow</h2>
+<p>A dense square LU costs about 2n³/3 operations. In Blood, the 32-column panel updates independent entries together and subtracts products in pivot order. The one-based pivot list records successive swaps. Repeated indices are valid. Applying them in reverse matters for a transposed solve.</p>
+<section class="evidence"><div class="serial">0.10.0 · GETRF · n = 512</div><h3>Why keep the order of subtraction?</h3>
+<p>In a 66 × 66 stress case, the scalar and packed Blood paths selected row 65 and finished. Two blocked Blood BLAS builds and Linux OpenBLAS selected row 66 and reported a singular final pivot. The matrix was extremely ill-conditioned. Successful completion alone says little about solution accuracy here.</p>
+<p>At order 512, the packed factorization took 7.56 ms against 41.35 ms for scalar Blood. The same native implementation took 6.99 ms end to end and 4.37 ms with validated column-major data. Layout conversion is part of the user-visible cost.</p></section>
+<div class="refs"><a data-file="docs/LU.md">Pivot contract</a><a data-file="lapack/src/lu_panel.blood">Packed update</a><a data-file="experiments/lu/README.md#one-pivot-two-outcomes">66 × 66 test</a><a href="https://github.com/Reference-LAPACK/lapack/blob/v3.12.1/SRC/dgetrf.f">Reference DGETRF</a></div>
+</article>
+<article id="qr" data-title="QR &amp; least squares">
+<h1>Fit a line <em>by reflection</em></h1>
+<p class="lead">For three observations and two coefficients, we usually cannot hit every point. QR rotates or reflects the coordinate system until the leftover error occupies a coordinate of its own.</p>
+<p>Take observations at t = 0, 1, 2. Our design has a column of ones and a column of t values. Fit b ≈ x₀ + x₁t. A Householder reflector H = I − 2vvᵀ/(vᵀv) sends a column onto a coordinate axis while preserving lengths. Apply it to the remaining columns and to b.</p>
+<section class="lab"><div class="labhead"><strong>Watch the residual separate</strong><small>Householder QR</small></div><div class="labbody">
+<div class="controls"><label for="mid">Middle observation</label><input type="range" id="mid" min="0" max="6" value="4" step=".5"><output for="mid" id="midV"></output></div>
+<div class="controls"><label for="qstep">Show</label><select id="qstep"><option value="0">Original data</option><option value="1">First reflection</option><option value="2" selected>Second reflection</option></select></div>
+<div id="qrView" aria-live="polite"></div>
+<p class="note">The last column is the response. At step two, solve the top two equations from bottom to top. The plot then shows the residuals as vertical gaps. The magnitude of the last response entry equals the residual norm. Move the middle point to 2 for an exact fit.</p>
+</div></section>
+<h2>Why avoid the normal equations?</h2>
+<p>Forming AᵀA squares the condition number in the 2-norm when A has full column rank. Consider columns (1, 1, 1) and (1−δ, 1, 1+δ), with δ = 2⁻²⁸. Their difference is the response, so the exact coefficients are −1 and 1. All four entries of the f64 Gram matrix round to 3. A direction vanishes. The project’s QR check still recovers both coefficients within 10⁻⁶.</p>
+<p>For m ≥ n, dense unpivoted QR costs about 2mn² − 2n³/3 operations. Store each reflector’s tail and scale instead of building Q. Column pivoting puts stronger columns first, which helps estimate rank. The code returns original column numbers starting at zero, unlike LU’s one-based row swaps.</p>
+<section class="evidence"><div class="serial">0.4.0 and 0.11.0 · independent checks</div>
+<h3>What did NIST actually certify?</h3>
+<p>On Norris, Pontius, Longley and Wampler2, the largest relative coefficient error for pure f64 QR was 1.46 × 10⁻¹¹, on Longley. Our checks compare the fits and residuals against external NIST certificates. They cover four regressions. Inference and other datasets remain separate questions.</p>
+<p>On an unpivoted 512 × 512 factorization, the new panel took 18.93 ms. Restoring an early finite check inside the update raised it to 55.06 ms. Both versions checked the output. Moving a check changes which writes can happen before an error, so a compiler needs to respect that behavior.</p></section>
+<div class="refs"><a data-file="lapack/src/qr_panel.blood">Panel QR</a><a data-file="tests/shared/src/qr_cases.blood">Weak column test</a><a data-file="docs/QR.md#independent-nist-data">NIST protocol</a><a data-file="experiments/qr/README.md">Timing controls</a><a href="https://github.com/Reference-LAPACK/lapack/blob/v3.12.1/SRC/dgeqrf.f">Reference DGEQRF</a></div>
+</article>
+
+<article id="svd" data-title="Singular values">
+<h1>Find the <em>principal stretches</em></h1>
+<p class="lead">A matrix maps a circle to an ellipse. Which two perpendicular input arrows land on its long and short axes?</p>
+<p>In A = UΣVᵀ, the columns of V are input directions. The diagonal of Σ gives nonnegative stretches. The columns of U are output directions. A thin SVD keeps k = min(m, n) columns in each set. The one-sided Jacobi algorithm repeatedly mixes pairs of columns until their dot products are small.</p>
+<section class="lab"><div class="labhead"><strong>Rotate the input basis</strong><small>A = [[2, 3], [3, 2]]</small></div><div class="labbody">
+<div class="controls"><label for="angle">Angle</label><input id="angle" type="range" min="0" max="90" value="15" step="1"><output id="angleV" for="angle"></output><button id="snap">Align axes</button></div>
+<div id="svdView" aria-live="polite"></div>
+<p class="note">At 45°, the output arrows are perpendicular. Their lengths are 5 and 1. The short direction reverses, which explains why the eigenvalue is −1 while its singular value is 1. Both panels use the same scale.</p>
+</div></section>
+<h2>How many times do we read each column?</h2>
+<p>A sweep visits k(k−1)/2 pairs and costs O(max(m,n) k²). The number of sweeps depends on convergence. Blood packs columns, works internally in f64 even for f32 input, and limits the process to 64 sweeps. In <code>SvdFast</code>, one pass rotates a pair, sums both new squared lengths and prepares a dot product for the next pair.</p>
+<section class="evidence"><div class="serial">0.12.0 · thin SVD with vectors · 128 × 128</div>
+<h3>A shortcut that depends on the input</h3>
+<figure id="svdTimes"></figure>
+<p>On the dense example, the previous rotation supplied 62,036 of 97,536 dot products. On the identity matrix it supplied none. And if a nonzero column’s squared length rounds to zero, the solver needs a scaled retry to keep that direction.</p>
+<p>In a separate native-only test, Jacobi took 13.11 ms and divide and conquer took 2.29 ms in the same library. A 5.73× difference can arise without changing languages. Different stopping rules and data movement also affect this comparison.</p></section>
+<div class="refs"><a data-file="lapack/src/svd_fast.blood">Fused loop</a><a data-file="checks/portable/src/svd_fast_tests.blood">Range failures</a><a data-file="experiments/svd/README.md">Rotation controls</a><a data-file="experiments/svd/native.md">Two native drivers</a><a href="https://github.com/Reference-LAPACK/lapack/blob/v3.12.1/SRC/dgesdd.f">Reference DGESDD</a></div>
+</article>
+
+<article id="rank" data-title="Rank &amp; reuse">
+<h1>Should we keep <em>the weak direction?</em></h1>
+<p class="lead">Two columns differ by 0.0000015. That difference contains the entire response. Treat it as noise and both fitted coefficients nearly disappear.</p>
+<p>Take A = [[1, 1], [0, d]] and b = [0, d]ᵀ where d = 1.5 × 10⁻⁶. Subtract the first column from the second and you get b exactly. But dividing by a very small singular value also amplifies any measurement error along its direction.</p>
+<section class="lab"><div class="labhead"><strong>One factorization, two answers</strong><small>Analytic example</small></div><div class="labbody">
+<div class="controls"><label for="rtol">Relative cutoff</label><input id="rtol" type="range" min="-9" max="-4" step=".05" value="-6"><output id="rtolV" for="rtol"></output></div>
+<div class="controls"><button id="loose">Try 10⁻⁶</button><button id="strict">Try 10⁻⁸</button></div>
+<div id="rankView" aria-live="polite"></div>
+<p class="note">Keep directions with σᵢ/σ₁ strictly above the cutoff. The scale is logarithmic. The weak ratio is about 7.5 × 10⁻⁷. The solution uses the retained singular vectors. Residuals here refer to the original matrix.</p>
+</div></section>
+<h2>How the cutoff changes a fit</h2>
+<p>Project b into U’s retained columns, divide by the retained σ values, then map back with V. That gives a minimum-length least-squares solution for the retained matrix. The same operation on the identity produces its pseudoinverse.</p>
+<p>At 10⁻⁶, this project’s pivoted QR uses the diagonal of R and keeps both directions. An SVD cutoff keeps one. LAPACK’s GELSY uses a condition estimate and also picks one here, with different coefficients. A rank alone does not identify the retained subspace.</p>
+<section class="evidence"><div class="serial">0.7.0 · four right-hand sides · 64 × 64 · rank 48</div>
+<h3>When the matrix stays fixed</h3>
+<p>A full SIMD Blood SVD solve took 7,751 microseconds. Applying the saved factors to another batch took 37.28 microseconds. The direct native GELSD driver took 262 microseconds for a fresh solve. A fair comparison has to say which inputs change and whether the factorization is being charged again.</p>
+<p>Two native SVD paths missed the original Pontius coefficient limit. Explicitly rescaling the columns brought the tested configurations within the same limits. Changing units can also change a cutoff decision, so a library should make that choice visible to the caller.</p></section>
+<div class="refs"><a data-file="docs/Rank.md">Cutoff and data</a><a data-file="lapack/src/spectrum.blood">Strict threshold</a><a data-file="lapack/src/svd_solve.blood">Factor reuse</a><a data-file="evidence/rank-reference.json">High-precision reference</a><a data-file="evidence/rank-linux-x64.json">Timings</a></div>
+</article>
+
+<article id="eigen" data-title="Symmetric eigenvalues">
+<h1>Do less work <em>at every step</em></h1>
+<p class="lead">For a real symmetric matrix, find perpendicular directions that the matrix only scales or reverses. The challenge is to reveal them without repeatedly touching the whole matrix.</p>
+<p>A two-sided Jacobi rotation changes the basis on both sides, A ← JᵀAJ, to zero one off-diagonal pair. A sweep visits every pair and costs O(n³). Tiling keeps the same arithmetic order but improves how the data travels through memory.</p>
+<section class="lab"><div class="labhead"><strong>Reduce to three diagonals</strong><small>Orthogonal similarity</small></div><div class="labbody">
+<div class="controls"><label for="reflect">Reflections</label><input id="reflect" type="range" min="0" max="3" step="1" value="2"><output id="reflectV" for="reflect"></output></div>
+<div id="eigView" aria-live="polite"></div>
+<p class="note">Each step uses a Householder reflection on the remaining rows and columns. Gold marks the newest pair of entries below and above the diagonal. Pale zeros have been eliminated. Values are rounded for display.</p>
+</div></section>
+<h2>What happens after reduction?</h2>
+<p>The expensive O(n³) reduction leaves only n diagonal and n−1 distinct off-diagonal entries. A symmetric matrix-vector product (SYMV) and a symmetric rank-two update (SYR2) implement each reflection. The Blood implementation retains dense scratch storage. A smaller mathematical description does not automatically shrink the allocation.</p>
+<p>Implicit shifted QL picks a shift near an eigenvalue. A sequence of plane rotations moves an extra off-diagonal entry along the narrow band until it disappears. Negligible couplings split the problem into smaller pieces. Computing eigenvectors also applies these rotations to a dense basis, using ROT. Values alone skip that work.</p>
+<section class="evidence"><div class="serial">0.13.0 · f64 · 128 × 128</div><h3>Change the requested output</h3>
+<div class="controls"><label for="job">Compute</label><select id="job"><option>Eigenvalues and vectors</option><option>Eigenvalues alone</option></select></div>
+<figure id="eigTimes" aria-live="polite"></figure>
+<p>With vectors, tiling gave 1.36× and shifted QL gave 8.82× against the same SIMD baseline. These are alternative approaches. The native SYEVD driver uses another tridiagonal solver for vectors.</p>
+<h3>What did the speedup cost?</h3>
+<p>On a 12 × 12 Hilbert matrix, QL’s relative error over the spectrum was 5.70 × 10⁻¹⁶. The smallest eigenvalue was off by <strong>183%</strong>. Jacobi missed it by 1.38%. The largest values dominate the global metric, so the tests also check individual small roots against high-precision references.</p></section>
+<div class="refs"><a data-file="lapack/src/eigen_reduce.blood">Reduction</a><a data-file="lapack/src/eigen_ql.blood">Shifted QL</a><a data-file="experiments/eigen/README.md">0.13.0 timings</a><a data-file="docs/Eigen.md#two-tests-near-zero">Near-zero roots</a><a href="https://github.com/Reference-LAPACK/lapack/blob/v3.12.1/SRC/dsyevd.f">Reference DSYEVD</a></div>
+</article>
+
+<article id="refine" data-title="Iterative refinement">
+<h1>When zero <em>is a rounding error</em></h1>
+<p class="lead">An approximate solution x leaves a residual r = b − Ax. If we round Ax too early, that subtraction can say there is nothing left to correct.</p>
+<section class="lab"><div class="labhead"><strong>Recover the lost product</strong><small>One equation · f64</small></div><div class="labbody">
+<p>Set d = 2⁻ᵏ, a = 1 + d, x = 1 − d and b = 1. In exact arithmetic, (1 + d)(1 − d) = 1 − d².</p>
+<div class="controls"><label for="bits">Exponent k</label><input id="bits" type="range" min="22" max="34" value="27"><output id="bitsV" for="bits"></output></div>
+<div id="roundView" aria-live="polite"></div>
+<p class="note">The browser computes the rounded product and compares it with the algebraic value d². The recorded Blood test used a fused multiply-add (FMA), which rounds a product plus an addend only once.</p>
+</div></section>
+<h2>Use the same factor again</h2>
+<p>Compute r carefully, solve AΔx = r with the stored LU or Cholesky factor, then try x + Δx. Accept a correction only if it reduces the componentwise backward error for that right-hand side. Each pass costs O(n²) per column. Repeating a factorization would cost O(n³).</p>
+<p class="formula math">BERR = maxᵢ |rᵢ| / (|bᵢ| + Σⱼ |aᵢⱼ| |xⱼ|)</p>
+<p>This measure asks how small a relative change to the inputs could explain the computed solution. Zero over zero contributes zero. A poorly conditioned matrix can turn a tiny input change into a large change in x.</p>
+<section class="evidence"><div class="serial">0.8.0 · f64 LU · 9 × 9 Hilbert matrix</div>
+<h3>Which answer would you keep?</h3>
+<div class="controls"><label for="stop">Stopping rule</label><select id="stop"><option>Default tolerance</option><option>Demand zero error</option></select></div>
+<div id="stopView" aria-live="polite"></div>
+<p>The zero target accepted one correction. A second attempt failed to improve the result, so the solver kept the better answer and reported stagnation. Stopping status and solution quality answer different questions.</p>
+<p>Mixed precision tries cheaper f32 factors with an f64 residual. In the 24 timed configurations here it never beat a straight f64 solve. Conversion and correction cost time even though none of these cases needed a restart.</p></section>
+<div class="refs"><a data-file="docs/Refinement.md">Error and fallback rules</a><a data-file="lapack/src/refine_core.blood">Refinement loop</a><a data-file="tests/shared/src/refine_cases.blood">FMA regression</a><a data-file="evidence/refine-reference.json">Exact rational checks</a></div>
+</article>
+<article id="simd" data-title="The SIMD investigation">
+<h1>The vector loop <em>that never ran</em></h1>
+<p class="lead">The eigensolver’s assembly contained packed instructions. Yet the first set of counters showed that every rotation took the scalar path. The smallest useful test needed only two adjacent rows.</p>
+<p>Each iteration reads one pair (l, r) and replaces it with (cl − sr, sl + cr), where c and s are the cosine and sine. Row one occupies [0, n) and row two [n, 2n). Pairs do not overlap. One packed subtraction processes four pairs.</p>
+<section class="lab"><div class="labhead"><strong>Inspect the executed path</strong><small>54 recorded observations</small></div><div class="labbody">
+<div class="controls"><label for="blood">Blood</label><select id="blood"><option>0.0.28</option><option>0.0.29</option></select><label for="clang">Clang</label><select id="clang"><option>19.1.7</option><option>21.1.8</option><option>23.1.8</option></select><label for="len">n</label><select id="len"><option>127</option><option selected>128</option><option>256</option></select></div>
+<div class="controls"><label for="variant">Index</label><select id="variant"><option value="repeated">Repeated expression</option><option value="named">Named once</option><option value="reuse">IR control</option></select></div>
+<div id="counts" aria-live="polite"></div>
+<p class="note">Counts come from instrumented Linux x86-64 builds of the paired rotation. All output assertions passed. This panel displays recorded counts. It does not run Clang or Blood in the browser.</p></div></section>
+<h2>What blocked the vector path?</h2>
+<p>A compiler can emit two loops and choose between them at runtime. In the repeated form, optimized LLVM intermediate representation (IR) contained an extra overlap check comparing the second row’s start with its own end. For these lengths it always selected the scalar branch. The two rows were disjoint.</p>
+<p>Naming the index once restored packed work. A separate experiment reused the earlier checked sum only in the store address in the emitted IR. That had the same effect. Both overflow and bounds checks remained in place. A future compiler test should also change the index between accesses and try invalid lengths.</p>
+<section class="evidence"><div class="serial">0.14.0 · fresh comparison with 0.13.0 · n = 128</div><h3>Did the real solvers improve?</h3>
+<div class="controls"><label for="solver">Job with vectors</label><select id="solver"><option>Symmetric QL</option><option>Thin SVD</option></select></div>
+<figure id="simdTimes" aria-live="polite"></figure>
+<p>Both calls improved by about 1.24×. The QL loop also relied on local layout validation. SVD was already vectorized. Its checked column views moved nine guard branches outside the fused loop. Assigning both gains to the repeated index would give the wrong explanation.</p>
+<p>QL and native timing ranges overlapped at 128. At 256, QL took 10.703 ms and native took 7.090 ms. Thin SVD at 128 still took 4.39 times the native time. These measurements use different runs from the earlier algorithm studies.</p></section>
+<h2>Retest a compiler change</h2>
+<p>From a checkout on Linux x86-64 with Blood, Python 3 and Clang 19 on PATH, start with the two source forms. Repeat with a candidate compiler. Inspect the IR if the counter script no longer recognizes the generated instructions.</p>
+<pre><code>python3 experiments/simd/repro/check.py --sources-only</code></pre>
+<p>Then run the solver controls, keeping the input, library thread count and numerical checks fixed. A faster loop needs to preserve both its answers and its failure behavior.</p>
+<div class="refs"><a data-file="experiments/simd/repro/issue.md">Original rotation</a><a data-file="experiments/simd/repro/counts.json">Counter data</a><a data-file="experiments/simd/README.md#reproduce">Full benchmark</a><a data-file="lapack/src/rot.blood">ROT in Blood</a><a href="https://github.com/nsram/blood-lapack/blob/main/docs/Maintainers.md">Maintainer report</a></div>
+</article>
+<nav class="footnav" aria-label="Previous and next chapters"><a id="prev"></a><a id="next"></a></nav>
+<footer>Inside LAPACK · blood-lapack 0.15.0 · Illustrations run in JavaScript. Recorded experiments use the linked source snapshots. <a href="index.html">Project home</a></footer>
+</main></div>
+<script>
+'use strict';
+// This document has no build step or network dependencies. The examples use
+// small, bounded inputs. Only the marked graphs and counters are measurements.
+const $ = id => document.getElementById(id);
+const write = (id,html) => { $(id).innerHTML = html; };
+const num = id => Number($(id).value);
+const digit = n => String(n).padStart(2,'0');
+const fmt = (x,p=3) => Number(x.toFixed(p)).toString().replace('-','−');
+const sci = x => x===0?'0':x.toExponential(3).replace('e-','e−').replace(/^-/, '−');
+const teal='#08716f', red='#b3362c', ink='#112c38', gray='#667e87';
+const span = (label,text,color='') => `<div><small>${label}</small><div class="value ${color}">${text}</div></div>`;
+const stats = (...args) => `<div class="result">${args.map(item=>span(...item)).join('')}</div>`;
+function matrix(a, caption, mark=()=>'', places=2) {
+  const entries=a.map((row,i)=>row.map((x,j)=>`<span class="cell ${mark(i,j)}">${typeof x==='number'?fmt(x,places):x}</span>`).join('')).join('');
+  return `<div><div class="matrix" style="grid-template-columns:repeat(${a[0].length},1fr)">${entries}</div><div class="matcap">${caption}</div></div>`;
+}
+function bars(rows, note='', digits=2) {
+  const max=Math.max(...rows.map(x=>x[1]));
+  return rows.map(([name,n,c])=>`<div class="bar"><div class="barlabel"><span>${name}</span><b>${n.toFixed(digits)} ms</b></div><div class="track"><i style="width:${100*n/max}%;background:${c}"></i></div></div>`).join('')+`<figcaption>${note}</figcaption>`;
+}
+function watch(ids,render) {
+  for(const id of ids.split(' ')) $(id).addEventListener('input',render);
+  render();
+}
+function svg(w,h,title,body) {
+  return `<svg class="plot" role="img" aria-label="${title}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
+}
+function arrow(x,y,u,v,c){
+  const d=Math.hypot(u,v),t=Math.atan2(v,u)*180/Math.PI;
+  if(d<.01) return `<circle cx="${x}" cy="${y}" r="5" fill="${c}"/>`;
+  const a=Math.min(10,d*.55);
+  return `<g transform="translate(${x},${y}) rotate(${t})" fill="${c}"><path d="M0 0H${d-a*.7}" stroke="${c}" stroke-width="3.5"/><path d="M${d} 0 l-${a} -${a*.55}v${a*1.1}Z"/></g>`;
+}
+function grid(mid,step,n){
+  let s='';
+  for(let i=-n;i<=n;i++){
+    const l=mid+i*step,m=mid-step*n,r=mid+step*n;
+    s+=`<path d="M${l} ${m}V${r} M${m} ${l}H${r}" fill="none" stroke="${i?'#e2e9e5':'#9bb1b3'}"/>`;
+  }
+  return s;
+}
+watch('coupling',()=>{
+  const t=num('coupling'),a=2+t,b=2-t;
+  $('couplingV').value=fmt(t);
+  const u=18*a,v=18*b;
+  const plot=grid(125,18,6)+
+    '<path d="M17 233L233 17M17 17L233 233" stroke="#8aa5ad" stroke-dasharray="3 5"/>'+
+    arrow(125,125,u,-u,teal)+arrow(125,125,v,v,red);
+  write('arrows',svg(250,250,`Multipliers ${a} and ${b}`,plot)+
+    `<div class="matcap"><b class="teal">(1, 1) × ${fmt(a)}</b> &nbsp; <b class="red">(1, −1) × ${fmt(b)}</b></div>`);
+  write('first',matrix([[2,t],[t,2]],'Symmetric matrix A',(i,j)=>i===j?'':'mark')+
+    stats(['Eigenvalues',fmt(b)+', '+fmt(a)],['Singular values',fmt(a)+', '+fmt(Math.abs(b))])+
+    `<p><b>${b>0?'Positive definite':b===0?'Singular':'Indefinite'}.</b> ${b>0?'Both directions remain positive. Cholesky is possible.':b===0?'One direction collapses. The rank drops to one.':'One direction reverses. The matrix has full rank, yet Cholesky fails.'}</p>`);
+});
+const routines={
+ POTRF:['Positive definite','Triangular factor','Store one triangle of L or U.','cholesky'],
+ GETRF:['General','Triangular factors','Record the row swaps too.','lu'],
+ GEQRF:['General','QR factorization','Keep R and the data for the reflectors.','qr'],
+ GESDD:['General','SVD driver','The native driver uses divide and conquer.','svd'],
+ SYEVD:['Symmetric','Eigenvalue driver','For vectors, the native driver uses divide and conquer.','eigen']
+};
+watch('dtype op',()=>{
+  const code=$('op').value,p=$('dtype').value,[a,b,c,k]=routines[code];
+  write('decode',stats([p==='D'?'Double · f64':'Single · f32',p,'red'],[a,code.slice(0,2),'teal'],[b,code.slice(2)])+`<p><code>${p+code}</code> · ${c} <a href="#${k}">Try the algorithm →</a></p>`);
+});
+watch('stride walk',()=>{
+  const ld=num('stride'),row=$('walk').value==='row';
+  const cells=Array.from({length:4},(_,i)=>Array.from({length:ld},(_,j)=>j<4?i*ld+j:i<3?'–':''));
+  const ix=[0,1,2,3].map(i=>row?ld+i:i*ld+1);
+  write('memory',`<div class="pair">${matrix(cells,'4 × 4 active entries',(i,j)=>j>=4?'soft':ix.includes(i*ld+j)?'hot':'')}<div><div class="math">${ix.join(' → ')}</div>${stats(['Byte step',row?8:ld*8],['Minimum length',3*ld+4])}</div></div>`);
+});
+watch('blocked',()=>{
+  const [a,b,c,d]=[[24.73,32.34,5.91,3.25],[38.51,50.96,11.31,7.64],[71.97,223.83,25.37,13.54]][$('blocked').selectedIndex];
+  write('blasTimes',`<figure>${bars([['Scalar Blood',a,gray],['Blocked · release BLAS',b,red],['Blocked · newer BLAS',c,teal],['Native library',d,ink]],'Median time per factorization. Shorter is faster.')}</figure><p>The blocked call took <b>${(b/c).toFixed(2)} times</b> as long with the release BLAS as it did with the newer snapshot.</p>`);
+});
+watch('diag cholStep',()=>{
+  const b=num('diag'),s=num('cholStep'),d=b-1;
+  $('diagV').value=b;
+  const L=[[2,0],[s<2?'·':1,s<3?'·':d<=0?'×':Math.sqrt(d)]];
+  const msg=s===1?'L₁₁ = √4 = 2.':s===2?'L₂₁ = 2 / L₁₁ = 1.':d>0?`L₂₂ = √(${b} − 1²) ≈ ${fmt(Math.sqrt(d))}. The factor is complete.`:`Updated pivot = ${d}. Stop at minor 2. The pivot must be positive.`;
+  write('cholView',`<div class="pair">${matrix([[4,2],[2,b]],'A',(i,j)=>i===1&&j===1?'mark':'')}<span class="eq">→</span>${matrix(L,'L',(i,j)=>i<j?'soft':i+j===s-1?(s===3&&d<=0?'fail':'hot'):'',3)}</div><p class="formula math">${msg}</p>`);
+});
+write('cholTimes',bars([['Scalar Blood',27.81,gray],['Comparable C loop',22.38,red],['Blood Panel',4.45,teal],['OpenBLAS',2.78,ink]],'Median time per factorization in the panel study.'));
+watch('tiny',()=>{
+ const f=Math.fround,k=num('tiny'),e=f(10**(-k));
+ $('tinyV').value=k;
+ write('luA',matrix([['ε',1],[1,1]],'A',(i,j)=>i+j===0?'mark':''));
+ write('luB',matrix([[1],[2]],'b'));
+ function solve(swap){
+    const [a,c,u,v]=swap?[1,e,2,1]:[e,1,1,2],m=f(c/a);
+    const y=f(f(v-f(m*u))/f(1-m)),x=f(f(u-y)/a);
+    return stats([swap?'Row swap':'No swap','m = '+m.toPrecision(2)],[ 'x₁, x₂',fmt(x,5)+', '+fmt(y,5)],['‖Ax − b‖₂',sci(Math.hypot(e*x+y-1,x+y-2)),swap?'teal':'red']);
+ }
+ write('luView',solve(false)+solve(true));
+});
+// Reflect rows k..m so the active part of column j becomes a multiple
+// of its first basis vector. The same reflector acts on the response.
+function reflector(a,k,j){
+ const v=a.slice(k).map(row=>row[j]);
+ v[0]+=(v[0]<0?-1:1)*Math.hypot(...v);
+ const d=Math.hypot(...v);
+ return a.map((_,i)=>i<k||!d?0:v[i-k]/d);
+}
+function left(a,v){
+ const w=a[0].map((_,j)=>a.reduce((s,row,i)=>s+v[i]*row[j],0));
+ return a.map((row,i)=>row.map((x,j)=>x-2*v[i]*w[j]));
+}
+function trans(a){return a[0].map((_,j)=>a.map(r=>r[j]));}
+// Plot the fitted line in the original observation space. Dashed segments
+// are the three residual components. Their norm survives both reflections.
+function fitPlot(y,a,b){
+  const X=t=>36+t*102,Y=x=>180-26*x;
+  const labels=[0,2,4,6].map(z=>`<path d="M28 ${Y(z)}H253" stroke="#dce6e0"/><text x="10" y="${Y(z)+4}">${z}</text>`).join('');
+  const points=[1,y,3].map((v,t)=>`<path d="M${X(t)} ${Y(v)}V${Y(a+b*t)}" stroke="${red}" stroke-width="2.5" stroke-dasharray="4 2"/><circle cx="${X(t)}" cy="${Y(v)}" r="5" fill="${red}"/><text x="${X(t)-4}" y="199">${t}</text>`).join('');
+  return svg(264,208,'Fitted line with vertical residuals for observations 1, '+y+' and 3',
+    `<g fill="${ink}" font-size="12">${labels}<path d="M36 ${Y(a)}L240 ${Y(a+2*b)}" stroke="${teal}" stroke-width="3"/>${points}</g>`)+
+    '<div class="matcap">Original observations and fitted line</div>';
+}
+watch('mid qstep',()=>{
+ const y=num('mid'),s=num('qstep');
+ $('midV').value=fmt(y);
+ let a=[[1,0,1],[1,1,y],[1,2,3]];
+ for(let k=0;k<s;k++) a=left(a,reflector(a,k,k));
+ let body=matrix(a,['[ A | b ]','H₁ [ A | b ]','[ R | Qᵀb ]'][s],(i,j)=>j===2?(i===2&&s===2?'mark':'hot'):i>j&&j<s?'soft':'',3);
+ if(s===2){
+   const slope=a[1][2]/a[1][1],intercept=(a[0][2]-a[0][1]*slope)/a[0][0];
+   body='<div class="pair">'+body+'<div>'+fitPlot(y,intercept,slope)+'</div></div>';
+   body+=stats(['Intercept',fmt(intercept)],['Slope',fmt(slope)],['‖r‖₂',fmt(Math.abs(a[2][2])),'red']);
+ }else body+=`<p>${s?'The first column now ends in two zeros. Reflect only the last two rows next.':'The two design columns are on the left. Apply the first reflection to all three columns.'}</p>`;
+ write('qrView',body);
+});
+function plane(ellipse,u,v){
+ const mid=108,L=24;
+ let g=grid(mid,L,4);
+ g+=ellipse?`<ellipse cx="108" cy="108" rx="120" ry="24" transform="rotate(-45 108 108)" stroke="${ink}" fill="none" stroke-width="1.7"/>`:
+ `<circle cx="108" cy="108" r="24" stroke="${ink}" fill="none" stroke-width="1.7"/>`;
+ g+=arrow(mid,mid,L*u[0],-L*u[1],teal)+arrow(mid,mid,L*v[0],-L*v[1],red);
+ return `<div>${svg(216,216,ellipse?'Output ellipse and transformed arrows':'Input circle and perpendicular arrows',g)}<div class="matcap">${ellipse?'After multiplication by A':'Input unit vectors'}</div></div>`;
+}
+$('snap').onclick=()=>{$('angle').value=45;$('angle').dispatchEvent(new Event('input'));};
+watch('angle',()=>{
+ const t=num('angle')*Math.PI/180,c=Math.cos(t),s=Math.sin(t),u=[c,s],v=[-s,c];
+ const map=([x,y])=>[2*x+3*y,3*x+2*y],a=map(u),b=map(v);
+ const dot=a[0]*b[0]+a[1]*b[1];
+ $('angleV').value=num('angle')+'°';
+ write('svdView',`<div class="pair">${plane(false,u,v)}${plane(true,a,b)}</div>`+stats(['First length',fmt(Math.hypot(...a)),'teal'],['Second length',fmt(Math.hypot(...b)),'red'],['Output dot product',fmt(dot)]));
+});
+write('svdTimes',bars([['Scalar Jacobi',46.3563,gray],['SIMD Jacobi',19.5062,red],['Fused Jacobi',12.9064,teal],['Native GESDD',2.1739,ink]],'All four calls return both sets of singular vectors.'));
+for(const [id,k] of [['loose',-6],['strict',-8]]) $(id).onclick=()=>{$('rtol').value=k;$('rtol').dispatchEvent(new Event('input'));};
+watch('rtol',()=>{
+ const d=1.5e-6,lam=1+d*d/2+Math.hypot(1,d*d/2),ratio=d/lam,tol=10**num('rtol');
+ const theta=Math.atan2(2,-d*d)/2,c=Math.cos(theta),s=Math.sin(theta);
+ // sigma1 * sigma2 = |det A|. Use this to avoid subtracting nearly equal roots.
+ const keep=ratio>tol, x=keep?[-1,1]:[c*s*d*d/lam,s*s*d*d/lam];
+ const r=Math.hypot(x[0]+x[1],d*x[1]-d);
+ const pos=value=>24+Math.log10(value*1e9)*52;
+ $('rtolV').value=sci(tol);
+ let p=`<path d="M24 45H284" stroke="#bccac6" stroke-width="4"/>`;
+ for(let i=0;i<=5;i++){
+   const x=24+52*i;
+   p+=`<path d="M${x} 40v10" stroke="#617575"/><text x="${x}" y="67" fill="${ink}" font-size="11" text-anchor="middle">1e−${9-i}</text>`;
+ }
+ const x1=pos(tol),x2=pos(ratio);
+ p+=`<path d="M${x1} 23V50" stroke="${red}" stroke-width="3"/><circle cx="${x2}" cy="45" r="6" fill="${teal}"/>`;
+ write('rankView',svg(308,78,'Log scale. Red cutoff and teal weak ratio.',p)+
+ `<div class="matcap"><b class="red">│ cutoff</b> &nbsp; <b class="teal">● weak ratio</b></div>`+
+ stats(['Rank',keep?'2':'1'],['Coefficients',keep?'−1, 1':x.map(sci).join(', ')],['‖r‖₂',sci(r)])+
+ `<p>${keep?'Both directions survive. The solution fits b exactly in this algebraic example.':'The cutoff discards the weak direction. The residual is small in absolute terms, but almost as large as the entire response.'}</p>`);
+});
+watch('reflect',()=>{
+ const step=num('reflect');
+ let a=[[4,1,2,3,1],[1,5,3,1,-2],[2,3,6,2,2],[3,1,2,7,1],[1,-2,2,1,8]];
+ for(let j=0;j<step;j++){
+   const v=reflector(a,j+1,j);
+   a=trans(left(trans(left(a,v)),v));
+ }
+ $('reflectV').value=step+' / 3';
+ write('eigView',`<div class="dense">${matrix(a,step===3?'Tridiagonal T':'Symmetric matrix',(i,j)=>Math.min(i,j)<step&&Math.abs(i-j)>1?'soft':Math.min(i,j)===step-1&&Math.abs(i-j)===1?'mark':i===j?'hot':'',1)}</div>`+
+ stats(['Trace',fmt(a.reduce((s,r,i)=>s+r[i],0))],['Frobenius norm',fmt(Math.hypot(...a.flat()))])+
+ '<p>Both quantities stay fixed. The basis changes, but the eigenvalues stay the same.</p>');
+});
+watch('job',()=>{
+ const r=$('job').selectedIndex?[10.155,7.043,.616,.603]:[14.406,10.585,1.633,1.370];
+ write('eigTimes',bars([['SIMD Jacobi',r[0],gray],['Tiled Jacobi',r[1],red],['Shifted QL',r[2],teal],['Native SYEVD',r[3],ink]],'Median times from the same job. Shorter is faster.',3));
+});
+watch('bits',()=>{
+ const k=num('bits'),d=2**(-k),r=1-(1+d)*(1-d);
+ $('bitsV').value=k;
+ write('roundView',stats(['Rounded residual',sci(r),r?'teal':'red'],['Exact residual d²',sci(d*d)])+
+ `<p>${r===0?'The rounded product is exactly 1. Naive subtraction loses the correction.':'At this exponent, the product fits in f64 and subtraction recovers the residual.'} At k = 27 the exact product is halfway between adjacent f64 numbers and ties round to 1.</p>`);
+});
+watch('stop',()=>{
+ const z=$('stop').selectedIndex===1;
+ write('stopView',stats(['Status',z?'Stagnated':'Converged'],['Backward error',z?'9.97e−19':'6.17e−17'],['Relative x error',z?'4.56e−13':'6.53e−7',z?'teal':'red']));
+});
+// Packed and scalar subtraction counts transcribed from experiments/simd/repro/counts.json.
+// Both Blood builds produced identical counts. Keys are Clang version, then n.
+const laneData={
+ '19.1.7':{127:[31,3],128:[31,4],256:[63,4]},
+ '21.1.8':{127:[30,7],128:[30,8],256:[62,8]},
+ '23.1.8':{127:[30,7],128:[30,8],256:[62,8]}
+};
+watch('blood clang len variant',()=>{
+ const n=num('len'),variant=$('variant').value,rep=variant==='repeated',named=variant==='named';
+ const [p,s]=rep?[0,n]:laneData[$('clang').value][n];
+ const index=named?'k':'n+i',decl=named?'    <b>let k = n+i</b>\n':'';
+ const code=`for i in 0..n {
+    let l = a[i]
+${decl}    let r = a[<b>${index}</b>]
+    a[i] = c*l-s*r
+    a[<b>${index}</b>] = s*l+c*r
+}`;
+ write('counts',`<pre><code>${code}</code></pre>`+
+ (variant==='reuse'?'<p>The source above stays unchanged. This control changes only the store address in the emitted IR.</p>':'')+
+ `<p class="caption">Blood ${$('blood').value} · Clang ${$('clang').value} · ${n} pairs</p>
+ <div class="lane" aria-hidden="true"><i style="width:${400*p/n}%"></i><b style="width:${100*s/n}%"></b></div>`+
+ stats(['Packed instructions',p,'teal'],['Scalar instructions',s,'red'],['Pairs processed',`4 × ${p} + ${s} = ${n}`]));
+});
+watch('solver',()=>{
+ const r=$('solver').selectedIndex?[14.293,11.536,2.625]:[1.649,1.329,1.406];
+ write('simdTimes',bars([['blood-lapack 0.13.0',r[0],gray],['blood-lapack 0.14.0',r[1],teal],['Native library',r[2],ink]],'Six process medians, one for each provider order. The Blood compiler stayed at 0.0.28.',3));
+});
+// One check per chapter. Store only the current page's in-memory selections.
+const questions={
+ start:['At t = 3, can we solve Ax = b uniquely?',['Yes','No'],0,'The eigenvalues are 5 and −1. Neither is zero.'],
+ history:['Does a GESDD call identify the algorithm of every provider?',['Yes','No'],1,'The pure implementation uses Jacobi. The native driver uses divide and conquer.'],
+ blas:['For four rows of four entries at stride 6, what is the minimum length?',['16','22','24'],1,'The last row starts at 3 × 6 = 18 and needs four entries.'],
+ cholesky:['If b = 1, where does the factorization stop?',['Minor 1','Minor 2','It finishes'],1,'The second pivot is 1 − 1² = 0.'],
+ lu:['Which entries should share SIMD lanes if each sum must keep its order?',['Independent output columns','Terms in a single sum'],0,'With one result per lane, each lane can subtract products in the original sequence.'],
+ qr:['Does a nonzero final transformed response automatically mean the fit failed?',['Yes','No'],1,'With full column rank, its magnitude measures the part these two columns cannot fit.'],
+ svd:['Can a negative eigenvalue yield a positive singular value?',['Yes','No'],0,'For a real symmetric matrix, singular values are the magnitudes of the eigenvalues.'],
+ rank:['Which cutoff keeps the weak ratio of about 7.5 × 10⁻⁷?',['10⁻⁶','10⁻⁸'],1,'The retained ratio must exceed the cutoff.'],
+ eigen:['Which test exposes a bad tiny eigenvalue most directly?',['Overall reconstruction','Compare that root to a high-precision value'],1,'Errors in a small root can be hidden by accurate large roots.'],
+ refine:['Does a tiny backward error guarantee accurate coefficients?',['Yes','No'],1,'A small change in the inputs can produce a large change in an ill-conditioned solution.'],
+ simd:['Which observation establishes that the packed path ran?',['A vector label in IR','A positive executed packed count'],1,'A conditional branch can bypass vector code in every call.']
+};
+const pages=[...document.querySelectorAll('article')];
+const pin='https://github.com/nsram/blood-lapack/blob/e403530df25c7098c5b6480ac607447bfbd5d5a1/';
+for(const a of document.querySelectorAll('[data-file]')) a.href=pin+a.dataset.file;
+for(const [i,a] of pages.entries()){
+ const index=digit(i+1),name=a.dataset.title;
+ a.insertAdjacentHTML('afterbegin',`<div class="topline"><span class="kicker">${name}</span><span class="caption">${index} of ${pages.length}</span></div>`);
+ a.querySelector('h1').tabIndex=-1;
+ $('toc').insertAdjacentHTML('beforeend',`<a href="#${a.id}"><span>${index}</span>${name}</a>`);
+ $('picker').add(new Option(index+'  ·  '+name,a.id));
+ const [prompt,answers,correct,reason]=questions[a.id];
+ const box=document.createElement('section');
+ box.className='challenge';
+ box.innerHTML=`<span class="serial">Check your reasoning</span><h3>${prompt}</h3><div class="controls">${answers.map(x=>`<button aria-pressed="false">${x}</button>`).join('')}</div><p class="feedback" role="status"></p>`;
+ const buttons=[...box.querySelectorAll('button')];
+ for(const [n,b] of buttons.entries()) b.onclick=()=>{
+   buttons.forEach(el=>el.setAttribute('aria-pressed',String(el===b)));
+   box.querySelector('.feedback').innerHTML=`<b class="${n===correct?'teal':'red'}">${n===correct?'Correct.':'Try again.'}</b> ${reason}`;
+ };
+ a.append(box);
+}
+function show(move){
+ const i=Math.max(0,pages.findIndex(a=>a.id===location.hash.slice(1))),a=pages[i];
+ pages.forEach(p=>p.classList.toggle('active',p===a));
+ const links=[...$('toc').children];
+ links.forEach((l,j)=>{if(i===j)l.setAttribute('aria-current','page');else l.removeAttribute('aria-current');});
+ $('picker').value=a.id;
+ document.title=a.dataset.title+' · Inside LAPACK';
+ $('prev').href=i?'#'+pages[i-1].id:'index.html';
+ $('prev').textContent='← '+(i?pages[i-1].dataset.title:'Home');
+ $('next').href=i+1<pages.length?'#'+pages[i+1].id:'index.html';
+ $('next').textContent=(i+1<pages.length?pages[i+1].dataset.title:'Project home')+' →';
+ if(move) a.querySelector('h1').focus({preventScroll:true});
+ window.scrollTo(0,0);
+ if(innerWidth>960){
+   const nav=document.querySelector('aside');
+   nav.scrollTop=Math.max(0,links[i].offsetTop-nav.clientHeight+76);
+ }
+}
+$('picker').onchange=()=>{location.hash=$('picker').value;};
+$('print').onclick=()=>window.print();
+window.addEventListener('hashchange',()=>show(true));
+if('scrollRestoration' in history)history.scrollRestoration='manual';
+show(false);
+</script>
+</body>
+</html>

@@ -2,11 +2,13 @@
 
 Use the [Blood v0.0.28 release](https://github.com/anomalyco/blood/releases/tag/v0.0.28). The [target list](https://github.com/anomalyco/blood/blob/c3b7430d145ebedb7248e0b92a86780d14c8c211/docs/targets.md) and [FFI guide](https://github.com/anomalyco/blood/blob/c3b7430d145ebedb7248e0b92a86780d14c8c211/docs/guide/ffi.md) describe the toolchain. Commands below assume the root of the extracted workspace. The portable examples and unit tests need only Blood and its build tools. Python is optional.
 
+The [0.14.0 CI run](https://github.com/nsram/blood-lapack/actions/runs/53057264937) passed on all three native targets below. Version 0.15.0 keeps that compiler pin and solver code. Its [published benchmark table](../README.md#optimized-blood-vs-native-lapack) comes from a separate local Linux run.
+
 ## Portable
 
 Use the `lapack` package alone for a pure Blood client. From this workspace, `blood test checks_portable --engine native --release` selects only portable contracts. A full workspace test also builds the optional FFI package. `python3 tools/verify.py --portable-only` runs the portable suite, example and numerical sweep and reports the dynamic numerical libraries on Linux.
 
-## Linux x86-64 · run here
+## Linux x86-64
 
 For Debian 13, use the standard integer API in [LAPACKE](https://packages.debian.org/trixie/liblapacke-dev) and OpenBLAS. A system installation in the default compiler search paths can use the following commands.
 
@@ -21,7 +23,7 @@ blood test --engine native --release
 
 Linux links `liblapacke`. The loader and BLAS/LAPACK providers determine which numerical kernel executes. Check resolved paths, especially on machines with multiple providers. The evidence used extracted Debian packages in local directories and a compiler wrapper supplying the include, library and runtime paths. One wrapper selected OpenBLAS. A second wrapper omitted the OpenBLAS directories so the host reference libraries loaded. Both configurations used the same LAPACKE headers and shared library. No system alternatives were changed.
 
-## macOS arm64 · native verification pending
+## macOS arm64
 
 Use macOS 15 or later with Xcode Command Line Tools, the Apple SDK and the corresponding Blood release. The package selects the [Accelerate framework](https://developer.apple.com/documentation/accelerate/blas-library) and defines `ACCELERATE_NEW_LAPACK` before including its headers. It uses the SDK's `__LAPACK_int`, `spotrf_`, `dpotrf_`, `spotrs_`, `dpotrs_` and the single- and double-precision GETRF, GETRS, GESV, GEQRF, GEQP3, ORGQR, ORMQR, GESDD and SYEVD declarations. Keep the ILP64 option off.
 
@@ -32,9 +34,9 @@ blood run checks_accelerated.sweep.main --release
 python3 tools/verify.py --bench > macos-arm64.json
 ```
 
-The first required native evidence is a successful SDK build and link, then 160 passing tests plus 744 Cholesky factorizations, 336 Cholesky solves, 648 LU observations, 328 QR cases and 224 least-squares checks per provider. Also expect 1,445 SVD observations for each of the three Blood providers and native LAPACK. The [SVD study](../experiments/svd/README.md) also compares 545,616 output slots between the two SIMD implementations. Each of the five symmetric eigenvalue grids has 1,152 inputs and 2,304 calls. The [eigenvalue study](../experiments/eigen/README.md) also compares 442,552 slots for tiled and SIMD Jacobi. The SVD solve grids add 896 fits and 336 pseudoinverses across the providers. The two refinement grids add 1,344 systems. The standard CI command checks 148 reported backward errors against exact rational calculations. The [SIMD study](../experiments/simd/README.md) adds six kernel tests. The manual BLAS workflow runs all 13 kernel tests in the VM. The [single-thread panel checks](../experiments/scaling/README.md) repeat both Cholesky grids, including bitwise comparisons with Ref. [Panel LU](../experiments/lu/README.md) repeats all 648 LU checks with bit comparisons against LuRef. The rounding probe reports the backend decision on a separate ill-conditioned input. The [QR comparison](../experiments/qr/README.md) also checks both full grids against QrRef and records factorization timings. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
+For a fresh run, verify the SDK build and link, then check for 160 passing tests plus 744 Cholesky factorizations, 336 Cholesky solves, 648 LU observations, 328 QR cases and 224 least-squares checks per provider. Also expect 1,445 SVD observations for each of the three Blood providers and native LAPACK. The [SVD study](../experiments/svd/README.md) also compares 545,616 output slots between the two SIMD implementations. Each of the five symmetric eigenvalue grids has 1,152 inputs and 2,304 calls. The [eigenvalue study](../experiments/eigen/README.md) also compares 442,552 slots for tiled and SIMD Jacobi. The SVD solve grids add 896 fits and 336 pseudoinverses across the providers. The two refinement grids add 1,344 systems. The standard CI command checks 148 reported backward errors against exact rational calculations. The [SIMD study](../experiments/simd/README.md) adds six kernel tests. The manual BLAS workflow runs all 13 kernel tests in the VM. The [single-thread panel checks](../experiments/scaling/README.md) repeat both Cholesky grids, including bitwise comparisons with Ref. [Panel LU](../experiments/lu/README.md) repeats all 648 LU checks with bit comparisons against LuRef. The rounding probe reports the backend decision on a separate ill-conditioned input. The [QR comparison](../experiments/qr/README.md) also checks both full grids against QrRef and records factorization timings. The Linux cross-build checks only the Blood-generated Apple objects. It cannot check Accelerate declarations.
 
-## Windows x64 · native verification pending
+## Windows x64
 
 Use an x64 Visual Studio developer shell with Clang, LLD, Windows SDK, Blood and a Python 3 interpreter. Use the standard [OpenBLAS 0.3.34 x64 ZIP](https://github.com/OpenMathLib/OpenBLAS/releases/tag/v0.3.34) containing `include/lapacke.h`, `lib/libopenblas.lib` and `bin/libopenblas.dll`. Set the paths in this process only. The following PowerShell commands assume that the archive was extracted to `C:\OpenBLAS`.
 
@@ -51,7 +53,7 @@ python tools/verify.py --bench | Set-Content -Encoding utf8 windows-x64.json
 
 Use the import library and DLL from the same archive. The tested import library selects symbols by ordinal. A different DLL with the same filename can give a different binding. Confirm the host Blood build sees the intended include and library paths and loads that exact DLL. Windows is an experimental Blood target in this release.
 
-## Chromium · run here
+## Chromium
 
 Install `wasm-ld`, Python 3, the Playwright Python package and Chromium. For a managed Chromium installation, run `python3 -m playwright install chromium`. Alternatively set `CHROMIUM_BIN` to an absolute path to an installed Chromium executable. Run `python3 tools/verify.py --portable-only --browser`. The runner uses a blank headless page with minimal WASI imports for writing output and exiting. It serves no remote content.
 

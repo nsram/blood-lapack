@@ -1,0 +1,342 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1200" height="2528" viewBox="0 0 1200 2528" role="img" aria-labelledby="title desc">
+  <title id="title">The blood-lapack journey, versions 0.1.0 through 0.14.0</title>
+  <desc id="desc">Fourteen releases, from Cholesky to a two-row compiler test. On one Linux host, a newer Blood BLAS accelerated three blocked factorizations. Changing the symmetric eigenvalue algorithm from SIMD Jacobi to shifted QL gave an 8.82-fold speedup. In a separate rotation test, naming a repeated index let a vector loop run. The benchmark table compares pure Blood and native LAPACK in milliseconds for six f64 problems.</desc>
+  <defs>
+    <style>
+      text { font-family: Arial, "Liberation Sans", sans-serif; font-size: 22px; fill: #112c38 }
+      .serif { font-family: "Times New Roman", "Liberation Serif", serif; font-weight: bold }
+      .mono, .ver, .time { font-family: "Courier New", "Liberation Mono", monospace }
+      .tag { font-size: 18px; font-weight: bold; letter-spacing: 2.2px }
+      .phase { font-size: 42px }
+      .nr { font-size: 22px; font-weight: bold; fill: #fff; text-anchor: middle }
+      .ver { font-size: 22px; font-weight: bold; fill: #a93228 }
+      .what { font-size: 25px; font-weight: bold }
+      .why { font-size: 22px; fill: #38525a }
+      .small { font-size: 20px }
+      .time { font-weight: bold; font-size: 23px; text-anchor: end }
+      .teal { fill: #08716f }
+      .muted { fill: #466068 }
+      .white { fill: #ffffff }
+      .gold { fill: #f6c76c }
+      .rule { stroke: #c3ceca; stroke-width: 1.5 }
+    </style>
+    <!-- Isometric tiles in the masthead, arranged like the stored lower triangle. -->
+    <path id="tile" d="M0 0 28 -14 56 0 28 14Z"/>
+    <g id="row">
+      <use xlink:href="#tile"/>
+      <use xlink:href="#tile" x="31" y="15.5"/>
+      <use xlink:href="#tile" x="62" y="31"/>
+      <use xlink:href="#tile" x="93" y="46.5"/>
+    </g>
+    <g id="step">
+      <circle r="6" fill="#f7f5ef" stroke="#bd382e" stroke-width="3"/>
+    </g>
+    <!-- Each wide mark covers the same four pairs as four individual narrow marks. -->
+    <path id="four" d="M0 0h4v15H0z M6 0h4v15H6z M12 0h4v15H12z M18 0h4v15H18z" fill="#bd382e"/>
+    <rect id="pack" width="22" height="15" fill="#08716f"/>
+    <g id="sixteen">
+      <use xlink:href="#four"/><use xlink:href="#four" x="29"/>
+      <use xlink:href="#four" x="58"/><use xlink:href="#four" x="87"/>
+    </g>
+    <g id="sixtyfour">
+      <use xlink:href="#sixteen"/><use xlink:href="#sixteen" x="116"/>
+      <use xlink:href="#sixteen" x="232"/><use xlink:href="#sixteen" x="348"/>
+    </g>
+    <g id="packed">
+      <use xlink:href="#pack"/><use xlink:href="#pack" x="29"/>
+      <use xlink:href="#pack" x="58"/><use xlink:href="#pack" x="87"/>
+    </g>
+    <g id="first12">
+      <use xlink:href="#packed"/><use xlink:href="#packed" x="116"/><use xlink:href="#packed" x="232"/>
+    </g>
+  </defs>
+  <rect width="1200" height="2528" fill="#f7f5ef"/>
+  <rect width="1200" height="270" fill="#112c38"/>
+  <g transform="translate(62 32)">
+    <path d="M13 0C12 8 0 16 0 24a13 13 0 1 0 26 0C26 16 14 8 13 0" fill="#f06a56"/>
+    <text x="44" y="27" class="tag gold">BLOOD 0.0.28   /   14 RELEASES   /   DECEMBER 2026</text>
+    <text y="111" class="serif white" style="font-size:73px;letter-spacing:-1px">The blood-lapack journey</text>
+    <text y="166" class="white" style="font-size:26px">Could Blood support a statistical system like Rustata? We began</text>
+    <text y="202" class="white" style="font-size:26px">with the matrix calculations needed to fit a regression.</text>
+  </g>
+  <g transform="translate(990 63)">
+    <g fill="#285264" stroke="#609799" stroke-width="1.3">
+      <use xlink:href="#row" x="0" y="46"/>
+      <use xlink:href="#row" x="-31" y="61.5"/>
+      <use xlink:href="#row" x="-62" y="77"/>
+      <use xlink:href="#row" x="-93" y="92.5"/>
+    </g>
+    <g stroke="#85babe" stroke-width="1.3" stroke-dasharray="4 4">
+      <path d="M0 0v46M149 46.5v46M-93 46.5v46M56 93v46"/>
+    </g>
+    <g fill="#34707c">
+      <use xlink:href="#row"/>
+      <use xlink:href="#row" x="-31" y="15.5"/>
+      <use xlink:href="#row" x="-62" y="31"/>
+      <use xlink:href="#row" x="-93" y="46.5"/>
+    </g>
+    <g fill="#86d2c1">
+      <use xlink:href="#tile" x="-31" y="15.5"/>
+      <use xlink:href="#tile" x="-62" y="31"/>
+      <use xlink:href="#tile" x="-31" y="46.5"/>
+      <use xlink:href="#tile" x="-93" y="46.5"/>
+      <use xlink:href="#tile" x="-62" y="62"/>
+      <use xlink:href="#tile" x="-31" y="77.5"/>
+    </g>
+    <g fill="#f6c76c">
+      <use xlink:href="#tile"/><use xlink:href="#tile" y="31"/>
+      <use xlink:href="#tile" y="62"/><use xlink:href="#tile" y="93"/>
+    </g>
+  </g>
+
+  <!-- 01. Timings are from experiments/blocked, with columns as in docs/Blood.md. -->
+  <g transform="translate(0 261)">
+    <path class="rule" d="M62 384H1138"/>
+    <rect x="62" y="42" width="48" height="44" rx="5" fill="#bd382e"/>
+    <text class="nr" x="86" y="72">01</text>
+    <text class="serif phase" x="130" y="78">Build a baseline</text>
+    <path d="M86 86V319" fill="none" stroke="#d9af9f" stroke-width="2"/>
+    <g transform="translate(86 128)">
+      <use xlink:href="#step" y="-7"/>
+      <text class="ver" x="25">0.1.0</text><text class="what" x="127">Cholesky factorization</text>
+      <text class="why" x="127" y="27">Test pure Blood against native LAPACK.</text>
+    </g>
+    <g transform="translate(86 194)">
+      <use xlink:href="#step" y="-7"/>
+      <text class="ver" x="25">0.2.0</text><text class="what" x="127">Cholesky solves</text>
+      <text class="why" x="127" y="27">Try blocked updates with Blood BLAS.</text>
+    </g>
+    <g transform="translate(86 260)">
+      <use xlink:href="#step" y="-7"/>
+      <text class="ver" x="25">0.3.0</text><text class="what" x="127">LU with row pivots</text>
+      <text class="why" x="127" y="27">Reuse LU to solve with A or its transpose.</text>
+    </g>
+    <g transform="translate(86 326)">
+      <use xlink:href="#step" y="-7"/>
+      <text class="ver" x="25">0.4.0</text><text class="what" x="127">QR least squares</text>
+      <text class="why" x="127" y="27">All four f64 fits passed our NIST checks.</text>
+    </g>
+    <g transform="translate(676 0)">
+      <text class="tag teal" y="57">THE LIBRARY</text>
+      <text class="what" y="96">Can one kernel speed up all three?</text>
+      <text class="small muted" y="128">Blocked f64 factorizations  ·  512 × 512  ·  ms</text>
+      <text class="small muted" x="280" y="176" text-anchor="end">Release BLAS</text>
+      <text class="small teal" x="462" y="176" text-anchor="end">Newer BLAS</text>
+      <path class="rule" d="M0 187H462M0 288H462"/>
+      <text y="215">Cholesky</text><text class="time" x="280" y="215">32.34</text><text class="time teal" x="462" y="215">5.91</text>
+      <text y="246">LU</text><text class="time" x="280" y="246">50.96</text><text class="time teal" x="462" y="246">11.31</text>
+      <text y="277">QR</text><text class="time" x="280" y="277">223.83</text><text class="time teal" x="462" y="277">25.37</text>
+      <path fill="none" stroke="#08716f" stroke-width="2" d="M311 208h30l-6 -6m6 6 -6 6M311 239h30l-6 -6m6 6 -6 6M311 270h30l-6 -6m6 6 -6 6"/>
+      <text class="small" y="320">Only the Blood BLAS snapshot changed. Each</text>
+      <text class="small" y="346">routine uses its matrix multiply (GEMM).</text>
+    </g>
+  </g>
+
+  <!-- 02. tests/shared/src/refine_cases.blood, refine_fma -->
+  <g transform="translate(0 636)">
+    <path class="rule" d="M62 384H1138"/>
+    <rect x="62" y="42" width="48" height="44" rx="5" fill="#bd382e"/>
+    <text class="nr" x="86" y="72">02</text>
+    <text class="serif phase" x="130" y="78">Check the small numbers</text>
+    <path d="M86 86V319" fill="none" stroke="#d9af9f" stroke-width="2"/>
+    <g transform="translate(86 128)">
+      <use xlink:href="#step" y="-7"/>
+      <text class="ver" x="25">0.5.0</text><text class="what" x="127">Thin SVD</text>
+      <text class="why" x="127" y="27">Rotate column pairs in Jacobi sweeps.</text>
+    </g>
+    <g transform="translate(86 194)">
+      <use xlink:href="#step" y="-7"/>
+      <text class="ver" x="25">0.6.0</text><text class="what" x="127">Symmetric eigenproblems</text>
+      <text class="why" x="127" y="27">Reuse rotations. Test tiny eigenvalues.</text>
+    </g>
+    <g transform="translate(86 260)">
+      <use xlink:href="#step" y="-7"/>
+      <text class="ver" x="25">0.7.0</text><text class="what" x="127">Rank and pseudoinverses</text>
+      <text class="why" x="127" y="27">Vary the cutoff on a saved SVD.</text>
+    </g>
+    <g transform="translate(86 326)">
+      <use xlink:href="#step" y="-7"/>
+      <text class="ver" x="25">0.8.0</text><text class="what" x="127">Iterative refinement</text>
+      <text class="why" x="127" y="27">Use a better residual to correct a solve.</text>
+    </g>
+    <g transform="translate(676 0)">
+      <text class="tag teal" y="57">THE ARITHMETIC</text>
+      <text class="what" y="96">Can rounding hide a residual?</text>
+      <text class="small muted" y="128">Evaluate 1 − a × x in f64 with these inputs.</text>
+      <rect y="151" width="462" height="54" rx="4" fill="#e2ece5"/>
+      <text class="serif" x="231" y="186" text-anchor="middle" style="font-size:28px">a = 1 + 2<tspan dy="-10" font-size="18">−27</tspan><tspan dy="10" dx="48">x = 1 − 2</tspan><tspan dy="-10" font-size="18">−27</tspan></text>
+      <path class="rule" d="M218 222V287"/>
+      <text class="small" x="105" y="236" text-anchor="middle">Round product first</text>
+      <text class="small" x="342" y="236" text-anchor="middle">Fused multiply-add</text>
+      <text class="serif" x="105" y="284" text-anchor="middle" style="font-size:45px;fill:#a93228">0</text>
+      <text class="serif teal" x="342" y="284" text-anchor="middle" style="font-size:45px">2<tspan dy="-16" font-size="26">−54</tspan></text>
+      <text class="small" y="320">The fused operation recovered the exact result</text>
+      <text class="small" y="346">in the VM, native Linux and WebAssembly.</text>
+    </g>
+  </g>
+
+  <!-- 03. experiments/eigen/linux-x64.json, f64 n=128 vectors, 31 px per ms -->
+  <g transform="translate(0 1011)">
+    <path class="rule" d="M62 452H1138"/>
+    <rect x="62" y="42" width="48" height="44" rx="5" fill="#bd382e"/>
+    <text class="nr" x="86" y="72">03</text>
+    <text class="serif phase" x="130" y="78">Explain the speed gap</text>
+    <path d="M86 86V385" fill="none" stroke="#d9af9f" stroke-width="2"/>
+    <g transform="translate(86 128)">
+      <use xlink:href="#step" y="-7"/>
+      <text class="ver" x="25">0.9.0</text><text class="what" x="127">Cholesky panels</text>
+      <text class="why" x="127" y="27">Pack rows for independent updates.</text>
+    </g>
+    <g transform="translate(86 194)">
+      <use xlink:href="#step" y="-7"/>
+      <text class="ver" x="25">0.10.0</text><text class="what" x="127">Packed LU</text>
+      <text class="why" x="127" y="27">Keep each entry’s subtraction order.</text>
+    </g>
+    <g transform="translate(86 260)">
+      <use xlink:href="#step" y="-7"/>
+      <text class="ver" x="25">0.11.0</text><text class="what" x="127">QR panels</text>
+      <text class="why" x="127" y="27">Vectorize across neighboring columns.</text>
+    </g>
+    <g transform="translate(86 326)">
+      <use xlink:href="#step" y="-7"/>
+      <text class="ver" x="25">0.12.0</text><text class="what" x="127">Fused SVD updates</text>
+      <text class="why" x="127" y="27">Rotate and measure in a single pass.</text>
+    </g>
+    <g transform="translate(86 392)">
+      <use xlink:href="#step" y="-7"/>
+      <text class="ver" x="25">0.13.0</text><text class="what" x="127">Shifted QL</text>
+      <text class="why" x="127" y="27">Reduce to three diagonals, then iterate.</text>
+    </g>
+    <g transform="translate(676 0)">
+      <text class="tag teal" y="57">THE ALGORITHM</text>
+      <text class="what" y="96">How much did the method matter?</text>
+      <text class="small muted" y="128">Symmetric eigenpairs  ·  f64  ·  128 × 128  ·  ms</text>
+      <text y="173">SIMD Jacobi</text><text class="time" x="462" y="173">14.406</text>
+      <rect y="183" width="446.57" height="12" fill="#496774"/>
+      <text y="223">Tiled Jacobi</text><text class="time" x="462" y="223">10.585</text>
+      <rect y="233" width="328.13" height="12" fill="#496774"/>
+      <text class="teal" y="273" font-weight="bold">Shifted QL</text><text class="time teal" x="462" y="273">1.633</text>
+      <rect y="283" width="50.62" height="12" fill="#08716f"/>
+      <text y="323">Native SYEVD</text><text class="time" x="462" y="323">1.370</text>
+      <rect y="333" width="42.45" height="12" fill="#bf7d0e"/>
+      <text class="small" y="387">Compared with SIMD Jacobi, tiling gave <tspan font-weight="bold">1.36×</tspan>.</text>
+      <text class="small" y="413">QL gave <tspan font-weight="bold" class="teal">8.82×</tspan> and needed more workspace.</text>
+    </g>
+  </g>
+
+  <!-- 04. experiments/simd/repro/issue.md, Clang 19.1.7, 128 element pairs -->
+  <g transform="translate(0 1463)">
+    <rect x="62" y="42" width="48" height="44" rx="5" fill="#bd382e"/>
+    <text class="nr" x="86" y="72">04</text>
+    <text class="serif phase" x="130" y="78">Trace the loop</text>
+    <path d="M86 86V121" fill="none" stroke="#d9af9f" stroke-width="2"/>
+    <g transform="translate(86 128)">
+      <use xlink:href="#step" y="-7"/>
+      <text class="ver" x="25">0.14.0</text><text class="what" x="127">Checked SIMD</text>
+    </g>
+    <text class="why" x="72" y="176">We gave QL explicit row bounds and SVD</text>
+    <text class="why" x="72" y="205">checked column views. In a separate timing run,</text>
+    <text class="why" x="72" y="234">both showed a <tspan font-weight="bold" class="teal">1.24×</tspan> speedup over 0.13.0 at</text>
+    <text class="why" x="72" y="263">128 × 128 in f64 with vectors. Blood SVD</text>
+    <text class="why" x="72" y="292">still took 4.39× the native GESDD time.</text>
+    <g transform="translate(676 0)">
+      <text class="tag teal" y="57">THE COMPILER</text>
+      <text class="what" y="96">Did the SIMD loop actually run?</text>
+      <text class="small muted" y="128">Two-row rotation  ·  128 pairs  ·  Clang 19.1.7</text>
+      <text class="mono" y="174" font-weight="bold">a[n+i] twice</text>
+      <text x="462" y="174" text-anchor="end" class="small">128 scalar pairs</text>
+      <use xlink:href="#sixtyfour" y="187"/><use xlink:href="#sixtyfour" y="206"/>
+      <text class="mono" y="260" font-weight="bold">let k = n+i</text>
+      <text x="462" y="260" text-anchor="end" class="small">31 groups of 4 + 4 scalar pairs</text>
+      <use xlink:href="#first12" y="273"/><use xlink:href="#packed" x="348" y="273"/>
+      <use xlink:href="#first12" y="292"/><use xlink:href="#pack" x="348" y="292"/>
+      <use xlink:href="#pack" x="377" y="292"/><use xlink:href="#pack" x="406" y="292"/>
+      <use xlink:href="#four" x="435" y="292"/>
+    </g>
+  </g>
+
+  <!-- Benchmark table from evidence/journey-linux-x64.json.
+       Bars use 30 px per unit. The vertical line marks equal times.
+       Ratios compare optimized Blood and native medians before display rounding. -->
+  <g transform="translate(0 1820)">
+    <rect width="1200" height="512" fill="#e4ede7"/>
+    <text x="62" y="60" class="serif phase">Optimized Blood vs native LAPACK</text>
+    <text x="1138" y="55" text-anchor="end" class="tag teal">F64   /   SQUARE MATRICES</text>
+    <text x="62" y="100">The examples above use earlier studies. This 0.15.0 run times the same solvers as 0.14.0.</text>
+    <text x="62" y="130" class="small muted">AMD EPYC 9V74  ·  Linux x86-64  ·  Clang 19.1.7  ·  LAPACKE 3.12.1 with OpenBLAS 0.3.29  ·  one thread requested</text>
+    <g font-weight="bold">
+      <text x="62" y="179" class="small">Problem</text>
+      <text x="256" y="179" class="small">Blood provider</text>
+      <text x="434" y="179" class="small">Native call</text>
+      <g text-anchor="end">
+        <text x="613" y="179" class="small">n</text>
+        <text x="750" y="179" class="small">Blood ms</text>
+        <text x="898" y="179" class="small">Native ms</text>
+        <text x="1138" y="179" class="small">Blood / native</text>
+      </g>
+    </g>
+    <path d="M62 191H1138M62 437H1138" stroke="#68877d" stroke-width="1.5"/>
+    <path d="M62 232H1138M62 273H1138M62 314H1138M62 355H1138M62 396H1138" stroke="#c7d6ce"/>
+    <g transform="translate(0 219)">
+      <text x="62" font-weight="bold">Cholesky</text>
+      <text class="mono" x="256">Panel</text><text class="mono" x="434">POTRF</text>
+      <text class="mono" x="613" text-anchor="end">512</text>
+      <text class="time" x="750">3.718</text><text class="time" x="898">2.110</text>
+      <rect x="930" y="-13" width="52.86" height="11" fill="#08716f"/>
+      <text class="time teal" x="1138">1.76×</text>
+    </g>
+    <g transform="translate(0 260)">
+      <text x="62" font-weight="bold">Pivoted LU</text>
+      <text class="mono" x="256">LuPanel</text><text class="mono" x="434">GETRF</text>
+      <text class="mono" x="613" text-anchor="end">512</text>
+      <text class="time" x="750">5.323</text><text class="time" x="898">7.495</text>
+      <rect x="930" y="-13" width="21.31" height="11" fill="#08716f"/>
+      <text class="time teal" x="1138">0.71×</text>
+    </g>
+    <g transform="translate(0 301)">
+      <text x="62" font-weight="bold">QR</text>
+      <text class="mono" x="256">QrPanel</text><text class="mono" x="434">GEQRF</text>
+      <text class="mono" x="613" text-anchor="end">512</text>
+      <text class="time" x="750">19.105</text><text class="time" x="898">12.026</text>
+      <rect x="930" y="-13" width="47.66" height="11" fill="#08716f"/>
+      <text class="time teal" x="1138">1.59×</text>
+    </g>
+    <g transform="translate(0 342)">
+      <text x="62" font-weight="bold">Pivoted QR</text>
+      <text class="mono" x="256">QrPanel</text><text class="mono" x="434">GEQP3</text>
+      <text class="mono" x="613" text-anchor="end">256</text>
+      <text class="time" x="750">4.636</text><text class="time" x="898">2.416</text>
+      <rect x="930" y="-13" width="57.57" height="11" fill="#08716f"/>
+      <text class="time teal" x="1138">1.92×</text>
+    </g>
+    <g transform="translate(0 383)">
+      <text x="62" font-weight="bold">Thin SVD</text>
+      <text class="mono" x="256">SvdFast</text><text class="mono" x="434">GESDD</text>
+      <text class="mono" x="613" text-anchor="end">128</text>
+      <text class="time" x="750">8.783</text><text class="time" x="898">2.408</text>
+      <rect x="930" y="-13" width="109.44" height="11" fill="#08716f"/>
+      <text class="time teal" x="1138">3.65×</text>
+    </g>
+    <g transform="translate(0 424)">
+      <text x="62" font-weight="bold">Eigenpairs</text>
+      <text class="mono" x="256">EigenQl</text><text class="mono" x="434">SYEVD</text>
+      <text class="mono" x="613" text-anchor="end">128</text>
+      <text class="time" x="750">1.261</text><text class="time" x="898">1.210</text>
+      <rect x="930" y="-13" width="31.26" height="11" fill="#08716f"/>
+      <text class="time teal" x="1138">1.04×</text>
+    </g>
+    <path d="M960 192V436" stroke="#112c38" stroke-width="1.8"/>
+    <text x="62" y="467" class="small">Medians of 11 calls after 3 warmups. Cholesky uses the lower triangle. SVD and eigenpairs include vectors.</text>
+    <text x="62" y="494" class="small">The line marks equal time. Lower favors Blood. Native LU spanned 6.24–52.48 ms. Eigenpair timings overlapped.</text>
+  </g>
+
+  <g transform="translate(0 2332)">
+    <rect width="1200" height="196" fill="#112c38"/>
+    <text class="tag gold" x="62" y="40">A QUESTION FOR BLOOD MAINTAINERS</text>
+    <text class="serif white" x="62" y="84" style="font-size:34px">Can the store reuse the index checked for the load?</text>
+    <text x="62" y="122" class="small white">Count the loop iterations, check the answers, then time the solver. Each test answers a different question.</text>
+    <text x="62" y="161" class="mono small gold">github.com/nsram/blood-lapack</text>
+    <text x="1138" y="161" text-anchor="end" class="mono small white">docs/Blood.md   ·   experiments/simd/repro/issue.md</text>
+  </g>
+</svg>

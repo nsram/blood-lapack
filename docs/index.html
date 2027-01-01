@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>blood-lapack · Linear algebra in Blood</title>
+<meta name="description" content="Explore pure Blood matrix factorizations, compare them with native LAPACK and follow fourteen releases from regression to a compiler test.">
+<meta name="theme-color" content="#112c38">
+<style>
+:root{--ink:#112c38;--muted:#455d66;--teal:#08716f;--red:#b3362c;--paper:#f7f5ef;--line:#c8d3cd;--mono:ui-monospace,Consolas,'Liberation Mono',monospace}
+*{box-sizing:border-box}body{margin:0;font:17px/1.55 system-ui,sans-serif;background:var(--paper);color:var(--ink)}
+a{color:var(--teal);text-underline-offset:4px;text-decoration-thickness:1px}a:hover{color:var(--red)}:focus-visible{outline:3px solid #cd6d0b;outline-offset:4px}
+.wrap{width:min(1160px,91%);margin:auto}h1,h2,h3,p,figure{margin:0}h1,h2,h3{font:normal 44px/1.05 Georgia,'Times New Roman',serif;letter-spacing:-.045em}
+.row,header,nav,.logo,.actions,.resource,footer,.detailhead{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+header,footer,.row,.detailhead{justify-content:space-between}header{border-bottom:1px solid var(--line);padding:20px 0}.logo{font-weight:760;font-size:20px;gap:11px;color:var(--ink);text-decoration:none;letter-spacing:-.04em}
+.logo svg{width:29px}nav a{font-weight:590;color:var(--ink);text-decoration:none;font-size:15px}nav a:hover{text-decoration:underline}
+.hero{display:grid;grid-template-columns:1.17fr 1fr;gap:5%;align-items:center;padding:60px 0 64px}
+.hero svg{display:block;width:100%;height:auto}
+h1{font-size:clamp(64px,7.6vw,101px);margin:18px 0 20px;line-height:.94;letter-spacing:-.063em}
+em,.red{color:var(--red)}.lead{font-size:clamp(17px,1.6vw,21px);line-height:1.48;max-width:46ch;color:var(--muted)}
+.eyebrow,.small{font:bold 12px/1.5 var(--mono);text-transform:uppercase;letter-spacing:.09em;color:var(--teal)}
+.actions{gap:12px;margin-top:28px}.button{border-radius:6px;background:var(--ink);color:white;padding:13px 21px;font-size:16px;text-decoration:none;font-weight:630}
+.button:hover{background:var(--teal);color:white}.button.second{color:var(--ink);border:1px solid #92a4a4;background:transparent;padding:12px 20px}.button.second:hover{background:#e5efea}
+.portal{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:33px 0}
+.resource{display:block;color:var(--ink);text-decoration:none;padding:0 29px;border-left:1px solid var(--line)}
+.resource:first-child{border:0;padding-left:0}.resource:last-child{padding-right:0}.resource:hover h3{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:5px}
+.resource h3{font-size:clamp(26px,2.45vw,34px);margin:14px 0 9px;letter-spacing:-.036em}
+.resource p,.intro,.notes,footer{color:var(--muted)}.resource p{font-size:16px}
+section{padding:62px 0}.intro{max-width:72ch;margin-top:14px}
+h2{font-size:clamp(36px,4.5vw,57px);margin:11px 0 12px;text-wrap:balance}
+.chapters{display:grid;grid-template-columns:1fr 1fr;gap:0 55px}.chapters a{display:flex;align-items:center;gap:16px;font-size:19px;font-weight:580;padding:15px 0;color:var(--ink);text-decoration:none;border-top:1px solid var(--line)}
+.chapters a:after{content:'→';font-weight:400;margin-left:auto}.chapters a:hover{color:var(--teal)}.chapters span{font:14px var(--mono);color:var(--red)}
+#chapters{display:grid;grid-template-columns:.86fr 1.6fr;gap:6%}#chapters .intro{font-size:16px}
+.wash{background:#e3ede7}.sheet{overflow:auto;border-radius:9px;background:#fff;margin:26px 0 15px;border:1px solid #b7cbc2}
+table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right;font-size:16px}
+th,td{padding:13px 18px;border-bottom:1px solid #d8e1dc}thead th{font:600 13px/1.4 system-ui;color:white;background:var(--ink)}
+tbody th,th:first-child,th:nth-child(2),td:nth-child(2){text-align:left}td{font:15px var(--mono)}
+tbody tr:last-child>*{border:0}tbody tr:hover{background:#f6f7f3}
+tbody td:last-child{color:var(--teal);font-weight:bold}tbody td:nth-child(4){font-weight:bold}#bench .row{align-items:end}
+.notes{font-size:15px;max-width:95ch;margin:16px 0}.meta{display:flex;flex-wrap:wrap;gap:8px 23px;font-size:15px;font-weight:590}
+details{margin:18px 0}summary{cursor:pointer;color:var(--teal);font-size:16px;font-weight:650}
+pre{overflow:auto;background:var(--ink);color:#fffdf4;border-radius:8px;padding:17px 22px;font:14px/1.8 var(--mono)}
+code{font-family:var(--mono);font-size:.93em}
+#more{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:40px}#more h3{font-size:28px;margin:12px 0}#more a{display:block;font-size:16px;margin:9px 0}#more p{font-size:15px;color:var(--muted)}
+footer{border-top:1px solid var(--line);padding:20px 0 35px;font-size:14px}
+@media(max-width:900px){.hero{grid-template-columns:1.16fr 1fr;gap:20px}.button,.button.second{font-size:14px;padding:10px 14px}.resource{padding:0 17px}.resource p{font-size:15px}.chapters{gap:0 24px}#chapters{grid-template-columns:1fr;gap:22px}.chapters a{font-size:17px}#more{gap:22px}th,td{padding:12px}}
+@media(max-width:730px){header{padding:14px 0;gap:14px}.logo{font-size:18px;gap:8px}nav{gap:12px}nav a{font-size:14px}header nav a:not(:last-child){display:none}.hero{grid-template-columns:1fr;padding:38px 0 28px;gap:28px}.hero svg{max-width:480px;margin:auto}.hero h1{font-size:clamp(54px,13vw,74px)}.portal,#more{grid-template-columns:1fr;gap:0}.portal{padding:0;border-bottom:none}.resource,.resource:first-child{padding:21px 0;border-left:none;border-bottom:1px solid var(--line)}.resource h3{margin:8px 0}.actions{gap:8px}.button,.button.second{padding:11px 12px}.chapters a{padding:11px 0}.notes{font-size:14px}section{padding:38px 0}#more{gap:18px}th,td{padding:11px 8px;font-size:14px}thead th{font-size:12px}.row{gap:8px}.sheet{border:none}.sheet table,.sheet tbody{display:block}.sheet thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}.sheet tr{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--line);padding:13px}.sheet tr:last-child{border-bottom:none}.sheet tbody tr>*{display:block;text-align:left;padding:3px;border:0}.sheet th{grid-column:span 2;font-size:16px}.sheet td:nth-child(2){grid-row:2;grid-column:span 3;color:var(--muted)}.sheet td:nth-child(3){grid-row:1;grid-column:3;text-align:right}.sheet td:nth-child(3):before{content:"n = "}.sheet td:nth-child(n+4):before{content:attr(data-label);font:12px/1.8 system-ui;color:var(--muted);display:block}.sheet td{font-size:15px}footer{gap:10px}}
+@media(max-width:490px){.chapters{grid-template-columns:1fr}.eyebrow{font-size:11px}}
+.ext,.refs a:after{display:inline-block;width:11px;height:11px;font-size:0;background:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1 11L10 2M2 2H10V10' stroke='%2308716f' stroke-width='1.6' fill='none'/%3E%3C/svg%3E")}
+</style>
+</head>
+<body id="top"><div class="wrap">
+<header><a class="logo" href="#top"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path fill="#bd382e" d="M1 1h8v8H1zm0 11h8v8H1zm11 0h8v8h-8zM1 23h8v8H1zm11 0h8v8h-8zm11 0h8v8h-8z"/><path fill="#08716f" d="M12 1h8v8h-8zm11 0h8v8h-8zm0 11h8v8h-8z"/></svg>blood-lapack</a>
+<nav aria-label="Page"><a href="#chapters">Chapters</a><a href="#bench">Benchmarks</a><a href="#more">Resources</a><a href="https://github.com/nsram/blood-lapack">GitHub <span class="ext" aria-hidden="true">→</span></a></nav></header>
+</div><main><div class="wrap"><section class="hero">
+<div><div class="eyebrow">blood-lapack &nbsp; / &nbsp; 0.15.0 &nbsp; · &nbsp; Blood 0.0.28</div>
+<h1>Linear algebra<br>in <em>Blood.</em></h1>
+<p class="lead">Explore how a matrix becomes a solution, why a faster solver can miss a tiny eigenvalue, and what one loop taught us about the Blood compiler.</p>
+<div class="actions"><a class="button" href="Inside-LAPACK.html">Inside LAPACK &nbsp; →</a><a class="button second" href="Journey.svg">View infographic</a></div></div>
+<figure><svg viewBox="0 0 500 395" role="img" aria-label="Cholesky factorization. The lower triangle L and its transpose multiply to give a symmetric positive definite matrix A.">
+<defs>
+ <pattern id="paper" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r=".9" fill="#52717a" opacity=".6"/></pattern>
+ <g id="tile"><path fill="currentColor" d="M0 0 21 10.5 0 21 -21 10.5Z"/><path fill="currentColor" opacity=".7" d="M-21 10.5 0 21 0 27 -21 16.5Z"/><path fill="currentColor" opacity=".48" d="M0 21 21 10.5 21 16.5 0 27Z"/></g>
+ <path id="empty" d="M0 0 21 10.5 0 21 -21 10.5Z" fill="none" stroke="#4b6972" stroke-dasharray="2 2"/>
+</defs>
+<rect width="500" height="395" rx="13" fill="#112c38"/>
+<rect width="500" height="395" rx="13" fill="url(#paper)"/>
+<g fill="#b6d4cf" font-family="monospace" font-size="12" letter-spacing="1">
+<text x="23" y="30">01  /  CHOLESKY</text>
+<text x="475" y="30" text-anchor="end">A = LLᵀ</text>
+</g>
+<g stroke="#9fbbc0" stroke-dasharray="4 5" opacity=".8" fill="none"><path d="M139 180V218L250 273 361 218V180"/><path d="M250 206v-30"/></g>
+<g transform="translate(139 57)">
+<use href="#tile" x="0" y="0" color="#ffd47f"/><use href="#empty" x="22" y="11"/><use href="#empty" x="44" y="22"/><use href="#empty" x="66" y="33"/><use href="#empty" x="88" y="44"/><use href="#empty" x="110" y="55"/>
+<use href="#tile" x="-22" y="11" color="#ed7965"/><use href="#tile" x="0" y="22" color="#ffd47f"/><use href="#empty" x="22" y="33"/><use href="#empty" x="44" y="44"/><use href="#empty" x="66" y="55"/><use href="#empty" x="88" y="66"/>
+<use href="#tile" x="-44" y="22" color="#ed7965"/><use href="#tile" x="-22" y="33" color="#ed7965"/><use href="#tile" x="0" y="44" color="#ffd47f"/><use href="#empty" x="22" y="55"/><use href="#empty" x="44" y="66"/><use href="#empty" x="66" y="77"/>
+<use href="#tile" x="-66" y="33" color="#ed7965"/><use href="#tile" x="-44" y="44" color="#ed7965"/><use href="#tile" x="-22" y="55" color="#ed7965"/><use href="#tile" x="0" y="66" color="#ffd47f"/><use href="#empty" x="22" y="77"/><use href="#empty" x="44" y="88"/>
+<use href="#tile" x="-88" y="44" color="#ed7965"/><use href="#tile" x="-66" y="55" color="#ed7965"/><use href="#tile" x="-44" y="66" color="#ed7965"/><use href="#tile" x="-22" y="77" color="#ed7965"/><use href="#tile" x="0" y="88" color="#ffd47f"/><use href="#empty" x="22" y="99"/>
+<use href="#tile" x="-110" y="55" color="#ed7965"/><use href="#tile" x="-88" y="66" color="#ed7965"/><use href="#tile" x="-66" y="77" color="#ed7965"/><use href="#tile" x="-44" y="88" color="#ed7965"/><use href="#tile" x="-22" y="99" color="#ed7965"/><use href="#tile" x="0" y="110" color="#ffd47f"/>
+</g>
+<g transform="translate(361 57)">
+<use href="#tile" x="0" y="0" color="#ffd47f"/><use href="#tile" x="22" y="11" color="#58bfb1"/><use href="#tile" x="44" y="22" color="#58bfb1"/><use href="#tile" x="66" y="33" color="#58bfb1"/><use href="#tile" x="88" y="44" color="#58bfb1"/><use href="#tile" x="110" y="55" color="#58bfb1"/>
+<use href="#empty" x="-22" y="11"/><use href="#tile" x="0" y="22" color="#ffd47f"/><use href="#tile" x="22" y="33" color="#58bfb1"/><use href="#tile" x="44" y="44" color="#58bfb1"/><use href="#tile" x="66" y="55" color="#58bfb1"/><use href="#tile" x="88" y="66" color="#58bfb1"/>
+<use href="#empty" x="-44" y="22"/><use href="#empty" x="-22" y="33"/><use href="#tile" x="0" y="44" color="#ffd47f"/><use href="#tile" x="22" y="55" color="#58bfb1"/><use href="#tile" x="44" y="66" color="#58bfb1"/><use href="#tile" x="66" y="77" color="#58bfb1"/>
+<use href="#empty" x="-66" y="33"/><use href="#empty" x="-44" y="44"/><use href="#empty" x="-22" y="55"/><use href="#tile" x="0" y="66" color="#ffd47f"/><use href="#tile" x="22" y="77" color="#58bfb1"/><use href="#tile" x="44" y="88" color="#58bfb1"/>
+<use href="#empty" x="-88" y="44"/><use href="#empty" x="-66" y="55"/><use href="#empty" x="-44" y="66"/><use href="#empty" x="-22" y="77"/><use href="#tile" x="0" y="88" color="#ffd47f"/><use href="#tile" x="22" y="99" color="#58bfb1"/>
+<use href="#empty" x="-110" y="55"/><use href="#empty" x="-88" y="66"/><use href="#empty" x="-66" y="77"/><use href="#empty" x="-44" y="88"/><use href="#empty" x="-22" y="99"/><use href="#tile" x="0" y="110" color="#ffd47f"/>
+</g>
+<g transform="translate(250 218)">
+<use href="#tile" x="0" y="0" color="#ffd47f"/><use href="#tile" x="22" y="11" color="#b4d9da"/><use href="#tile" x="44" y="22" color="#88babf"/><use href="#tile" x="66" y="33" color="#85b3bb"/><use href="#tile" x="88" y="44" color="#63909e"/><use href="#tile" x="110" y="55" color="#497680"/>
+<use href="#tile" x="-22" y="11" color="#b4d9da"/><use href="#tile" x="0" y="22" color="#ffd47f"/><use href="#tile" x="22" y="33" color="#b4d9da"/><use href="#tile" x="44" y="44" color="#88babf"/><use href="#tile" x="66" y="55" color="#85b3bb"/><use href="#tile" x="88" y="66" color="#63909e"/>
+<use href="#tile" x="-44" y="22" color="#88babf"/><use href="#tile" x="-22" y="33" color="#b4d9da"/><use href="#tile" x="0" y="44" color="#ffd47f"/><use href="#tile" x="22" y="55" color="#b4d9da"/><use href="#tile" x="44" y="66" color="#88babf"/><use href="#tile" x="66" y="77" color="#85b3bb"/>
+<use href="#tile" x="-66" y="33" color="#85b3bb"/><use href="#tile" x="-44" y="44" color="#88babf"/><use href="#tile" x="-22" y="55" color="#b4d9da"/><use href="#tile" x="0" y="66" color="#ffd47f"/><use href="#tile" x="22" y="77" color="#b4d9da"/><use href="#tile" x="44" y="88" color="#88babf"/>
+<use href="#tile" x="-88" y="44" color="#63909e"/><use href="#tile" x="-66" y="55" color="#85b3bb"/><use href="#tile" x="-44" y="66" color="#88babf"/><use href="#tile" x="-22" y="77" color="#b4d9da"/><use href="#tile" x="0" y="88" color="#ffd47f"/><use href="#tile" x="22" y="99" color="#b4d9da"/>
+<use href="#tile" x="-110" y="55" color="#497680"/><use href="#tile" x="-88" y="66" color="#63909e"/><use href="#tile" x="-66" y="77" color="#85b3bb"/><use href="#tile" x="-44" y="88" color="#88babf"/><use href="#tile" x="-22" y="99" color="#b4d9da"/><use href="#tile" x="0" y="110" color="#ffd47f"/>
+</g>
+<g font-family="Georgia,serif" font-style="italic" font-size="28" fill="#fff6dd" text-anchor="middle">
+<text x="139" y="49">L</text><text x="361" y="49">Lᵀ</text><text x="250" y="384">A</text></g>
+<g font-family="monospace" font-size="12" letter-spacing="1" fill="#c4ddd9"><text x="22" y="368">LOWER</text><text x="476" y="368" text-anchor="end">TRANSPOSE</text></g>
+</svg></figure>
+</section>
+<div class="portal">
+<a class="resource" href="https://github.com/nsram/blood-lapack/blob/main/docs/Maintainers.md"><span class="eyebrow">01 &nbsp; For maintainers</span><h3>Where the time went <span class="ext" aria-hidden="true">→</span></h3><p>A compiler reproducer, five BLAS operations and two accuracy tests worth keeping.</p></a>
+<a class="resource" href="Journey.svg"><span class="eyebrow">02 &nbsp; The journey</span><h3>Fourteen releases →</h3><p>From a question about statistical software to a two-row experiment. Trace the decisions on one illustrated timeline.</p></a>
+<a class="resource" href="#bench"><span class="eyebrow">03 &nbsp; Measurements</span><h3>Blood versus native ↓</h3><p>Compare six optimized routines with the native library on the same Linux machine. Inspect the samples behind each median.</p></a>
+</div>
+<section id="chapters">
+<div><div class="eyebrow">Interactive guide &nbsp; / &nbsp; 11 chapters</div><h2>Inside LAPACK</h2><p class="intro">Step through a factorization, adjust a rank cutoff or inspect which SIMD instructions ran. Each chapter includes a short question and links to the code.</p><p class="intro">The examples work offline in a browser with JavaScript enabled. The experiments and source links open on GitHub.</p></div>
+<nav class="chapters" aria-label="Guide chapters">
+<a href="Inside-LAPACK.html#start"><span>01</span>One matrix, four tests</a>
+<a href="Inside-LAPACK.html#history"><span>02</span>A library since 1992</a>
+<a href="Inside-LAPACK.html#blas"><span>03</span>BLAS &amp; memory</a>
+<a href="Inside-LAPACK.html#cholesky"><span>04</span>Cholesky</a>
+<a href="Inside-LAPACK.html#lu"><span>05</span>LU &amp; pivoting</a>
+<a href="Inside-LAPACK.html#qr"><span>06</span>QR &amp; least squares</a>
+<a href="Inside-LAPACK.html#svd"><span>07</span>Singular values</a>
+<a href="Inside-LAPACK.html#rank"><span>08</span>Rank &amp; reuse</a>
+<a href="Inside-LAPACK.html#eigen"><span>09</span>Symmetric eigenvalues</a>
+<a href="Inside-LAPACK.html#refine"><span>10</span>Iterative refinement</a>
+<a href="Inside-LAPACK.html#simd"><span>11</span>The SIMD investigation</a>
+</nav></section>
+</div>
+<div class="wash"><section class="wrap" id="bench">
+<div class="eyebrow">Linux x86-64 &nbsp; / &nbsp; Local run &nbsp; / &nbsp; 0.15.0</div>
+<h2>Optimized Blood vs native LAPACK</h2>
+<p class="intro">Time per call in milliseconds. Each row pairs a pure Blood provider with the native library on the same square problem. Divide Blood time by native time. Below 1×, Blood took less time in this run.</p>
+<div class="sheet"><table aria-label="Single-thread f64 median times in milliseconds"><thead><tr><th scope="col">Problem</th><th scope="col">Provider / native call</th><th scope="col">n</th><th scope="col">Blood ms</th><th scope="col">Native ms</th><th scope="col">Blood / native</th></tr></thead>
+<tbody>
+<tr><th scope="row">Lower Cholesky</th><td>Panel / POTRF</td><td>512</td><td data-label="Blood ms">3.718</td><td data-label="Native ms">2.110</td><td data-label="Blood / native">1.76×</td></tr>
+<tr><th scope="row">Pivoted LU</th><td>LuPanel / GETRF</td><td>512</td><td data-label="Blood ms">5.323</td><td data-label="Native ms">7.495</td><td data-label="Blood / native">0.71×</td></tr>
+<tr><th scope="row">QR</th><td>QrPanel / GEQRF</td><td>512</td><td data-label="Blood ms">19.105</td><td data-label="Native ms">12.026</td><td data-label="Blood / native">1.59×</td></tr>
+<tr><th scope="row">Pivoted QR</th><td>QrPanel / GEQP3</td><td>256</td><td data-label="Blood ms">4.636</td><td data-label="Native ms">2.416</td><td data-label="Blood / native">1.92×</td></tr>
+<tr><th scope="row">Thin SVD + vectors</th><td>SvdFast / GESDD</td><td>128</td><td data-label="Blood ms">8.783</td><td data-label="Native ms">2.408</td><td data-label="Blood / native">3.65×</td></tr>
+<tr><th scope="row">Eigenpairs</th><td>EigenQl / SYEVD</td><td>128</td><td data-label="Blood ms">1.261</td><td data-label="Native ms">1.210</td><td data-label="Blood / native">1.04×</td></tr>
+</tbody></table></div>
+<p class="notes">One local run of the CI benchmark on a shared AMD EPYC 9V74, pinned to one logical CPU. Blood 0.0.28, Clang 19.1.7, LAPACKE 3.12.1 and OpenBLAS 0.3.29. Each f64 median uses 11 calls after three warmups. Ratios use unrounded times. Providers may use different algorithms.</p>
+<p class="notes">Native LU varied from 6.24 to 52.48 ms. The eigenpair timing ranges overlap. Treat these as observations on one machine. The earlier studies used separate runs to isolate individual changes.</p>
+<div class="meta"><a href="https://github.com/nsram/blood-lapack/blob/main/evidence/journey-linux-x64.json">All 132 samples <span class="ext" aria-hidden="true">→</span></a><a href="https://github.com/nsram/blood-lapack/blob/main/docs/Blood.md">Controlled experiments <span class="ext" aria-hidden="true">→</span></a><a href="https://github.com/nsram/blood-lapack/actions">CI runs <span class="ext" aria-hidden="true">→</span></a></div>
+<details><summary>Reproduce the table or compare CI artifacts</summary>
+<p class="notes">Use the <a href="https://github.com/nsram/blood-lapack/blob/main/docs/Platforms.md">platform setup</a> first. The benchmark suite runs in the repository root. The second command alone works with Python 3 and an extracted CI artifact. Give it additional results.json paths for separate per-platform tables.</p>
+<pre><code>python3 tools/verify.py --ci --bench
+python3 tools/journey.py ci-results/results.json</code></pre></details>
+</section></div>
+<div class="wrap"><section id="more">
+<div><div class="eyebrow">Start here</div><h3>Use the library</h3><p>Real dense matrices, f32 and f64. Choose a pure Blood implementation or call OpenBLAS on Linux and Windows, or Accelerate on Apple Silicon.</p>
+<a href="https://github.com/nsram/blood-lapack#quick-start">Quick start <span class="ext" aria-hidden="true">→</span></a><a href="https://github.com/nsram/blood-lapack/blob/main/docs/Platforms.md">Platform setup <span class="ext" aria-hidden="true">→</span></a></div>
+<div><div class="eyebrow">For maintainers</div><h3>Investigate a result</h3>
+<a href="https://github.com/nsram/blood-lapack/blob/main/docs/Maintainers.md">Maintainer report <span class="ext" aria-hidden="true">→</span></a>
+<a href="https://github.com/nsram/blood-lapack/blob/main/experiments/simd/repro/issue.md">Minimal SIMD rotation <span class="ext" aria-hidden="true">→</span></a>
+<a href="https://github.com/nsram/blood-lapack/blob/main/experiments/blocked/README.md">BLAS comparison <span class="ext" aria-hidden="true">→</span></a>
+<a href="https://github.com/nsram/blood-lapack/tree/main/experiments">All experiments <span class="ext" aria-hidden="true">→</span></a>
+<a href="https://github.com/nsram/blood-lapack/tree/main/evidence">Recorded evidence <span class="ext" aria-hidden="true">→</span></a></div>
+<div><div class="eyebrow">Technical guides</div><h3>Check the details</h3>
+<a href="https://github.com/nsram/blood-lapack/blob/main/docs/LU.md">LU and pivoting <span class="ext" aria-hidden="true">→</span></a>
+<a href="https://github.com/nsram/blood-lapack/blob/main/docs/QR.md">QR and the NIST fits <span class="ext" aria-hidden="true">→</span></a>
+<a href="https://github.com/nsram/blood-lapack/blob/main/docs/SVD.md">Thin SVD <span class="ext" aria-hidden="true">→</span></a>
+<a href="https://github.com/nsram/blood-lapack/blob/main/docs/Rank.md">Rank and pseudoinverses <span class="ext" aria-hidden="true">→</span></a>
+<a href="https://github.com/nsram/blood-lapack/blob/main/docs/Eigen.md">Symmetric eigenproblems <span class="ext" aria-hidden="true">→</span></a>
+<a href="https://github.com/nsram/blood-lapack/blob/main/docs/Refinement.md">Iterative refinement <span class="ext" aria-hidden="true">→</span></a>
+</div></section></div></main>
+<footer class="wrap"><span>blood-lapack 0.15.0 &nbsp; · &nbsp; An independent project</span><div class="meta"><a href="https://github.com/anomalyco/blood">Blood <span class="ext" aria-hidden="true">→</span></a><a href="https://www.netlib.org/lapack/">Reference LAPACK <span class="ext" aria-hidden="true">→</span></a><a href="#top">Back to top ↑</a></div></footer>
+</body>
+</html>
