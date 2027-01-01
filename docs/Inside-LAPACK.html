@@ -62,12 +62,12 @@ ul,ol{padding-left:25px}li{margin:7px 0}.split{display:grid;grid-template-column
 <body>
 <header>
 <a class="logo" href="index.html"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path fill="#bd382e" d="M1 1h8v8H1zm0 11h8v8H1zm11 0h8v8h-8zM1 23h8v8H1zm11 0h8v8h-8zm11 0h8v8h-8z"/><path fill="#08716f" d="M12 1h8v8h-8zm11 0h8v8h-8zm0 11h8v8h-8z"/></svg>blood-lapack</a>
-<div class="links"><a href="index.html">Project</a><a class="wide" href="Journey.svg">Timeline</a><a class="wide" href="https://github.com/nsram/blood-lapack/blob/main/docs/Maintainers.md">Maintainers <span class="ext" aria-hidden="true">→</span></a><button id="print">Print guide</button></div>
+<div class="links"><a href="index.html">Project</a><a class="wide" href="Journey.html">Timeline</a><a class="wide" href="https://github.com/nsram/blood-lapack/blob/main/docs/Maintainers.md">Maintainers <span class="ext" aria-hidden="true">→</span></a><button id="print">Print guide</button></div>
 </header>
 <div class="shell">
 <aside><span class="label">Inside LAPACK</span><nav id="toc" aria-label="Chapters"></nav><select id="picker" aria-label="Chapter"></select>
 <footer>Edition 0.15.0 · Blood 0.0.28<br>Examples run here in JavaScript. Timings and counters come from the linked experiments.<br><a href="https://github.com/nsram/blood-lapack/tree/e403530df25c7098c5b6480ac607447bfbd5d5a1">Source snapshot <span class="ext" aria-hidden="true">→</span></a></footer></aside>
-<main id="book"><noscript>Enable JavaScript for the interactive guide. The <a href="Journey.svg">infographic</a> and <a href="https://github.com/nsram/blood-lapack/blob/main/docs/Blood.md">research notes</a> can be read separately.</noscript>
+<main id="book"><noscript>Enable JavaScript for the interactive guide. The <a href="Journey.html">release diagrams</a> and <a href="https://github.com/nsram/blood-lapack/blob/main/docs/Blood.md">research notes</a> can be read separately.</noscript>
 
 <article id="start" data-title="One matrix, four tests">
 <h1>Inside <em>LAPACK</em></h1>
@@ -85,7 +85,7 @@ ul,ol{padding-left:25px}li{margin:7px 0}.split{display:grid;grid-template-column
 <h2>How to use this guide</h2>
 <p>Read in order or jump to a problem. If you work on the compiler, start with <a href="#simd">the loop that never ran</a>. If you work on numerical libraries, try the <a href="#blas">BLAS swap</a>. For regression, compare <a href="#qr">QR</a> with a <a href="#rank">rank cutoff</a>.</p>
 <p class="small">The interactive examples use small JavaScript calculations. Recorded results come from the repository and need no local benchmark. Unless marked otherwise, timings are f64 medians from a shared AMD EPYC 9V74 on Linux x86-64 with Blood 0.0.28 and one library thread requested. Compare within a chart. Source links open the measured project snapshot on GitHub. Printing includes every chapter at the current settings.</p>
-<div class="refs"><a data-file="README.md#compute-signed-eigenvalues-and-eigenvectors">The original matrix</a><a href="Journey.svg">14-release timeline</a><a href="https://github.com/nsram/blood-lapack/blob/main/docs/Maintainers.md">Maintainer report</a></div>
+<div class="refs"><a data-file="README.md#compute-signed-eigenvalues-and-eigenvectors">The original matrix</a><a href="Journey.html">15-release timeline</a><a href="https://github.com/nsram/blood-lapack/blob/main/docs/Maintainers.md">Maintainer report</a></div>
 </article>
 
 <article id="history" data-title="A library since 1992">

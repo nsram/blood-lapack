@@ -1,342 +1,407 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
-     width="1200" height="2528" viewBox="0 0 1200 2528" role="img" aria-labelledby="title desc">
-  <title id="title">The blood-lapack journey, versions 0.1.0 through 0.14.0</title>
-  <desc id="desc">Fourteen releases, from Cholesky to a two-row compiler test. On one Linux host, a newer Blood BLAS accelerated three blocked factorizations. Changing the symmetric eigenvalue algorithm from SIMD Jacobi to shifted QL gave an 8.82-fold speedup. In a separate rotation test, naming a repeated index let a vector loop run. The benchmark table compares pure Blood and native LAPACK in milliseconds for six f64 problems.</desc>
-  <defs>
-    <style>
-      text { font-family: Arial, "Liberation Sans", sans-serif; font-size: 22px; fill: #112c38 }
-      .serif { font-family: "Times New Roman", "Liberation Serif", serif; font-weight: bold }
-      .mono, .ver, .time { font-family: "Courier New", "Liberation Mono", monospace }
-      .tag { font-size: 18px; font-weight: bold; letter-spacing: 2.2px }
-      .phase { font-size: 42px }
-      .nr { font-size: 22px; font-weight: bold; fill: #fff; text-anchor: middle }
-      .ver { font-size: 22px; font-weight: bold; fill: #a93228 }
-      .what { font-size: 25px; font-weight: bold }
-      .why { font-size: 22px; fill: #38525a }
-      .small { font-size: 20px }
-      .time { font-weight: bold; font-size: 23px; text-anchor: end }
-      .teal { fill: #08716f }
-      .muted { fill: #466068 }
-      .white { fill: #ffffff }
-      .gold { fill: #f6c76c }
-      .rule { stroke: #c3ceca; stroke-width: 1.5 }
-    </style>
-    <!-- Isometric tiles in the masthead, arranged like the stored lower triangle. -->
-    <path id="tile" d="M0 0 28 -14 56 0 28 14Z"/>
-    <g id="row">
-      <use xlink:href="#tile"/>
-      <use xlink:href="#tile" x="31" y="15.5"/>
-      <use xlink:href="#tile" x="62" y="31"/>
-      <use xlink:href="#tile" x="93" y="46.5"/>
-    </g>
-    <g id="step">
-      <circle r="6" fill="#f7f5ef" stroke="#bd382e" stroke-width="3"/>
-    </g>
-    <!-- Each wide mark covers the same four pairs as four individual narrow marks. -->
-    <path id="four" d="M0 0h4v15H0z M6 0h4v15H6z M12 0h4v15H12z M18 0h4v15H18z" fill="#bd382e"/>
-    <rect id="pack" width="22" height="15" fill="#08716f"/>
-    <g id="sixteen">
-      <use xlink:href="#four"/><use xlink:href="#four" x="29"/>
-      <use xlink:href="#four" x="58"/><use xlink:href="#four" x="87"/>
-    </g>
-    <g id="sixtyfour">
-      <use xlink:href="#sixteen"/><use xlink:href="#sixteen" x="116"/>
-      <use xlink:href="#sixteen" x="232"/><use xlink:href="#sixteen" x="348"/>
-    </g>
-    <g id="packed">
-      <use xlink:href="#pack"/><use xlink:href="#pack" x="29"/>
-      <use xlink:href="#pack" x="58"/><use xlink:href="#pack" x="87"/>
-    </g>
-    <g id="first12">
-      <use xlink:href="#packed"/><use xlink:href="#packed" x="116"/><use xlink:href="#packed" x="232"/>
-    </g>
-  </defs>
-  <rect width="1200" height="2528" fill="#f7f5ef"/>
-  <rect width="1200" height="270" fill="#112c38"/>
-  <g transform="translate(62 32)">
-    <path d="M13 0C12 8 0 16 0 24a13 13 0 1 0 26 0C26 16 14 8 13 0" fill="#f06a56"/>
-    <text x="44" y="27" class="tag gold">BLOOD 0.0.28   /   14 RELEASES   /   DECEMBER 2026</text>
-    <text y="111" class="serif white" style="font-size:73px;letter-spacing:-1px">The blood-lapack journey</text>
-    <text y="166" class="white" style="font-size:26px">Could Blood support a statistical system like Rustata? We began</text>
-    <text y="202" class="white" style="font-size:26px">with the matrix calculations needed to fit a regression.</text>
-  </g>
-  <g transform="translate(990 63)">
-    <g fill="#285264" stroke="#609799" stroke-width="1.3">
-      <use xlink:href="#row" x="0" y="46"/>
-      <use xlink:href="#row" x="-31" y="61.5"/>
-      <use xlink:href="#row" x="-62" y="77"/>
-      <use xlink:href="#row" x="-93" y="92.5"/>
-    </g>
-    <g stroke="#85babe" stroke-width="1.3" stroke-dasharray="4 4">
-      <path d="M0 0v46M149 46.5v46M-93 46.5v46M56 93v46"/>
-    </g>
-    <g fill="#34707c">
-      <use xlink:href="#row"/>
-      <use xlink:href="#row" x="-31" y="15.5"/>
-      <use xlink:href="#row" x="-62" y="31"/>
-      <use xlink:href="#row" x="-93" y="46.5"/>
-    </g>
-    <g fill="#86d2c1">
-      <use xlink:href="#tile" x="-31" y="15.5"/>
-      <use xlink:href="#tile" x="-62" y="31"/>
-      <use xlink:href="#tile" x="-31" y="46.5"/>
-      <use xlink:href="#tile" x="-93" y="46.5"/>
-      <use xlink:href="#tile" x="-62" y="62"/>
-      <use xlink:href="#tile" x="-31" y="77.5"/>
-    </g>
-    <g fill="#f6c76c">
-      <use xlink:href="#tile"/><use xlink:href="#tile" y="31"/>
-      <use xlink:href="#tile" y="62"/><use xlink:href="#tile" y="93"/>
-    </g>
-  </g>
-
-  <!-- 01. Timings are from experiments/blocked, with columns as in docs/Blood.md. -->
-  <g transform="translate(0 261)">
-    <path class="rule" d="M62 384H1138"/>
-    <rect x="62" y="42" width="48" height="44" rx="5" fill="#bd382e"/>
-    <text class="nr" x="86" y="72">01</text>
-    <text class="serif phase" x="130" y="78">Build a baseline</text>
-    <path d="M86 86V319" fill="none" stroke="#d9af9f" stroke-width="2"/>
-    <g transform="translate(86 128)">
-      <use xlink:href="#step" y="-7"/>
-      <text class="ver" x="25">0.1.0</text><text class="what" x="127">Cholesky factorization</text>
-      <text class="why" x="127" y="27">Test pure Blood against native LAPACK.</text>
-    </g>
-    <g transform="translate(86 194)">
-      <use xlink:href="#step" y="-7"/>
-      <text class="ver" x="25">0.2.0</text><text class="what" x="127">Cholesky solves</text>
-      <text class="why" x="127" y="27">Try blocked updates with Blood BLAS.</text>
-    </g>
-    <g transform="translate(86 260)">
-      <use xlink:href="#step" y="-7"/>
-      <text class="ver" x="25">0.3.0</text><text class="what" x="127">LU with row pivots</text>
-      <text class="why" x="127" y="27">Reuse LU to solve with A or its transpose.</text>
-    </g>
-    <g transform="translate(86 326)">
-      <use xlink:href="#step" y="-7"/>
-      <text class="ver" x="25">0.4.0</text><text class="what" x="127">QR least squares</text>
-      <text class="why" x="127" y="27">All four f64 fits passed our NIST checks.</text>
-    </g>
-    <g transform="translate(676 0)">
-      <text class="tag teal" y="57">THE LIBRARY</text>
-      <text class="what" y="96">Can one kernel speed up all three?</text>
-      <text class="small muted" y="128">Blocked f64 factorizations  ·  512 × 512  ·  ms</text>
-      <text class="small muted" x="280" y="176" text-anchor="end">Release BLAS</text>
-      <text class="small teal" x="462" y="176" text-anchor="end">Newer BLAS</text>
-      <path class="rule" d="M0 187H462M0 288H462"/>
-      <text y="215">Cholesky</text><text class="time" x="280" y="215">32.34</text><text class="time teal" x="462" y="215">5.91</text>
-      <text y="246">LU</text><text class="time" x="280" y="246">50.96</text><text class="time teal" x="462" y="246">11.31</text>
-      <text y="277">QR</text><text class="time" x="280" y="277">223.83</text><text class="time teal" x="462" y="277">25.37</text>
-      <path fill="none" stroke="#08716f" stroke-width="2" d="M311 208h30l-6 -6m6 6 -6 6M311 239h30l-6 -6m6 6 -6 6M311 270h30l-6 -6m6 6 -6 6"/>
-      <text class="small" y="320">Only the Blood BLAS snapshot changed. Each</text>
-      <text class="small" y="346">routine uses its matrix multiply (GEMM).</text>
-    </g>
-  </g>
-
-  <!-- 02. tests/shared/src/refine_cases.blood, refine_fma -->
-  <g transform="translate(0 636)">
-    <path class="rule" d="M62 384H1138"/>
-    <rect x="62" y="42" width="48" height="44" rx="5" fill="#bd382e"/>
-    <text class="nr" x="86" y="72">02</text>
-    <text class="serif phase" x="130" y="78">Check the small numbers</text>
-    <path d="M86 86V319" fill="none" stroke="#d9af9f" stroke-width="2"/>
-    <g transform="translate(86 128)">
-      <use xlink:href="#step" y="-7"/>
-      <text class="ver" x="25">0.5.0</text><text class="what" x="127">Thin SVD</text>
-      <text class="why" x="127" y="27">Rotate column pairs in Jacobi sweeps.</text>
-    </g>
-    <g transform="translate(86 194)">
-      <use xlink:href="#step" y="-7"/>
-      <text class="ver" x="25">0.6.0</text><text class="what" x="127">Symmetric eigenproblems</text>
-      <text class="why" x="127" y="27">Reuse rotations. Test tiny eigenvalues.</text>
-    </g>
-    <g transform="translate(86 260)">
-      <use xlink:href="#step" y="-7"/>
-      <text class="ver" x="25">0.7.0</text><text class="what" x="127">Rank and pseudoinverses</text>
-      <text class="why" x="127" y="27">Vary the cutoff on a saved SVD.</text>
-    </g>
-    <g transform="translate(86 326)">
-      <use xlink:href="#step" y="-7"/>
-      <text class="ver" x="25">0.8.0</text><text class="what" x="127">Iterative refinement</text>
-      <text class="why" x="127" y="27">Use a better residual to correct a solve.</text>
-    </g>
-    <g transform="translate(676 0)">
-      <text class="tag teal" y="57">THE ARITHMETIC</text>
-      <text class="what" y="96">Can rounding hide a residual?</text>
-      <text class="small muted" y="128">Evaluate 1 − a × x in f64 with these inputs.</text>
-      <rect y="151" width="462" height="54" rx="4" fill="#e2ece5"/>
-      <text class="serif" x="231" y="186" text-anchor="middle" style="font-size:28px">a = 1 + 2<tspan dy="-10" font-size="18">−27</tspan><tspan dy="10" dx="48">x = 1 − 2</tspan><tspan dy="-10" font-size="18">−27</tspan></text>
-      <path class="rule" d="M218 222V287"/>
-      <text class="small" x="105" y="236" text-anchor="middle">Round product first</text>
-      <text class="small" x="342" y="236" text-anchor="middle">Fused multiply-add</text>
-      <text class="serif" x="105" y="284" text-anchor="middle" style="font-size:45px;fill:#a93228">0</text>
-      <text class="serif teal" x="342" y="284" text-anchor="middle" style="font-size:45px">2<tspan dy="-16" font-size="26">−54</tspan></text>
-      <text class="small" y="320">The fused operation recovered the exact result</text>
-      <text class="small" y="346">in the VM, native Linux and WebAssembly.</text>
-    </g>
-  </g>
-
-  <!-- 03. experiments/eigen/linux-x64.json, f64 n=128 vectors, 31 px per ms -->
-  <g transform="translate(0 1011)">
-    <path class="rule" d="M62 452H1138"/>
-    <rect x="62" y="42" width="48" height="44" rx="5" fill="#bd382e"/>
-    <text class="nr" x="86" y="72">03</text>
-    <text class="serif phase" x="130" y="78">Explain the speed gap</text>
-    <path d="M86 86V385" fill="none" stroke="#d9af9f" stroke-width="2"/>
-    <g transform="translate(86 128)">
-      <use xlink:href="#step" y="-7"/>
-      <text class="ver" x="25">0.9.0</text><text class="what" x="127">Cholesky panels</text>
-      <text class="why" x="127" y="27">Pack rows for independent updates.</text>
-    </g>
-    <g transform="translate(86 194)">
-      <use xlink:href="#step" y="-7"/>
-      <text class="ver" x="25">0.10.0</text><text class="what" x="127">Packed LU</text>
-      <text class="why" x="127" y="27">Keep each entry’s subtraction order.</text>
-    </g>
-    <g transform="translate(86 260)">
-      <use xlink:href="#step" y="-7"/>
-      <text class="ver" x="25">0.11.0</text><text class="what" x="127">QR panels</text>
-      <text class="why" x="127" y="27">Vectorize across neighboring columns.</text>
-    </g>
-    <g transform="translate(86 326)">
-      <use xlink:href="#step" y="-7"/>
-      <text class="ver" x="25">0.12.0</text><text class="what" x="127">Fused SVD updates</text>
-      <text class="why" x="127" y="27">Rotate and measure in a single pass.</text>
-    </g>
-    <g transform="translate(86 392)">
-      <use xlink:href="#step" y="-7"/>
-      <text class="ver" x="25">0.13.0</text><text class="what" x="127">Shifted QL</text>
-      <text class="why" x="127" y="27">Reduce to three diagonals, then iterate.</text>
-    </g>
-    <g transform="translate(676 0)">
-      <text class="tag teal" y="57">THE ALGORITHM</text>
-      <text class="what" y="96">How much did the method matter?</text>
-      <text class="small muted" y="128">Symmetric eigenpairs  ·  f64  ·  128 × 128  ·  ms</text>
-      <text y="173">SIMD Jacobi</text><text class="time" x="462" y="173">14.406</text>
-      <rect y="183" width="446.57" height="12" fill="#496774"/>
-      <text y="223">Tiled Jacobi</text><text class="time" x="462" y="223">10.585</text>
-      <rect y="233" width="328.13" height="12" fill="#496774"/>
-      <text class="teal" y="273" font-weight="bold">Shifted QL</text><text class="time teal" x="462" y="273">1.633</text>
-      <rect y="283" width="50.62" height="12" fill="#08716f"/>
-      <text y="323">Native SYEVD</text><text class="time" x="462" y="323">1.370</text>
-      <rect y="333" width="42.45" height="12" fill="#bf7d0e"/>
-      <text class="small" y="387">Compared with SIMD Jacobi, tiling gave <tspan font-weight="bold">1.36×</tspan>.</text>
-      <text class="small" y="413">QL gave <tspan font-weight="bold" class="teal">8.82×</tspan> and needed more workspace.</text>
-    </g>
-  </g>
-
-  <!-- 04. experiments/simd/repro/issue.md, Clang 19.1.7, 128 element pairs -->
-  <g transform="translate(0 1463)">
-    <rect x="62" y="42" width="48" height="44" rx="5" fill="#bd382e"/>
-    <text class="nr" x="86" y="72">04</text>
-    <text class="serif phase" x="130" y="78">Trace the loop</text>
-    <path d="M86 86V121" fill="none" stroke="#d9af9f" stroke-width="2"/>
-    <g transform="translate(86 128)">
-      <use xlink:href="#step" y="-7"/>
-      <text class="ver" x="25">0.14.0</text><text class="what" x="127">Checked SIMD</text>
-    </g>
-    <text class="why" x="72" y="176">We gave QL explicit row bounds and SVD</text>
-    <text class="why" x="72" y="205">checked column views. In a separate timing run,</text>
-    <text class="why" x="72" y="234">both showed a <tspan font-weight="bold" class="teal">1.24×</tspan> speedup over 0.13.0 at</text>
-    <text class="why" x="72" y="263">128 × 128 in f64 with vectors. Blood SVD</text>
-    <text class="why" x="72" y="292">still took 4.39× the native GESDD time.</text>
-    <g transform="translate(676 0)">
-      <text class="tag teal" y="57">THE COMPILER</text>
-      <text class="what" y="96">Did the SIMD loop actually run?</text>
-      <text class="small muted" y="128">Two-row rotation  ·  128 pairs  ·  Clang 19.1.7</text>
-      <text class="mono" y="174" font-weight="bold">a[n+i] twice</text>
-      <text x="462" y="174" text-anchor="end" class="small">128 scalar pairs</text>
-      <use xlink:href="#sixtyfour" y="187"/><use xlink:href="#sixtyfour" y="206"/>
-      <text class="mono" y="260" font-weight="bold">let k = n+i</text>
-      <text x="462" y="260" text-anchor="end" class="small">31 groups of 4 + 4 scalar pairs</text>
-      <use xlink:href="#first12" y="273"/><use xlink:href="#packed" x="348" y="273"/>
-      <use xlink:href="#first12" y="292"/><use xlink:href="#pack" x="348" y="292"/>
-      <use xlink:href="#pack" x="377" y="292"/><use xlink:href="#pack" x="406" y="292"/>
-      <use xlink:href="#four" x="435" y="292"/>
-    </g>
-  </g>
-
-  <!-- Benchmark table from evidence/journey-linux-x64.json.
-       Bars use 30 px per unit. The vertical line marks equal times.
-       Ratios compare optimized Blood and native medians before display rounding. -->
-  <g transform="translate(0 1820)">
-    <rect width="1200" height="512" fill="#e4ede7"/>
-    <text x="62" y="60" class="serif phase">Optimized Blood vs native LAPACK</text>
-    <text x="1138" y="55" text-anchor="end" class="tag teal">F64   /   SQUARE MATRICES</text>
-    <text x="62" y="100">The examples above use earlier studies. This 0.15.0 run times the same solvers as 0.14.0.</text>
-    <text x="62" y="130" class="small muted">AMD EPYC 9V74  ·  Linux x86-64  ·  Clang 19.1.7  ·  LAPACKE 3.12.1 with OpenBLAS 0.3.29  ·  one thread requested</text>
-    <g font-weight="bold">
-      <text x="62" y="179" class="small">Problem</text>
-      <text x="256" y="179" class="small">Blood provider</text>
-      <text x="434" y="179" class="small">Native call</text>
-      <g text-anchor="end">
-        <text x="613" y="179" class="small">n</text>
-        <text x="750" y="179" class="small">Blood ms</text>
-        <text x="898" y="179" class="small">Native ms</text>
-        <text x="1138" y="179" class="small">Blood / native</text>
-      </g>
-    </g>
-    <path d="M62 191H1138M62 437H1138" stroke="#68877d" stroke-width="1.5"/>
-    <path d="M62 232H1138M62 273H1138M62 314H1138M62 355H1138M62 396H1138" stroke="#c7d6ce"/>
-    <g transform="translate(0 219)">
-      <text x="62" font-weight="bold">Cholesky</text>
-      <text class="mono" x="256">Panel</text><text class="mono" x="434">POTRF</text>
-      <text class="mono" x="613" text-anchor="end">512</text>
-      <text class="time" x="750">3.718</text><text class="time" x="898">2.110</text>
-      <rect x="930" y="-13" width="52.86" height="11" fill="#08716f"/>
-      <text class="time teal" x="1138">1.76×</text>
-    </g>
-    <g transform="translate(0 260)">
-      <text x="62" font-weight="bold">Pivoted LU</text>
-      <text class="mono" x="256">LuPanel</text><text class="mono" x="434">GETRF</text>
-      <text class="mono" x="613" text-anchor="end">512</text>
-      <text class="time" x="750">5.323</text><text class="time" x="898">7.495</text>
-      <rect x="930" y="-13" width="21.31" height="11" fill="#08716f"/>
-      <text class="time teal" x="1138">0.71×</text>
-    </g>
-    <g transform="translate(0 301)">
-      <text x="62" font-weight="bold">QR</text>
-      <text class="mono" x="256">QrPanel</text><text class="mono" x="434">GEQRF</text>
-      <text class="mono" x="613" text-anchor="end">512</text>
-      <text class="time" x="750">19.105</text><text class="time" x="898">12.026</text>
-      <rect x="930" y="-13" width="47.66" height="11" fill="#08716f"/>
-      <text class="time teal" x="1138">1.59×</text>
-    </g>
-    <g transform="translate(0 342)">
-      <text x="62" font-weight="bold">Pivoted QR</text>
-      <text class="mono" x="256">QrPanel</text><text class="mono" x="434">GEQP3</text>
-      <text class="mono" x="613" text-anchor="end">256</text>
-      <text class="time" x="750">4.636</text><text class="time" x="898">2.416</text>
-      <rect x="930" y="-13" width="57.57" height="11" fill="#08716f"/>
-      <text class="time teal" x="1138">1.92×</text>
-    </g>
-    <g transform="translate(0 383)">
-      <text x="62" font-weight="bold">Thin SVD</text>
-      <text class="mono" x="256">SvdFast</text><text class="mono" x="434">GESDD</text>
-      <text class="mono" x="613" text-anchor="end">128</text>
-      <text class="time" x="750">8.783</text><text class="time" x="898">2.408</text>
-      <rect x="930" y="-13" width="109.44" height="11" fill="#08716f"/>
-      <text class="time teal" x="1138">3.65×</text>
-    </g>
-    <g transform="translate(0 424)">
-      <text x="62" font-weight="bold">Eigenpairs</text>
-      <text class="mono" x="256">EigenQl</text><text class="mono" x="434">SYEVD</text>
-      <text class="mono" x="613" text-anchor="end">128</text>
-      <text class="time" x="750">1.261</text><text class="time" x="898">1.210</text>
-      <rect x="930" y="-13" width="31.26" height="11" fill="#08716f"/>
-      <text class="time teal" x="1138">1.04×</text>
-    </g>
-    <path d="M960 192V436" stroke="#112c38" stroke-width="1.8"/>
-    <text x="62" y="467" class="small">Medians of 11 calls after 3 warmups. Cholesky uses the lower triangle. SVD and eigenpairs include vectors.</text>
-    <text x="62" y="494" class="small">The line marks equal time. Lower favors Blood. Native LU spanned 6.24–52.48 ms. Eigenpair timings overlapped.</text>
-  </g>
-
-  <g transform="translate(0 2332)">
-    <rect width="1200" height="196" fill="#112c38"/>
-    <text class="tag gold" x="62" y="40">A QUESTION FOR BLOOD MAINTAINERS</text>
-    <text class="serif white" x="62" y="84" style="font-size:34px">Can the store reuse the index checked for the load?</text>
-    <text x="62" y="122" class="small white">Count the loop iterations, check the answers, then time the solver. Each test answers a different question.</text>
-    <text x="62" y="161" class="mono small gold">github.com/nsram/blood-lapack</text>
-    <text x="1138" y="161" text-anchor="end" class="mono small white">docs/Blood.md   ·   experiments/simd/repro/issue.md</text>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="3960" viewBox="0 0 1020 3960" role="img" aria-labelledby="title desc">
+<title id="title">The blood-lapack journey | 15 releases</title>
+<desc id="desc">Releases 0.1.0 to 0.4.0. Cholesky, LU and QR, the blocked BLAS comparison and four NIST regression tests. Releases 0.5.0 to 0.8.0. SVD, symmetric eigenpairs, numerical rank and iterative refinement. Two examples show why small quantities matter. Releases 0.9.0 to 0.15.0. Single-thread optimizations, a SIMD reproducer, six optimized Blood and native LAPACK comparisons and three issues for Blood maintainers.</desc>
+<g id="page1">
+<rect x="0" y="0" width="1020" height="1320" rx="0" fill="#f9f7f1"/>
+<rect x="0" y="0" width="1020" height="200" rx="0" fill="#102d39"/>
+<path d="M64 22 c -3 11 -11 14 -11 21 a11 11 0 0 0 22 0 c0 -7 -8 -10 -11 -21 Z" fill="#ef7055"/>
+<text x="90" y="44" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="17" font-weight="700" letter-spacing="1.55" fill="#ffcc72">THE BLOOD-LAPACK JOURNEY   /   01 OF 03    ·    0.1.0 – 0.4.0</text>
+<text x="52" y="109" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="53" font-weight="700" letter-spacing="0" fill="#ffffff">From BLAS to regression</text>
+<text x="54" y="148" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#f6f9f9">Could Blood fit regressions like Rustata? We had BLAS for</text>
+<text x="54" y="178" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#f6f9f9">matrix products. We built LAPACK to solve the equations.</text>
+<path d="M868 73 L890 84 L868 95 L846 84 Z" fill="#214d5c" stroke="#4d7984" stroke-width="1"/>
+<path d="M892 85 L914 96 L892 107 L870 96 Z" fill="#183e4c" stroke="#4d7984" stroke-width="1"/>
+<path d="M916 97 L938 108 L916 119 L894 108 Z" fill="#183e4c" stroke="#4d7984" stroke-width="1"/>
+<path d="M940 109 L962 120 L940 131 L918 120 Z" fill="#183e4c" stroke="#4d7984" stroke-width="1"/>
+<path d="M844 85 L866 96 L844 107 L822 96 Z" fill="#214d5c" stroke="#4d7984" stroke-width="1"/>
+<path d="M868 97 L890 108 L868 119 L846 108 Z" fill="#214d5c" stroke="#4d7984" stroke-width="1"/>
+<path d="M892 109 L914 120 L892 131 L870 120 Z" fill="#183e4c" stroke="#4d7984" stroke-width="1"/>
+<path d="M916 121 L938 132 L916 143 L894 132 Z" fill="#183e4c" stroke="#4d7984" stroke-width="1"/>
+<path d="M820 97 L842 108 L820 119 L798 108 Z" fill="#214d5c" stroke="#4d7984" stroke-width="1"/>
+<path d="M844 109 L866 120 L844 131 L822 120 Z" fill="#214d5c" stroke="#4d7984" stroke-width="1"/>
+<path d="M868 121 L890 132 L868 143 L846 132 Z" fill="#214d5c" stroke="#4d7984" stroke-width="1"/>
+<path d="M892 133 L914 144 L892 155 L870 144 Z" fill="#183e4c" stroke="#4d7984" stroke-width="1"/>
+<path d="M796 109 L818 120 L796 131 L774 120 Z" fill="#214d5c" stroke="#4d7984" stroke-width="1"/>
+<path d="M820 121 L842 132 L820 143 L798 132 Z" fill="#214d5c" stroke="#4d7984" stroke-width="1"/>
+<path d="M844 133 L866 144 L844 155 L822 144 Z" fill="#214d5c" stroke="#4d7984" stroke-width="1"/>
+<path d="M868 145 L890 156 L868 167 L846 156 Z" fill="#214d5c" stroke="#4d7984" stroke-width="1"/>
+<path d="M868 27 L890 38 L868 49 L846 38 Z" fill="#ffcc72" stroke="#102d39" stroke-width="1"/>
+<path d="M892 39 L914 50 L892 61 L870 50 Z" fill="#306575" stroke="#102d39" stroke-width="1"/>
+<path d="M916 51 L938 62 L916 73 L894 62 Z" fill="#306575" stroke="#102d39" stroke-width="1"/>
+<path d="M940 63 L962 74 L940 85 L918 74 Z" fill="#306575" stroke="#102d39" stroke-width="1"/>
+<path d="M844 39 L866 50 L844 61 L822 50 Z" fill="#83d5c4" stroke="#102d39" stroke-width="1"/>
+<path d="M868 51 L890 62 L868 73 L846 62 Z" fill="#ffcc72" stroke="#102d39" stroke-width="1"/>
+<path d="M892 63 L914 74 L892 85 L870 74 Z" fill="#306575" stroke="#102d39" stroke-width="1"/>
+<path d="M916 75 L938 86 L916 97 L894 86 Z" fill="#306575" stroke="#102d39" stroke-width="1"/>
+<path d="M820 51 L842 62 L820 73 L798 62 Z" fill="#83d5c4" stroke="#102d39" stroke-width="1"/>
+<path d="M844 63 L866 74 L844 85 L822 74 Z" fill="#83d5c4" stroke="#102d39" stroke-width="1"/>
+<path d="M868 75 L890 86 L868 97 L846 86 Z" fill="#ffcc72" stroke="#102d39" stroke-width="1"/>
+<path d="M892 87 L914 98 L892 109 L870 98 Z" fill="#306575" stroke="#102d39" stroke-width="1"/>
+<path d="M796 63 L818 74 L796 85 L774 74 Z" fill="#83d5c4" stroke="#102d39" stroke-width="1"/>
+<path d="M820 75 L842 86 L820 97 L798 86 Z" fill="#83d5c4" stroke="#102d39" stroke-width="1"/>
+<path d="M844 87 L866 98 L844 109 L822 98 Z" fill="#83d5c4" stroke="#102d39" stroke-width="1"/>
+<path d="M868 99 L890 110 L868 121 L846 110 Z" fill="#ffcc72" stroke="#102d39" stroke-width="1"/>
+<path d="M774 77 L774 81" fill="none" stroke="#7298a1" stroke-width="1.7"/>
+<path d="M774 86 L774 90" fill="none" stroke="#7298a1" stroke-width="1.7"/>
+<path d="M774 95 L774 99" fill="none" stroke="#7298a1" stroke-width="1.7"/>
+<path d="M774 104 L774 108" fill="none" stroke="#7298a1" stroke-width="1.7"/>
+<path d="M774 113 L774 117" fill="none" stroke="#7298a1" stroke-width="1.7"/>
+<path d="M962 77 L962 81" fill="none" stroke="#7298a1" stroke-width="1.7"/>
+<path d="M962 86 L962 90" fill="none" stroke="#7298a1" stroke-width="1.7"/>
+<path d="M962 95 L962 99" fill="none" stroke="#7298a1" stroke-width="1.7"/>
+<path d="M962 104 L962 108" fill="none" stroke="#7298a1" stroke-width="1.7"/>
+<path d="M962 113 L962 117" fill="none" stroke="#7298a1" stroke-width="1.7"/>
+<path d="M868 124 L868 128" fill="none" stroke="#7298a1" stroke-width="1.7"/>
+<path d="M868 133 L868 137" fill="none" stroke="#7298a1" stroke-width="1.7"/>
+<path d="M868 142 L868 146" fill="none" stroke="#7298a1" stroke-width="1.7"/>
+<path d="M868 151 L868 155" fill="none" stroke="#7298a1" stroke-width="1.7"/>
+<path d="M868 160 L868 164" fill="none" stroke="#7298a1" stroke-width="1.7"/>
+<text x="54" y="240" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" letter-spacing="1.55" fill="#006e69">01   /   FOUNDATIONS</text>
+<text x="966" y="240" text-anchor="end" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="0" fill="#385965">Blood 0.0.28   ·   f32 and f64</text>
+<path d="M62 278 L62 552" fill="none" stroke="#d99887" stroke-width="2.5"/>
+<text x="88" y="286" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="23" font-weight="700" letter-spacing="0" fill="#b6352a">0.1.0</text>
+<circle cx="62" cy="278" r="6" fill="#f9f7f1" stroke="#b6352a" stroke-width="3"/>
+<text x="201" y="286" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="26" font-weight="700" letter-spacing="0" fill="#112f3b">Cholesky factorization</text>
+<text x="201" y="318" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#385965">We tested scalar Blood against OpenBLAS and Apple Accelerate.</text>
+<text x="88" y="377" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="23" font-weight="700" letter-spacing="0" fill="#b6352a">0.2.0</text>
+<circle cx="62" cy="369" r="6" fill="#f9f7f1" stroke="#b6352a" stroke-width="3"/>
+<text x="201" y="377" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="26" font-weight="700" letter-spacing="0" fill="#112f3b">Cholesky solves</text>
+<text x="201" y="409" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#385965">We used Blood’s GEMM and local SYRK and TRSM for blocked updates.</text>
+<text x="88" y="468" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="23" font-weight="700" letter-spacing="0" fill="#b6352a">0.3.0</text>
+<circle cx="62" cy="460" r="6" fill="#f9f7f1" stroke="#b6352a" stroke-width="3"/>
+<text x="201" y="468" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="26" font-weight="700" letter-spacing="0" fill="#112f3b">LU with row pivoting</text>
+<text x="201" y="500" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#385965">The same factors solve systems with A or its transpose.</text>
+<text x="88" y="559" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="23" font-weight="700" letter-spacing="0" fill="#b6352a">0.4.0</text>
+<circle cx="62" cy="551" r="6" fill="#f9f7f1" stroke="#b6352a" stroke-width="3"/>
+<text x="201" y="559" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="26" font-weight="700" letter-spacing="0" fill="#112f3b">QR and least squares</text>
+<text x="201" y="591" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#385965">Column pivoting brought us back to the original regression problem.</text>
+<rect x="0" y="632" width="1020" height="378" rx="0" fill="#e1eee8"/>
+<text x="54" y="672" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" letter-spacing="1.55" fill="#006e69">THE FIRST PERFORMANCE EXPERIMENT</text>
+<text x="53" y="721" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="37" font-weight="700" letter-spacing="0" fill="#112f3b">What changed with a faster matrix multiply?</text>
+<text x="54" y="757" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="21" font-weight="400" letter-spacing="0" fill="#385965">We swapped the Blood BLAS version and kept the blocked algorithms and compiler fixed.</text>
+<text x="54" y="801" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="0" fill="#385965">Factorization</text>
+<text x="444" y="801" text-anchor="end" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="0" fill="#385965">Scalar Blood</text>
+<text x="633" y="801" text-anchor="end" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="0" fill="#385965">Release BLAS</text>
+<text x="809" y="801" text-anchor="end" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="0" fill="#385965">Newer BLAS</text>
+<text x="963" y="801" text-anchor="end" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="0" fill="#385965">Native</text>
+<path d="M54 813 L966 813" fill="none" stroke="#8fafa8" stroke-width="1.8"/>
+<text x="54" y="847" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="23" font-weight="700" letter-spacing="0" fill="#112f3b">Lower Cholesky</text>
+<text x="444" y="847" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="24" font-weight="700" letter-spacing="0" fill="#112f3b">24.73</text>
+<text x="633" y="847" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="24" font-weight="700" letter-spacing="0" fill="#112f3b">32.34</text>
+<text x="809" y="847" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="24" font-weight="700" letter-spacing="0" fill="#006e69">5.91</text>
+<text x="963" y="847" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="24" font-weight="700" letter-spacing="0" fill="#112f3b">3.25</text>
+<path d="M653 839 L683 839" fill="none" stroke="#006e69" stroke-width="2.5"/>
+<path d="M676 832 L683 839 L676 846" fill="none" stroke="#006e69" stroke-width="2.5"/>
+<path d="M54 859 L966 859" fill="none" stroke="#bad1cb" stroke-width="1.5"/>
+<text x="54" y="892" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="23" font-weight="700" letter-spacing="0" fill="#112f3b">Pivoted LU</text>
+<text x="444" y="892" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="24" font-weight="700" letter-spacing="0" fill="#112f3b">38.51</text>
+<text x="633" y="892" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="24" font-weight="700" letter-spacing="0" fill="#112f3b">50.96</text>
+<text x="809" y="892" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="24" font-weight="700" letter-spacing="0" fill="#006e69">11.31</text>
+<text x="963" y="892" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="24" font-weight="700" letter-spacing="0" fill="#112f3b">7.64</text>
+<path d="M653 884 L683 884" fill="none" stroke="#006e69" stroke-width="2.5"/>
+<path d="M676 877 L683 884 L676 891" fill="none" stroke="#006e69" stroke-width="2.5"/>
+<path d="M54 904 L966 904" fill="none" stroke="#bad1cb" stroke-width="1.5"/>
+<text x="54" y="937" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="23" font-weight="700" letter-spacing="0" fill="#112f3b">Unpivoted QR</text>
+<text x="444" y="937" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="24" font-weight="700" letter-spacing="0" fill="#112f3b">71.97</text>
+<text x="633" y="937" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="24" font-weight="700" letter-spacing="0" fill="#112f3b">223.83</text>
+<text x="809" y="937" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="24" font-weight="700" letter-spacing="0" fill="#006e69">25.37</text>
+<text x="963" y="937" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="24" font-weight="700" letter-spacing="0" fill="#112f3b">13.54</text>
+<path d="M653 929 L683 929" fill="none" stroke="#006e69" stroke-width="2.5"/>
+<path d="M676 922 L683 929 L676 936" fill="none" stroke="#006e69" stroke-width="2.5"/>
+<path d="M54 949 L966 949" fill="none" stroke="#bad1cb" stroke-width="1.5"/>
+<text x="54" y="986" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="19" font-weight="400" letter-spacing="0" fill="#385965">Median ms  ·  f64  ·  512 × 512  ·  Linux x86-64  ·  One thread requested  ·  Separate study per row</text>
+<text x="53" y="1065" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="31" font-weight="700" letter-spacing="0" fill="#112f3b">With the newer BLAS, all three beat their scalar versions.</text>
+<text x="54" y="1104" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#385965">With the release BLAS, all three took longer. QR gained the most from the switch.</text>
+<path d="M54 1137 L966 1137" fill="none" stroke="#c7d6d1" stroke-width="1.5"/>
+<text x="54" y="1175" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" letter-spacing="1.55" fill="#006e69">INDEPENDENT CHECK</text>
+<text x="54" y="1213" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="28" font-weight="700" letter-spacing="0" fill="#006e69">4 of 4 NIST fits</text>
+<text x="340" y="1175" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="20" font-weight="400" letter-spacing="0" fill="#112f3b">Norris, Pontius, Longley and Wampler2 passed with pivoted QR.</text>
+<text x="340" y="1211" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="20" font-weight="400" letter-spacing="0" fill="#385965">The largest relative coefficient error was 1.46 × 10⁻¹¹ on Longley.</text>
+<rect x="0" y="1260" width="1020" height="60" rx="0" fill="#102d39"/>
+<text x="54" y="1297" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="19" font-weight="700" letter-spacing="0" fill="#ffcc72">github.com/nsram/blood-lapack</text>
+<text x="966" y="1297" text-anchor="end" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" letter-spacing="1.55" fill="#ffffff">FOUNDATIONS    /    01</text>
+</g>
+<g id="page2">
+<rect x="0" y="1320" width="1020" height="1320" rx="0" fill="#f9f7f1"/>
+<rect x="0" y="1320" width="1020" height="200" rx="0" fill="#102d39"/>
+<path d="M64 1342 c -3 11 -11 14 -11 21 a11 11 0 0 0 22 0 c0 -7 -8 -10 -11 -21 Z" fill="#ef7055"/>
+<text x="90" y="1364" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="17" font-weight="700" letter-spacing="1.55" fill="#ffcc72">THE BLOOD-LAPACK JOURNEY   /   02 OF 03    ·    0.5.0 – 0.8.0</text>
+<text x="52" y="1429" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="53" font-weight="700" letter-spacing="0" fill="#ffffff">When small numbers matter</text>
+<text x="54" y="1468" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#f6f9f9">Choosing a rank can discard a direction. Rounding a product</text>
+<text x="54" y="1498" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#f6f9f9">can hide a residual. Both decisions affect the solution.</text>
+<path d="M779 1351 L949 1351" fill="none" stroke="#25505e" stroke-width="1.5"/>
+<path d="M796 1342 L796 1496" fill="none" stroke="#25505e" stroke-width="1.5"/>
+<path d="M779 1385 L949 1385" fill="none" stroke="#25505e" stroke-width="1.5"/>
+<path d="M830 1342 L830 1496" fill="none" stroke="#25505e" stroke-width="1.5"/>
+<path d="M779 1419 L949 1419" fill="none" stroke="#25505e" stroke-width="1.5"/>
+<path d="M864 1342 L864 1496" fill="none" stroke="#25505e" stroke-width="1.5"/>
+<path d="M779 1453 L949 1453" fill="none" stroke="#25505e" stroke-width="1.5"/>
+<path d="M898 1342 L898 1496" fill="none" stroke="#25505e" stroke-width="1.5"/>
+<path d="M779 1487 L949 1487" fill="none" stroke="#25505e" stroke-width="1.5"/>
+<path d="M932 1342 L932 1496" fill="none" stroke="#25505e" stroke-width="1.5"/>
+<path d="M919.344 1379.49 L921.014 1381.94 L922.577 1384.46 L924.027 1387.05 L925.364 1389.7 L926.583 1392.4 L927.684 1395.16 L928.663 1397.96 L929.519 1400.8 L930.251 1403.68 L930.856 1406.58 L931.334 1409.51 L931.684 1412.45 L931.905 1415.41 L931.997 1418.38 L931.96 1421.35 L931.793 1424.31 L931.497 1427.26 L931.072 1430.2 L930.52 1433.11 L929.841 1436 L929.037 1438.85 L928.109 1441.67 L927.059 1444.45 L925.889 1447.17 L924.601 1449.85 L923.198 1452.46 L921.682 1455.01 L920.056 1457.49 L918.324 1459.9 L916.488 1462.23 L914.552 1464.48 L912.52 1466.64 L910.396 1468.71 L908.184 1470.69 L905.887 1472.57 L903.51 1474.34 L901.059 1476.01 L898.537 1477.58 L895.949 1479.03 L893.3 1480.36 L890.595 1481.58 L887.84 1482.68 L885.04 1483.66 L882.199 1484.52 L879.324 1485.25 L876.419 1485.86 L873.491 1486.33 L870.545 1486.68 L867.587 1486.91 L864.621 1487 L861.655 1486.96 L858.692 1486.79 L855.74 1486.5 L852.804 1486.07 L849.889 1485.52 L847.001 1484.84 L844.145 1484.04 L841.327 1483.11 L838.552 1482.06 L835.826 1480.89 L833.153 1479.6 L830.539 1478.2 L827.989 1476.68 L825.507 1475.06 L823.099 1473.32 L820.768 1471.49 L818.52 1469.55 L816.358 1467.52 L814.287 1465.4 L812.31 1463.18 L810.432 1460.89 L808.656 1458.51 L806.986 1456.06 L805.423 1453.54 L803.973 1450.95 L802.636 1448.3 L801.417 1445.6 L800.316 1442.84 L799.337 1440.04 L798.481 1437.2 L797.749 1434.32 L797.144 1431.42 L796.666 1428.49 L796.316 1425.55 L796.095 1422.59 L796.003 1419.62 L796.04 1416.65 L796.207 1413.69 L796.503 1410.74 L796.928 1407.8 L797.48 1404.89 L798.159 1402 L798.963 1399.15 L799.891 1396.33 L800.941 1393.55 L802.111 1390.83 L803.399 1388.15 L804.802 1385.54 L806.318 1382.99 L807.944 1380.51 L809.676 1378.1 L811.512 1375.77 L813.448 1373.52 L815.48 1371.36 L817.604 1369.29 L819.816 1367.31 L822.113 1365.43 L824.49 1363.66 L826.941 1361.99 L829.463 1360.42 L832.051 1358.97 L834.7 1357.64 L837.405 1356.42 L840.16 1355.32 L842.96 1354.34 L845.801 1353.48 L848.676 1352.75 L851.581 1352.14 L854.509 1351.67 L857.455 1351.32 L860.413 1351.09 L863.379 1351 L866.345 1351.04 L869.308 1351.21 L872.26 1351.5 L875.196 1351.93 L878.111 1352.48 L880.999 1353.16 L883.855 1353.96 L886.673 1354.89 L889.448 1355.94 L892.174 1357.11 L894.847 1358.4 L897.461 1359.8 L900.011 1361.32 L902.493 1362.94 L904.901 1364.68 L907.232 1366.51 L909.48 1368.45 L911.642 1370.48 L913.713 1372.6 L915.69 1374.82 L917.568 1377.11 Z" fill="none" stroke="#568492" stroke-width="2"/>
+<path d="M948.643 1358.57 L949.399 1359.8 L949.992 1361.14 L950.422 1362.59 L950.687 1364.15 L950.787 1365.82 L950.722 1367.58 L950.492 1369.45 L950.097 1371.4 L949.538 1373.45 L948.816 1375.58 L947.933 1377.8 L946.89 1380.1 L945.69 1382.47 L944.334 1384.91 L942.825 1387.41 L941.165 1389.97 L939.36 1392.59 L937.41 1395.26 L935.321 1397.98 L933.096 1400.73 L930.739 1403.52 L928.256 1406.34 L925.65 1409.18 L922.927 1412.05 L920.092 1414.92 L917.15 1417.8 L914.106 1420.69 L910.968 1423.57 L907.739 1426.44 L904.428 1429.3 L901.04 1432.14 L897.581 1434.96 L894.058 1437.74 L890.478 1440.49 L886.848 1443.2 L883.174 1445.86 L879.464 1448.47 L875.724 1451.02 L871.962 1453.52 L868.185 1455.94 L864.399 1458.3 L860.614 1460.58 L856.834 1462.79 L853.068 1464.91 L849.323 1466.94 L845.606 1468.88 L841.924 1470.73 L838.284 1472.47 L834.692 1474.12 L831.157 1475.66 L827.684 1477.09 L824.281 1478.42 L820.952 1479.63 L817.706 1480.72 L814.548 1481.7 L811.484 1482.55 L808.52 1483.29 L805.662 1483.9 L802.915 1484.39 L800.284 1484.76 L797.774 1485 L795.39 1485.12 L793.137 1485.11 L791.019 1484.97 L789.04 1484.71 L787.203 1484.32 L785.513 1483.81 L783.972 1483.17 L782.584 1482.42 L781.35 1481.54 L780.274 1480.54 L779.357 1479.43 L778.601 1478.2 L778.008 1476.86 L777.578 1475.41 L777.313 1473.85 L777.213 1472.18 L777.278 1470.42 L777.508 1468.55 L777.903 1466.6 L778.462 1464.55 L779.184 1462.42 L780.067 1460.2 L781.11 1457.9 L782.31 1455.53 L783.666 1453.09 L785.175 1450.59 L786.835 1448.03 L788.64 1445.41 L790.59 1442.74 L792.679 1440.02 L794.904 1437.27 L797.261 1434.48 L799.744 1431.66 L802.35 1428.82 L805.073 1425.95 L807.908 1423.08 L810.85 1420.2 L813.894 1417.31 L817.032 1414.43 L820.261 1411.56 L823.572 1408.7 L826.96 1405.86 L830.419 1403.04 L833.942 1400.26 L837.522 1397.51 L841.152 1394.8 L844.826 1392.14 L848.536 1389.53 L852.276 1386.98 L856.038 1384.48 L859.815 1382.06 L863.601 1379.7 L867.386 1377.42 L871.166 1375.21 L874.932 1373.09 L878.677 1371.06 L882.394 1369.12 L886.076 1367.27 L889.716 1365.53 L893.308 1363.88 L896.843 1362.34 L900.316 1360.91 L903.719 1359.58 L907.048 1358.37 L910.294 1357.28 L913.452 1356.3 L916.516 1355.45 L919.48 1354.71 L922.338 1354.1 L925.085 1353.61 L927.716 1353.24 L930.226 1353 L932.61 1352.88 L934.863 1352.89 L936.981 1353.03 L938.96 1353.29 L940.797 1353.68 L942.487 1354.19 L944.028 1354.83 L945.416 1355.58 L946.65 1356.46 L947.726 1357.46 Z" fill="none" stroke="#83d5c4" stroke-width="3"/>
+<path d="M779.357 1479.43 L948.643 1358.57" fill="none" stroke="#ffcc72" stroke-width="2"/>
+<path d="M844.826 1392.14 L883.174 1445.86" fill="none" stroke="#83d5c4" stroke-width="2"/>
+<circle cx="779.3566405070965" cy="1479.4276566958797" r="5" fill="#ffcc72" stroke="none" stroke-width="0"/>
+<circle cx="844.8258397022689" cy="1392.1420109301364" r="5" fill="#83d5c4" stroke="none" stroke-width="0"/>
+<circle cx="948.6433594929035" cy="1358.5723433041203" r="5" fill="#ffcc72" stroke="none" stroke-width="0"/>
+<circle cx="883.1741602977311" cy="1445.8579890698636" r="5" fill="#83d5c4" stroke="none" stroke-width="0"/>
+<circle cx="864" cy="1419" r="4" fill="#ffffff" stroke="none" stroke-width="0"/>
+<text x="54" y="1560" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" letter-spacing="1.55" fill="#006e69">02   /   NUMERICAL ACCURACY</text>
+<text x="966" y="1560" text-anchor="end" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="0" fill="#385965">Blood 0.0.28   ·   f64 examples</text>
+<path d="M62 1598 L62 1862" fill="none" stroke="#d99887" stroke-width="2.5"/>
+<text x="88" y="1606" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="23" font-weight="700" letter-spacing="0" fill="#b6352a">0.5.0</text>
+<circle cx="62" cy="1598" r="6" fill="#f9f7f1" stroke="#b6352a" stroke-width="3"/>
+<text x="201" y="1606" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="26" font-weight="700" letter-spacing="0" fill="#112f3b">Thin singular value decomposition (SVD)</text>
+<text x="201" y="1638" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#385965">Jacobi rotations made pairs of columns orthogonal, one sweep at a time.</text>
+<text x="88" y="1694" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="23" font-weight="700" letter-spacing="0" fill="#b6352a">0.6.0</text>
+<circle cx="62" cy="1686" r="6" fill="#f9f7f1" stroke="#b6352a" stroke-width="3"/>
+<text x="201" y="1694" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="26" font-weight="700" letter-spacing="0" fill="#112f3b">Symmetric eigenvalues and eigenvectors</text>
+<text x="201" y="1726" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#385965">We reused rotations and tested how well tiny eigenvalues survived.</text>
+<text x="88" y="1782" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="23" font-weight="700" letter-spacing="0" fill="#b6352a">0.7.0</text>
+<circle cx="62" cy="1774" r="6" fill="#f9f7f1" stroke="#b6352a" stroke-width="3"/>
+<text x="201" y="1782" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="26" font-weight="700" letter-spacing="0" fill="#112f3b">Rank, pseudoinverses and minimum-norm solves</text>
+<text x="201" y="1814" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#385965">We could change the rank cutoff without computing another SVD.</text>
+<text x="88" y="1870" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="23" font-weight="700" letter-spacing="0" fill="#b6352a">0.8.0</text>
+<circle cx="62" cy="1862" r="6" fill="#f9f7f1" stroke="#b6352a" stroke-width="3"/>
+<text x="201" y="1870" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="26" font-weight="700" letter-spacing="0" fill="#112f3b">Iterative refinement</text>
+<text x="201" y="1902" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#385965">We reused the factors to correct a solution with a more accurate residual.</text>
+<rect x="0" y="1940" width="1020" height="321" rx="0" fill="#e1eee8"/>
+<text x="54" y="1978" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" letter-spacing="1.55" fill="#006e69">01   /   RANK SELECTION</text>
+<text x="53" y="2022" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="36" font-weight="700" letter-spacing="0" fill="#112f3b">Where should we set the rank cutoff?</text>
+<path d="M114 2041 L104 2041 L104 2102 L114 2102" fill="none" stroke="#112f3b" stroke-width="2.2"/>
+<path d="M190 2041 L200 2041 L200 2102 L190 2102" fill="none" stroke="#112f3b" stroke-width="2.2"/>
+<path d="M290 2041 L280 2041 L280 2102 L290 2102" fill="none" stroke="#112f3b" stroke-width="2.2"/>
+<path d="M327 2041 L337 2041 L337 2102 L327 2102" fill="none" stroke="#112f3b" stroke-width="2.2"/>
+<text x="54" y="2080" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="26" font-weight="700" letter-spacing="0" fill="#112f3b">A =</text>
+<text x="124" y="2066" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="26" font-weight="700" letter-spacing="0" fill="#112f3b">1</text>
+<text x="166" y="2066" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="26" font-weight="700" letter-spacing="0" fill="#112f3b">1</text>
+<text x="124" y="2095" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="26" font-weight="700" letter-spacing="0" fill="#112f3b">0</text>
+<text x="166" y="2095" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="26" font-weight="700" letter-spacing="0" fill="#112f3b">d</text>
+<text x="230" y="2080" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="26" font-weight="700" letter-spacing="0" fill="#112f3b">b =</text>
+<text x="302" y="2066" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="26" font-weight="700" letter-spacing="0" fill="#112f3b">0</text>
+<text x="302" y="2095" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="26" font-weight="700" letter-spacing="0" fill="#112f3b">d</text>
+<text x="386" y="2062" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#112f3b">With d = 1.5 × 10⁻⁶, the smaller singular value is about</text>
+<text x="386" y="2095" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#112f3b">7.5 × 10⁻⁷ of the larger one. We varied only the cutoff.</text>
+<path d="M54 2116 L966 2116" fill="none" stroke="#89aba4" stroke-width="1.5"/>
+<text x="54" y="2160" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="21" font-weight="700" letter-spacing="0" fill="#385965">Cutoff 10⁻⁶   /   rank 1</text>
+<text x="54" y="2212" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="32" font-weight="700" letter-spacing="0" fill="#006e69">Both coefficients near zero</text>
+<text x="548" y="2160" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="21" font-weight="700" letter-spacing="0" fill="#385965">Cutoff 10⁻⁸   /   rank 2</text>
+<text x="548" y="2212" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="32" font-weight="700" letter-spacing="0" fill="#006e69">Coefficients [−1, 1]</text>
+<path d="M510 2140 L510 2224" fill="none" stroke="#aac7bf" stroke-width="2"/>
+<text x="54" y="2308" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" letter-spacing="1.55" fill="#006e69">02   /   ITERATIVE REFINEMENT</text>
+<text x="53" y="2352" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="36" font-weight="700" letter-spacing="0" fill="#112f3b">How can a solver miss an error?</text>
+<text x="54" y="2393" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#385965">Compute 1 − (1 + 2⁻²⁷)(1 − 2⁻²⁷) in f64. Rounding the product first erases the residual.</text>
+<text x="54" y="2458" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="23" font-weight="700" letter-spacing="0" fill="#112f3b">Rounded product</text>
+<text x="452" y="2465" text-anchor="end" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="46" font-weight="700" letter-spacing="0" fill="#b6352a">0</text>
+<text x="526" y="2458" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="23" font-weight="700" letter-spacing="0" fill="#112f3b">Fused multiply-add</text>
+<text x="924" y="2465" text-anchor="end" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="46" font-weight="700" letter-spacing="0" fill="#006e69">2⁻⁵⁴</text>
+<path d="M54 2491 L966 2491" fill="none" stroke="#c7d6d1" stroke-width="1.5"/>
+<text x="54" y="2534" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="21" font-weight="400" letter-spacing="0" fill="#385965">Blood recovered the exact residual in the VM, on Linux and in Chromium via WebAssembly.</text>
+<rect x="0" y="2580" width="1020" height="60" rx="0" fill="#102d39"/>
+<text x="54" y="2617" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="19" font-weight="700" letter-spacing="0" fill="#ffcc72">github.com/nsram/blood-lapack</text>
+<text x="966" y="2617" text-anchor="end" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" letter-spacing="1.55" fill="#ffffff">NUMERICAL ACCURACY    /    02</text>
+</g>
+<g id="page3">
+<rect x="0" y="2640" width="1020" height="1320" rx="0" fill="#f9f7f1"/>
+<rect x="0" y="2640" width="1020" height="200" rx="0" fill="#102d39"/>
+<path d="M64 2662 c -3 11 -11 14 -11 21 a11 11 0 0 0 22 0 c0 -7 -8 -10 -11 -21 Z" fill="#ef7055"/>
+<text x="90" y="2684" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="17" font-weight="700" letter-spacing="1.55" fill="#ffcc72">THE BLOOD-LAPACK JOURNEY   /   03 OF 03    ·    0.9.0 – 0.15.0</text>
+<text x="52" y="2749" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="53" font-weight="700" letter-spacing="0" fill="#ffffff">Closing the speed gap</text>
+<text x="54" y="2788" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#f6f9f9">Why did Cholesky take ten times as long in Blood? We studied</text>
+<text x="54" y="2818" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#f6f9f9">data layout, algorithm choice and the code the compiler ran.</text>
+<rect x="775.0" y="2672" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="786.4" y="2672" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="797.8" y="2672" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="809.2" y="2672" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="820.6" y="2672" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="832.0" y="2672" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="843.4" y="2672" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="854.8" y="2672" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="866.2" y="2672" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="877.6" y="2672" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="889.0" y="2672" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="900.4" y="2672" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="911.8" y="2672" width="8" height="10" rx="1.2" fill="#ffcc72"/>
+<rect x="923.2" y="2672" width="8" height="10" rx="1.2" fill="#ffcc72"/>
+<rect x="934.6" y="2672" width="8" height="10" rx="1.2" fill="#ffcc72"/>
+<rect x="946.0" y="2672" width="8" height="10" rx="1.2" fill="#ffcc72"/>
+<rect x="775.0" y="2686" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="786.4" y="2686" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="797.8" y="2686" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="809.2" y="2686" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="820.6" y="2686" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="832.0" y="2686" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="843.4" y="2686" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="854.8" y="2686" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="866.2" y="2686" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="877.6" y="2686" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="889.0" y="2686" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="900.4" y="2686" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="911.8" y="2686" width="8" height="10" rx="1.2" fill="#ffcc72"/>
+<rect x="923.2" y="2686" width="8" height="10" rx="1.2" fill="#ffcc72"/>
+<rect x="934.6" y="2686" width="8" height="10" rx="1.2" fill="#ffcc72"/>
+<rect x="946.0" y="2686" width="8" height="10" rx="1.2" fill="#ffcc72"/>
+<rect x="775.0" y="2700" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="786.4" y="2700" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="797.8" y="2700" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="809.2" y="2700" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="820.6" y="2700" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="832.0" y="2700" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="843.4" y="2700" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="854.8" y="2700" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="866.2" y="2700" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="877.6" y="2700" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="889.0" y="2700" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="900.4" y="2700" width="8" height="10" rx="1.2" fill="#ef7055"/>
+<rect x="911.8" y="2700" width="8" height="10" rx="1.2" fill="#ffcc72"/>
+<rect x="923.2" y="2700" width="8" height="10" rx="1.2" fill="#ffcc72"/>
+<rect x="934.6" y="2700" width="8" height="10" rx="1.2" fill="#ffcc72"/>
+<rect x="946.0" y="2700" width="8" height="10" rx="1.2" fill="#ffcc72"/>
+<path d="M778.9 2719 L796 2751" fill="none" stroke="#6e96a0" stroke-width="1.6"/>
+<path d="M790.3 2719 L796 2751" fill="none" stroke="#6e96a0" stroke-width="1.6"/>
+<path d="M801.7 2719 L796 2751" fill="none" stroke="#6e96a0" stroke-width="1.6"/>
+<path d="M813.1 2719 L796 2751" fill="none" stroke="#6e96a0" stroke-width="1.6"/>
+<circle cx="796.0" cy="2752" r="3" fill="#ffffff" stroke="none" stroke-width="0"/>
+<rect x="775.4" y="2764" width="41.2" height="12" rx="2" fill="#83d5c4"/>
+<rect x="775.4" y="2780" width="41.2" height="12" rx="2" fill="#83d5c4"/>
+<rect x="775.4" y="2796" width="41.2" height="12" rx="2" fill="#83d5c4"/>
+<path d="M824.5 2719 L841.6 2751" fill="none" stroke="#6e96a0" stroke-width="1.6"/>
+<path d="M835.9 2719 L841.6 2751" fill="none" stroke="#6e96a0" stroke-width="1.6"/>
+<path d="M847.3 2719 L841.6 2751" fill="none" stroke="#6e96a0" stroke-width="1.6"/>
+<path d="M858.7 2719 L841.6 2751" fill="none" stroke="#6e96a0" stroke-width="1.6"/>
+<circle cx="841.6" cy="2752" r="3" fill="#ffffff" stroke="none" stroke-width="0"/>
+<rect x="821.0" y="2764" width="41.2" height="12" rx="2" fill="#83d5c4"/>
+<rect x="821.0" y="2780" width="41.2" height="12" rx="2" fill="#83d5c4"/>
+<rect x="821.0" y="2796" width="41.2" height="12" rx="2" fill="#83d5c4"/>
+<path d="M870.1 2719 L887.2 2751" fill="none" stroke="#6e96a0" stroke-width="1.6"/>
+<path d="M881.5 2719 L887.2 2751" fill="none" stroke="#6e96a0" stroke-width="1.6"/>
+<path d="M892.9 2719 L887.2 2751" fill="none" stroke="#6e96a0" stroke-width="1.6"/>
+<path d="M904.3 2719 L887.2 2751" fill="none" stroke="#6e96a0" stroke-width="1.6"/>
+<circle cx="887.2" cy="2752" r="3" fill="#ffffff" stroke="none" stroke-width="0"/>
+<rect x="866.6" y="2764" width="41.2" height="12" rx="2" fill="#83d5c4"/>
+<rect x="866.6" y="2780" width="41.2" height="12" rx="2" fill="#83d5c4"/>
+<rect x="866.6" y="2796" width="41.2" height="12" rx="2" fill="#83d5c4"/>
+<path d="M915.7 2719 L932.8 2751" fill="none" stroke="#6e96a0" stroke-width="1.6"/>
+<path d="M927.1 2719 L932.8 2751" fill="none" stroke="#6e96a0" stroke-width="1.6"/>
+<path d="M938.5 2719 L932.8 2751" fill="none" stroke="#6e96a0" stroke-width="1.6"/>
+<path d="M949.9 2719 L932.8 2751" fill="none" stroke="#6e96a0" stroke-width="1.6"/>
+<circle cx="932.8" cy="2752" r="3" fill="#ffffff" stroke="none" stroke-width="0"/>
+<rect x="912.1999999999999" y="2764" width="41.2" height="12" rx="2" fill="#ffcc72"/>
+<rect x="912.1999999999999" y="2780" width="41.2" height="12" rx="2" fill="#ffcc72"/>
+<rect x="912.1999999999999" y="2796" width="41.2" height="12" rx="2" fill="#ffcc72"/>
+<text x="54" y="2880" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" letter-spacing="1.55" fill="#006e69">03   /   SINGLE-THREAD EXPERIMENTS</text>
+<text x="966" y="2880" text-anchor="end" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="0" fill="#385965">Earlier Linux studies   ·   f64   ·   ms before → after</text>
+<path d="M62 2917 L62 3313" fill="none" stroke="#d99887" stroke-width="2.5"/>
+<text x="88" y="2925" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="22" font-weight="700" letter-spacing="0" fill="#b6352a">0.9.0</text>
+<circle cx="62" cy="2917" r="6" fill="#f9f7f1" stroke="#b6352a" stroke-width="3"/>
+<text x="201" y="2925" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="23" font-weight="700" letter-spacing="0" fill="#112f3b">Cholesky panels</text>
+<text x="201" y="2951" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="20" font-weight="400" letter-spacing="0" fill="#385965">Packing rows let us update independent entries together at n = 512.</text>
+<text x="966" y="2925" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="700" letter-spacing="0" fill="#006e69">27.81 → 4.45</text>
+<text x="88" y="2991" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="22" font-weight="700" letter-spacing="0" fill="#b6352a">0.10.0</text>
+<circle cx="62" cy="2983" r="6" fill="#f9f7f1" stroke="#b6352a" stroke-width="3"/>
+<text x="201" y="2991" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="23" font-weight="700" letter-spacing="0" fill="#112f3b">Pivoted LU</text>
+<text x="201" y="3017" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="20" font-weight="400" letter-spacing="0" fill="#385965">SIMD updated columns together and kept each subtraction in pivot order at n = 512.</text>
+<text x="966" y="2991" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="700" letter-spacing="0" fill="#006e69">41.35 → 7.56</text>
+<text x="88" y="3057" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="22" font-weight="700" letter-spacing="0" fill="#b6352a">0.11.0</text>
+<circle cx="62" cy="3049" r="6" fill="#f9f7f1" stroke="#b6352a" stroke-width="3"/>
+<text x="201" y="3057" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="23" font-weight="700" letter-spacing="0" fill="#112f3b">QR panels</text>
+<text x="201" y="3083" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="20" font-weight="400" letter-spacing="0" fill="#385965">Moving a finite check outside the loop let unpivoted QR use SIMD at n = 512.</text>
+<text x="966" y="3057" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="700" letter-spacing="0" fill="#006e69">94.51 → 18.93</text>
+<text x="88" y="3123" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="22" font-weight="700" letter-spacing="0" fill="#b6352a">0.12.0</text>
+<circle cx="62" cy="3115" r="6" fill="#f9f7f1" stroke="#b6352a" stroke-width="3"/>
+<text x="201" y="3123" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="23" font-weight="700" letter-spacing="0" fill="#112f3b">Fused SVD rotations</text>
+<text x="201" y="3149" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="20" font-weight="400" letter-spacing="0" fill="#385965">We measured the columns as we rotated them, saving repeat reads at n = 128.</text>
+<text x="966" y="3123" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="700" letter-spacing="0" fill="#006e69">19.51 → 12.91</text>
+<text x="88" y="3189" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="22" font-weight="700" letter-spacing="0" fill="#b6352a">0.13.0</text>
+<circle cx="62" cy="3181" r="6" fill="#f9f7f1" stroke="#b6352a" stroke-width="3"/>
+<text x="201" y="3189" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="23" font-weight="700" letter-spacing="0" fill="#112f3b">Symmetric eigenpairs</text>
+<text x="201" y="3215" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="20" font-weight="400" letter-spacing="0" fill="#385965">Tridiagonal reduction and shifted QL beat SIMD Jacobi by 8.82× at n = 128.</text>
+<text x="966" y="3189" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="700" letter-spacing="0" fill="#006e69">14.406 → 1.633</text>
+<text x="88" y="3255" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="22" font-weight="700" letter-spacing="0" fill="#b6352a">0.14.0</text>
+<circle cx="62" cy="3247" r="6" fill="#f9f7f1" stroke="#b6352a" stroke-width="3"/>
+<text x="201" y="3255" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="23" font-weight="700" letter-spacing="0" fill="#112f3b">Which SIMD loop ran?</text>
+<text x="201" y="3281" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="20" font-weight="400" letter-spacing="0" fill="#385965">Naming the index cut scalar subtractions from 128 to 4. Clang 19 packed the rest.</text>
+<text x="88" y="3321" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="22" font-weight="700" letter-spacing="0" fill="#b6352a">0.15.0</text>
+<circle cx="62" cy="3313" r="6" fill="#f9f7f1" stroke="#b6352a" stroke-width="3"/>
+<text x="201" y="3321" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="23" font-weight="700" letter-spacing="0" fill="#112f3b">Publishing the evidence</text>
+<text x="201" y="3347" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="20" font-weight="400" letter-spacing="0" fill="#385965">We published 11 interactive chapters and timed the same solvers in a fresh run.</text>
+<rect x="0" y="3377" width="1020" height="431" rx="0" fill="#e1eee8"/>
+<text x="53" y="3427" text-anchor="start" font-family="Liberation Serif, Times New Roman, Times, serif" font-size="37" font-weight="700" letter-spacing="0" fill="#112f3b">Optimized Blood vs native LAPACK</text>
+<text x="966" y="3425" text-anchor="end" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="17" font-weight="700" letter-spacing="1.55" fill="#006e69">0.15.0   /   f64</text>
+<text x="54" y="3462" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="19" font-weight="400" letter-spacing="0" fill="#385965">AMD EPYC 9V74  ·  Linux x86-64  ·  Blood 0.0.28  ·  OpenBLAS 0.3.29  ·  One thread requested</text>
+<text x="54" y="3502" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="0" fill="#385965">Problem</text>
+<text x="211" y="3502" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="0" fill="#385965">Provider</text>
+<text x="351" y="3502" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="0" fill="#385965">Native</text>
+<text x="507" y="3502" text-anchor="end" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="0" fill="#385965">n</text>
+<text x="633" y="3502" text-anchor="end" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="0" fill="#385965">Blood ms</text>
+<text x="752" y="3502" text-anchor="end" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="0" fill="#385965">Native ms</text>
+<text x="964" y="3502" text-anchor="end" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="0" fill="#385965">Blood / native</text>
+<path d="M54 3514 L966 3514" fill="none" stroke="#89aba4" stroke-width="1.5"/>
+<text x="54" y="3542" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" letter-spacing="0" fill="#112f3b">Cholesky</text>
+<text x="211" y="3542" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="400" letter-spacing="0" fill="#112f3b">Panel</text>
+<text x="351" y="3542" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="400" letter-spacing="0" fill="#112f3b">POTRF</text>
+<text x="507" y="3542" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="400" letter-spacing="0" fill="#112f3b">512</text>
+<text x="633" y="3542" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#112f3b">3.718</text>
+<text x="752" y="3542" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#112f3b">2.110</text>
+<rect x="768" y="3528" width="47.573800360320746" height="10" rx="0" fill="#006e69"/>
+<text x="964" y="3542" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#006e69">1.76×</text>
+<path d="M54 3552 L966 3552" fill="none" stroke="#b9cfc9" stroke-width="1"/>
+<text x="54" y="3578" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" letter-spacing="0" fill="#112f3b">Pivoted LU</text>
+<text x="211" y="3578" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="400" letter-spacing="0" fill="#112f3b">LuPanel</text>
+<text x="351" y="3578" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="400" letter-spacing="0" fill="#112f3b">GETRF</text>
+<text x="507" y="3578" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="400" letter-spacing="0" fill="#112f3b">512</text>
+<text x="633" y="3578" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#112f3b">5.323</text>
+<text x="752" y="3578" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#112f3b">7.495</text>
+<rect x="768" y="3564" width="19.175562018681635" height="10" rx="0" fill="#006e69"/>
+<text x="964" y="3578" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#006e69">0.71×</text>
+<path d="M54 3588 L966 3588" fill="none" stroke="#b9cfc9" stroke-width="1"/>
+<text x="54" y="3614" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" letter-spacing="0" fill="#112f3b">QR</text>
+<text x="211" y="3614" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="400" letter-spacing="0" fill="#112f3b">QrPanel</text>
+<text x="351" y="3614" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="400" letter-spacing="0" fill="#112f3b">GEQRF</text>
+<text x="507" y="3614" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="400" letter-spacing="0" fill="#112f3b">512</text>
+<text x="633" y="3614" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#112f3b">19.105</text>
+<text x="752" y="3614" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#112f3b">12.026</text>
+<rect x="768" y="3600" width="42.89363006240341" height="10" rx="0" fill="#006e69"/>
+<text x="964" y="3614" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#006e69">1.59×</text>
+<path d="M54 3624 L966 3624" fill="none" stroke="#b9cfc9" stroke-width="1"/>
+<text x="54" y="3650" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" letter-spacing="0" fill="#112f3b">Pivoted QR</text>
+<text x="211" y="3650" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="400" letter-spacing="0" fill="#112f3b">QrPanel</text>
+<text x="351" y="3650" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="400" letter-spacing="0" fill="#112f3b">GEQP3</text>
+<text x="507" y="3650" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="400" letter-spacing="0" fill="#112f3b">256</text>
+<text x="633" y="3650" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#112f3b">4.636</text>
+<text x="752" y="3650" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#112f3b">2.416</text>
+<rect x="768" y="3636" width="51.816407464267485" height="10" rx="0" fill="#006e69"/>
+<text x="964" y="3650" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#006e69">1.92×</text>
+<path d="M54 3660 L966 3660" fill="none" stroke="#b9cfc9" stroke-width="1"/>
+<text x="54" y="3686" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" letter-spacing="0" fill="#112f3b">Thin SVD</text>
+<text x="211" y="3686" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="400" letter-spacing="0" fill="#112f3b">SvdFast</text>
+<text x="351" y="3686" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="400" letter-spacing="0" fill="#112f3b">GESDD</text>
+<text x="507" y="3686" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="400" letter-spacing="0" fill="#112f3b">128</text>
+<text x="633" y="3686" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#112f3b">8.783</text>
+<text x="752" y="3686" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#112f3b">2.408</text>
+<rect x="768" y="3672" width="98.49652754701934" height="10" rx="0" fill="#006e69"/>
+<text x="964" y="3686" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#006e69">3.65×</text>
+<path d="M54 3696 L966 3696" fill="none" stroke="#b9cfc9" stroke-width="1"/>
+<text x="54" y="3722" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" letter-spacing="0" fill="#112f3b">Eigenpairs</text>
+<text x="211" y="3722" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="400" letter-spacing="0" fill="#112f3b">EigenQl</text>
+<text x="351" y="3722" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="20" font-weight="400" letter-spacing="0" fill="#112f3b">SYEVD</text>
+<text x="507" y="3722" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="400" letter-spacing="0" fill="#112f3b">128</text>
+<text x="633" y="3722" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#112f3b">1.261</text>
+<text x="752" y="3722" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#112f3b">1.210</text>
+<rect x="768" y="3708" width="28.13482025949292" height="10" rx="0" fill="#006e69"/>
+<text x="964" y="3722" text-anchor="end" font-family="Liberation Mono, Courier New, monospace" font-size="21" font-weight="700" letter-spacing="0" fill="#006e69">1.04×</text>
+<path d="M54 3732 L966 3732" fill="none" stroke="#b9cfc9" stroke-width="1"/>
+<path d="M795 3514 L795 3732" fill="none" stroke="#102d39" stroke-width="1.7"/>
+<text x="54" y="3762" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="19" font-weight="400" letter-spacing="0" fill="#112f3b">Medians of 11 calls after 3 warmups. The line marks equal time. Lower ratios favor Blood.</text>
+<text x="54" y="3790" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" letter-spacing="0" fill="#385965">Native LU spanned 6.24–52.48 ms. Eigenpair timings overlapped. SVD and eigenpairs include vectors.</text>
+<text x="54" y="3842" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" letter-spacing="1.55" fill="#006e69">FOR BLOOD MAINTAINERS</text>
+<text x="54" y="3876" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="19" font-weight="700" letter-spacing="0" fill="#112f3b">#14107  SIMD and checked indices</text>
+<text x="411" y="3876" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="19" font-weight="700" letter-spacing="0" fill="#112f3b">#14126  BLAS kernels</text>
+<text x="682" y="3876" text-anchor="start" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="19" font-weight="700" letter-spacing="0" fill="#112f3b">#14135  Dense LAPACK</text>
+<rect x="0" y="3900" width="1020" height="60" rx="0" fill="#102d39"/>
+<text x="54" y="3937" text-anchor="start" font-family="Liberation Mono, Courier New, monospace" font-size="19" font-weight="700" letter-spacing="0" fill="#ffcc72">github.com/nsram/blood-lapack</text>
+<text x="966" y="3937" text-anchor="end" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" letter-spacing="1.55" fill="#ffffff">OPTIMIZATION    /    03</text>
+</g>
 </svg>

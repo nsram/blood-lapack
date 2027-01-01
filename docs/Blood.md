@@ -2,7 +2,7 @@
 
 Working notes for the Blood maintainers · 31 December 2026 · through blood-lapack 0.14.0
 
-[Maintainer report](Maintainers.md) · [Interactive guide](Inside-LAPACK.html) · [Release timeline](Journey.svg)
+[Maintainer report](Maintainers.md) · [Interactive guide](Inside-LAPACK.html) · [Release timeline](Journey.pdf)
 
 Can a single improvement to Blood BLAS speed up several independent algorithms? We tested that question by keeping the compiler, standard library and panel code fixed while changing the GEMM implementation. The SVD experiment then isolates two other operations, paired rotations and vector reductions. The symmetric eigensolver tests how much the same rotation helps when the data layout changes. Reusing the SVD for least squares connects the kernel measurements to the coefficients a user sees. Iterative refinement tests how much more we can learn about a solution from the arithmetic of its residual.
 

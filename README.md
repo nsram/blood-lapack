@@ -19,10 +19,10 @@ GETRF accepts square, tall and wide matrices. LU solves require a square system.
 
 ## Inside LAPACK · 0.15.0
 
-We started with a question about fitting regressions in Blood. Fourteen releases later, we could reduce a performance puzzle in an eigensolver to two rows of numbers and a repeated index.
+We started with a question about fitting regressions in Blood. By 0.14.0 we had reduced a performance puzzle in an eigensolver to two rows of numbers and a repeated index. In 0.15.0 we published the experiments and a guide to the algorithms.
 
 - **[For Blood maintainers](docs/Maintainers.md)** covers the compiler reproducer, five useful BLAS operations and small accuracy tests. The [experiment notes](docs/Blood.md) explain how we separated algorithm changes, memory layout and code generation.
-- **[The release journey](docs/Journey.svg)** traces 0.1.0 through 0.14.0 and compares six optimized Blood routines with native LAPACK.
+- **[The release journey](https://nsram.github.io/blood-lapack/Journey.html)** traces 0.1.0 through 0.15.0 in three diagrams. Open [Foundations](docs/Journey-01.png), [Numerical accuracy](docs/Journey-02.png) or [Optimization](docs/Journey-03.png), or read the [three-page PDF](docs/Journey.pdf). The last diagram compares six optimized Blood routines with native LAPACK.
 - **[Inside LAPACK](docs/Inside-LAPACK.html)** has eleven interactive chapters. Download the HTML and open it in a browser, or open [docs/index.html](docs/index.html) from a checkout. The examples run locally in JavaScript. The timings and instruction counts come from the Blood experiments.
 
 This release keeps the 0.14.0 solver code, Blood 0.0.28 pin and CI workflows. To publish the static site, select **Settings → Pages → Deploy from a branch → main → /docs** and save. The empty `docs/.nojekyll` file tells GitHub Pages to serve the files directly.

@@ -1,6 +1,6 @@
 # What a 10× LAPACK gap tells us about Blood
 
-[Release journey](Journey.svg) · [Interactive guide](Inside-LAPACK.html) · [Detailed field notes](Blood.md) · [Measured source at 0.14.0](https://github.com/nsram/blood-lapack/tree/e403530df25c7098c5b6480ac607447bfbd5d5a1)
+[Release journey](Journey.pdf) · [Interactive guide](Inside-LAPACK.html) · [Detailed field notes](Blood.md) · [Measured source at 0.14.0](https://github.com/nsram/blood-lapack/tree/e403530df25c7098c5b6480ac607447bfbd5d5a1)
 
 While exploring a statistical environment inspired by [Rustata](https://github.com/aieconomist/rustata), we needed a way to fit regressions in Blood. Blood had BLAS. We built the factorization and solve layer above it. Blood's service model let one caller switch among a scalar reference, an optimized Blood implementation and a native library. We could change one decision at a time and check the answer independently.
 
